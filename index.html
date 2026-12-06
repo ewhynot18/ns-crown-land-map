@@ -29,6 +29,11 @@ body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(
 .status small{color:var(--no)}
 .on{border-left-color:var(--crown)}
 .on b{color:var(--crown)}
+.install{pointer-events:auto;display:flex;align-items:center;gap:10px;margin-top:8px;background:#fff;border-radius:12px;padding:8px 8px 8px 12px;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.install img{width:36px;height:36px;border-radius:8px;flex:none}
+.install span{flex:1;min-width:0;font-size:14px}
+.install .go{background:var(--ink);color:#fff;box-shadow:none;min-height:40px}
+.install .x{background:transparent;box-shadow:none;min-height:40px;padding:0 8px;font-size:20px;color:var(--no)}
 .prot{border-left-color:#15803d}
 .prot b{color:#15803d}
 .net{font-size:12px;margin-top:4px;color:var(--no)}
@@ -81,6 +86,12 @@ button.active{background:var(--ink);color:#fff}
   <div class="seg" id="seg" role="group" aria-label="Map style">
   <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
+  <div class="install" id="install" hidden>
+    <img src="icon-192.png" alt="">
+    <span id="installText">Get Crown Land as an app on your home screen</span>
+    <button class="go" id="installGo">Add to home screen</button>
+    <button class="x" id="installX" aria-label="Dismiss">×</button>
+  </div>
   <div class="nav" id="nav" hidden>
     <svg class="arrow" id="arrow" viewBox="0 0 44 44"><path d="M22 3 L36 39 L22 31 L8 39 Z" fill="#fff"/></svg>
     <div class="info"><b id="navDist"></b><small id="navSub"></small></div>
@@ -590,6 +601,37 @@ document.getElementById("mk").onclick = () => openSheet("list");
 map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
 drawMarkers();
 if(targetId) startCompass();
+
+// ---------- "Add to home screen" banner (hidden once installed) ----------
+{
+  const box = document.getElementById("install"), txt = document.getElementById("installText"), go = document.getElementById("installGo");
+  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  let dismissed = false, prompted = null;
+  try{ dismissed = localStorage.getItem("installDismissed") === "1"; }catch(e){}
+  const hide = (forever) => { box.hidden = true; if(forever){ try{ localStorage.setItem("installDismissed","1"); }catch(e){} } };
+  if(standalone()){ try{ localStorage.setItem("installed","1"); }catch(e){} }
+  else if(!dismissed){
+    if(isIOS){
+      box.hidden = false;
+      go.onclick = () => {
+        txt.textContent = "Tap the Share button in Safari's toolbar, then choose “Add to Home Screen”.";
+        go.hidden = true;
+      };
+    }
+    addEventListener("beforeinstallprompt", e => {
+      e.preventDefault(); prompted = e; box.hidden = false;
+      go.onclick = async () => {
+        prompted.prompt();
+        const r = await prompted.userChoice.catch(() => null);
+        if(r && r.outcome === "accepted") hide(true);
+      };
+    });
+  }
+  addEventListener("appinstalled", () => hide(true));
+  matchMedia("(display-mode: standalone)").addEventListener?.("change", ev => { if(ev.matches) hide(true); });
+  document.getElementById("installX").onclick = () => hide(true);
+}
 
 if("serviceWorker" in navigator){
   // pick up new versions right away: check on open, reload once when a new version takes over
