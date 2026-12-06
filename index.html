@@ -36,7 +36,8 @@ body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(
 .install .x{background:transparent;box-shadow:none;min-height:40px;padding:0 8px;font-size:20px;color:var(--no)}
 .prot{border-left-color:#15803d}
 .prot b{color:#15803d}
-.net{font-size:12px;margin-top:4px;color:var(--no)}
+.net{font-size:12px;margin-top:6px;color:var(--ink);background:rgba(255,255,255,.92);border-radius:8px;padding:4px 8px;display:inline-block}
+.net:empty{display:none}
 .btns{position:absolute;right:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
 button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.3)}
 button.active{background:var(--ink);color:#fff}
@@ -102,6 +103,7 @@ button.active{background:var(--ink);color:#fff}
   <button id="layToggle">Layers ▴</button>
   <div id="layBody">
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
+  <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
   <div class="grp">Protected (Province of NS)</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
@@ -112,7 +114,7 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
-  <div class="hint">Trails: dark brown dashes are woods roads/ATV tracks, orange dots are footpaths. Tap the map to check a spot.</div>
+  <div class="hint">Always shown: dark brown dashes are woods roads and ATV tracks, orange dots are footpaths, blue dashes are canoe routes, brown dots are portages. Tap the map to check a spot.</div>
   </div>
 </div>
 </div>
@@ -133,36 +135,44 @@ const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
-// Offline street map of Nova Scotia (OpenStreetMap data via Protomaps), split into parts for GitHub
-const BASEMAP = {size:143419135, partSize:45000000, parts:4, ver:"20261206"};
-const BM_CACHE = "crown-basemap-" + BASEMAP.ver;
-let savedBlob = null;
-async function offlineBlob(){
-  if(savedBlob) return savedBlob;
+// Big offline datasets, split into parts for GitHub and joined on the phone:
+// the street map (OpenStreetMap via Protomaps) and property lot lines (Province of NS)
+const ARCHIVES = {
+  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:45000000, parts:4, ver:"20261206"},
+  lots: {path:"lots/lots.pmtiles.", size:41128417, partSize:45000000, parts:1, ver:"20261206"}
+};
+const savedBlobs = {};
+async function offlineBlob(k){
+  if(savedBlobs[k]) return savedBlobs[k];
   try{
-    const r = await (await caches.open(BM_CACHE)).match("ns.pmtiles");
-    if(r){ savedBlob = await r.blob(); return savedBlob; }
+    let r = await (await caches.open("crown-" + k + "-" + ARCHIVES[k].ver)).match(k + ".pmtiles");
+    if(!r && k === "ns") r = await (await caches.open("crown-basemap-20261206")).match("ns.pmtiles"); // saved by the earlier version
+    if(r){ savedBlobs[k] = await r.blob(); return savedBlobs[k]; }
   }catch(e){}
   return null;
 }
-const splitSource = {
-  getKey: () => "ns-basemap-" + BASEMAP.ver,
-  async getBytes(off, len, signal){
-    const blob = await offlineBlob();
-    if(blob) return {data: await blob.slice(off, off + len).arrayBuffer()};
-    const out = new Uint8Array(len); let pos = 0;
-    while(pos < len){
-      const o = off + pos, i = Math.floor(o / BASEMAP.partSize), po = o - i * BASEMAP.partSize;
-      const take = Math.min(len - pos, BASEMAP.partSize - po);
-      const r = await fetch("basemap/ns.pmtiles." + i, {headers:{Range:"bytes=" + po + "-" + (po + take - 1)}, signal});
-      const b = new Uint8Array(await r.arrayBuffer());
-      out.set(r.status === 206 ? b : b.subarray(po, po + take), pos);
-      pos += take;
+function splitSource(k){
+  const A = ARCHIVES[k];
+  return {
+    getKey: () => k + "-" + A.ver,
+    async getBytes(off, len, signal){
+      const blob = await offlineBlob(k);
+      if(blob) return {data: await blob.slice(off, off + len).arrayBuffer()};
+      const out = new Uint8Array(len); let pos = 0;
+      while(pos < len){
+        const o = off + pos, i = Math.floor(o / A.partSize), po = o - i * A.partSize;
+        const take = Math.min(len - pos, A.partSize - po);
+        const r = await fetch(A.path + i, {headers:{Range:"bytes=" + po + "-" + (po + take - 1)}, signal});
+        const b = new Uint8Array(await r.arrayBuffer());
+        out.set(r.status === 206 ? b : b.subarray(po, po + take), pos);
+        pos += take;
+      }
+      return {data: out.buffer};
     }
-    return {data: out.buffer};
-  }
-};
-const bmArchive = new pmtiles.PMTiles(splitSource);
+  };
+}
+const bmArchive = new pmtiles.PMTiles(splitSource("ns"));
+const lotsArchive = new pmtiles.PMTiles(splitSource("lots"));
 const streetMap = protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
   attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
 
@@ -193,6 +203,19 @@ const trails = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:6
 ]});
 trails.addTo(map);
 
+// Property lot lines (Province of NS), shown when zoomed in close
+const lots = protomapsL.leafletLayer({url: lotsArchive, maxDataZoom:14, minDataZoom:14, zIndex:4, attribution:"", labelRules:[], paintRules:[
+  {dataLayer:"lots", minzoom:14, symbolizer:new protomapsL.LineSymbolizer({color:"rgba(255,255,255,0.7)", width:2.5})},
+  {dataLayer:"lots", minzoom:14, symbolizer:new protomapsL.LineSymbolizer({color:"#475569", width:1})}
+]});
+
+// Canoe routes, portages and put-ins (OpenStreetMap), always on
+const canoeLayer = L.geoJSON(null, {interactive:false,
+  style: f => f.properties.k === "portage" ? {color:"#7a3b10", weight:3, dashArray:"1 6", lineCap:"round"} : {color:"#0369a1", weight:4, opacity:0.85, dashArray:"10 6"},
+  pointToLayer: (f, ll) => L.circleMarker(ll, {radius:6, color:"#fff", weight:2, fillColor:"#0369a1", fillOpacity:1})
+}).addTo(map);
+fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
+
 const bases = [
   ["Street", streetMap],
   ["Satellite", L.layerGroup([
@@ -205,10 +228,11 @@ const bases = [
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
 
-// Save the whole offline map onto the phone
+// Save the whole offline map (street map + lot lines) onto the phone
 const dlBtn = document.getElementById("dl");
+async function allSaved(){ for(const k in ARCHIVES) if(!(await offlineBlob(k))) return false; return true; }
 async function showSaved(){
-  if(await offlineBlob()){ dlBtn.textContent = "Offline map ✓"; dlBtn.disabled = true; }
+  if(await allSaved()){ dlBtn.textContent = "Offline map ✓"; dlBtn.disabled = true; }
 }
 showSaved();
 dlBtn.onclick = async () => {
@@ -216,23 +240,29 @@ dlBtn.onclick = async () => {
   dlBtn.disabled = true;
   try{
     if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
-    const pieces = []; let got = 0;
-    for(let i = 0; i < BASEMAP.parts; i++){
-      const r = await fetch("basemap/ns.pmtiles." + i, {cache:"no-store"});
-      if(!r.ok) throw new Error("HTTP " + r.status);
-      const reader = r.body.getReader(); const chunks = [];
-      for(;;){
-        const {done, value} = await reader.read();
-        if(done) break;
-        chunks.push(value); got += value.length;
-        dlBtn.textContent = "Saving… " + Math.round(got / BASEMAP.size * 100) + "%";
+    const totalSize = Object.values(ARCHIVES).reduce((t, A) => t + A.size, 0);
+    let got = 0;
+    for(const k in ARCHIVES){
+      const A = ARCHIVES[k];
+      if(await offlineBlob(k)){ got += A.size; continue; }
+      const pieces = [];
+      for(let i = 0; i < A.parts; i++){
+        const r = await fetch(A.path + i, {cache:"no-store"});
+        if(!r.ok) throw new Error("HTTP " + r.status);
+        const reader = r.body.getReader(); const chunks = [];
+        for(;;){
+          const {done, value} = await reader.read();
+          if(done) break;
+          chunks.push(value); got += value.length;
+          dlBtn.textContent = "Saving… " + Math.round(got / totalSize * 100) + "%";
+        }
+        pieces.push(new Blob(chunks));
       }
-      pieces.push(new Blob(chunks));
+      const blob = new Blob(pieces);
+      if(blob.size !== A.size) throw new Error("size mismatch");
+      await (await caches.open("crown-" + k + "-" + A.ver)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+      savedBlobs[k] = null;
     }
-    const blob = new Blob(pieces);
-    if(blob.size !== BASEMAP.size) throw new Error("size mismatch");
-    await (await caches.open(BM_CACHE)).put("ns.pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
-    savedBlob = null;
     await showSaved();
   }catch(e){
     dlBtn.disabled = false;
@@ -265,10 +295,10 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+let layerOn = {crown:true, lots:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 function applyLayer(k){
-  const lyr = k === "crown" ? crownLayer : (overlays[k] || protLayers[k]);
+  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
 }
@@ -281,7 +311,7 @@ document.querySelectorAll("#layers input").forEach(cb => {
     applyLayer(k);
   };
 });
-["residential","commercial","industrial"].forEach(applyLayer);
+["lots","residential","commercial","industrial"].forEach(applyLayer);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
 let layOpen = false;
 try{ layOpen = localStorage.getItem("layOpen") === "1"; }catch(e){}

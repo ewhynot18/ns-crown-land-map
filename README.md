@@ -7,3 +7,6 @@ Crown land data: Province of Nova Scotia open data (Crown Land, Dept. of Natural
 Offline street map and land use (residential, commercial, industrial): © OpenStreetMap contributors (ODbL), via a Nova Scotia extract of the Protomaps basemap. Land use areas are what's mapped in OpenStreetMap, not legal zoning. The archive is split into `basemap/ns.pmtiles.*` parts to stay under GitHub's file size limit; the app joins them.
 
 Protected areas (wilderness areas, nature reserves, provincial and national parks, wildlife management areas, game and bird sanctuaries, First Nations reserves, private land trusts): Province of Nova Scotia NovaRoc map service, saved in `protected.geojson`.
+
+Property lot lines: Province of Nova Scotia property records (NSPRD) map service, cut into z14 vector tiles in `lots/lots.pmtiles.0`.
+Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `canoe.geojson`.
