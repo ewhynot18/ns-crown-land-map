@@ -43,7 +43,14 @@ body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(
 button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.3)}
 button.active{background:var(--ink);color:#fff}
 .layers{position:absolute;left:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;background:var(--panel);border-radius:10px;padding:4px;font-size:15px;box-shadow:0 1px 6px rgba(0,0,0,.25);max-height:calc(100% - 260px);overflow:auto}
-.layers>button{box-shadow:none;width:100%;text-align:left;min-height:42px;background:transparent}
+.tabs{display:flex}
+.tabs button{box-shadow:none;min-height:42px;background:transparent;padding:0 12px}
+.tabs button.open{background:var(--ink);color:#fff}
+.lgrow{display:flex;align-items:center;gap:8px;min-height:30px;padding:0 10px;font-size:14px}
+.lg{width:28px;height:14px;flex:none}
+.lgrow .sw{width:28px;height:14px;flex:none}
+.tabs{position:sticky;top:0;background:var(--panel);z-index:1}
+.lgpin{width:28px;text-align:center;font-size:16px;flex:none}
 .layers .grp{font-size:12px;color:var(--no);padding:6px 10px 0}
 .layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
 .layers input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
@@ -101,7 +108,32 @@ button.active{background:var(--ink);color:#fff}
   </div>
 </div>
 <div class="layers" id="layers">
-  <button id="layToggle">Layers ▴</button>
+  <div class="tabs"><button id="layToggle">Layers ▴</button><button id="legToggle">Legend ▴</button></div>
+  <div id="legBody" hidden>
+    <div class="grp">You and your markers</div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="6.5" fill="#1a73e8" fill-opacity=".15" stroke="#1a73e8" stroke-width="1"/><circle cx="14" cy="7" r="3.5" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/></svg><span>You (circle = GPS accuracy)</span></div>
+    <div class="lgrow"><span class="lgpin">⛺</span><span>Your markers</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#d6127e" stroke-width="3" stroke-dasharray="5 4"/></svg><span>Line to the marker you’re going to</span></div>
+    <div class="grp">Land</div>
+    <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span><span>Crown land</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.55);border-color:#ffea00"></span><span>Crown parcel you’re on (highlighted)</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#475569" stroke-width="1.5"/></svg><span>Property lines (zoom in close)</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span><span>Wilderness areas &amp; nature reserves</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span><span>Provincial &amp; national parks</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(234,88,12,.25);border-color:#ea580c;border-style:dashed"></span><span>Wildlife areas &amp; sanctuaries</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(161,98,7,.3);border-color:#a16207"></span><span>First Nations reserves</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(100,116,139,.3);border-color:#64748b;border-style:dashed"></span><span>Private land trusts</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span><span>Residential (towns only)</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span><span>Commercial (towns only)</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span><span>Industrial (towns only)</span></div>
+    <div class="grp">Trails and water</div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="6 3"/></svg><span>Woods roads &amp; ATV tracks</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="3" y1="7" x2="26" y2="7" stroke="#d9480f" stroke-width="3" stroke-dasharray="0.1 4.5" stroke-linecap="round"/></svg><span>Footpaths &amp; hiking trails</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#0369a1" stroke-width="3.5" stroke-dasharray="8 4"/></svg><span>Canoe routes</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="0.1 5" stroke-linecap="round"/></svg><span>Portages</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="5" fill="#0369a1" stroke="#fff" stroke-width="2"/></svg><span>Canoe put-ins</span></div>
+    <div class="hint">Tap the map to check any spot. Press and hold to drop a marker.</div>
+  </div>
   <div id="layBody">
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
@@ -115,7 +147,6 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
-  <div class="hint">Always shown: dark brown dashes are woods roads and ATV tracks, orange dots are footpaths, blue dashes are canoe routes, brown dots are portages. Tap the map to check a spot.</div>
   </div>
 </div>
 </div>
@@ -314,10 +345,19 @@ document.querySelectorAll("#layers input").forEach(cb => {
 });
 ["lots","residential","commercial","industrial"].forEach(applyLayer);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
-let layOpen = false;
-try{ layOpen = localStorage.getItem("layOpen") === "1"; }catch(e){}
-function showLay(){ layBody.hidden = !layOpen; document.querySelector(".btns").hidden = layOpen; layToggle.textContent = layOpen ? "Layers ▾" : "Layers ▴"; }
-layToggle.onclick = () => { layOpen = !layOpen; showLay(); try{ localStorage.setItem("layOpen", layOpen ? "1" : "0"); }catch(e){} };
+const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
+let panel = "";   // "", "layers" or "legend"
+try{ panel = localStorage.getItem("panel") || ""; }catch(e){}
+function showLay(){
+  layBody.hidden = panel !== "layers"; legBody.hidden = panel !== "legend";
+  document.querySelector(".btns").hidden = !!panel;
+  layToggle.textContent = panel === "layers" ? "Layers ▾" : "Layers ▴";
+  legToggle.textContent = panel === "legend" ? "Legend ▾" : "Legend ▴";
+  layToggle.classList.toggle("open", panel === "layers"); legToggle.classList.toggle("open", panel === "legend");
+}
+function setPanel(p){ panel = panel === p ? "" : p; showLay(); try{ localStorage.setItem("panel", panel); }catch(e){} }
+layToggle.onclick = () => setPanel("layers");
+legToggle.onclick = () => setPanel("legend");
 showLay();
 
 // Protected areas and reserves from the Province of Nova Scotia (stored on the phone)
