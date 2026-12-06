@@ -15,6 +15,11 @@
 <style>
 :root{--ink:#13242e;--crown:#d6127e;--panel:rgba(255,255,255,.96);--no:#555}
 html,body{height:100%;margin:0}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+.leaflet-top{top:env(safe-area-inset-top,0px)}
+.leaflet-right{right:env(safe-area-inset-right,0px)}
+.leaflet-bottom{bottom:env(safe-area-inset-bottom,0px)}
 body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#dfe6e9}
 #map{position:absolute;inset:0}
 .bar{pointer-events:none;position:absolute;left:10px;right:64px;top:calc(10px + env(safe-area-inset-top,0px));z-index:1000}
@@ -37,6 +42,30 @@ button.active{background:var(--ink);color:#fff}
 .seg button{box-shadow:none;min-height:40px;padding:0 14px;background:transparent}
 .seg button.active{background:var(--ink);color:#fff}
 #loading{position:absolute;inset:0;z-index:2000;display:grid;place-items:center;background:rgba(19,36,46,.55);color:#fff;font-weight:600;font-size:17px}
+.nav{pointer-events:auto;display:flex;align-items:center;gap:12px;margin-top:8px;background:var(--ink);color:#fff;border-radius:12px;padding:10px 12px;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.nav .arrow{width:44px;height:44px;flex:none;transition:transform .3s}
+.nav .info{flex:1;min-width:0}
+.nav .info b{display:block;font-size:22px;white-space:nowrap}
+.nav .info small{opacity:.8;overflow-wrap:anywhere}
+.nav button{min-height:40px;background:#fff;color:var(--ink);box-shadow:none}
+.sheet{position:absolute;left:0;right:0;bottom:0;z-index:1500;background:#fff;border-radius:16px 16px 0 0;box-shadow:0 -2px 12px rgba(0,0,0,.3);padding:14px 16px calc(16px + env(safe-area-inset-bottom,0px));max-height:70vh;overflow:auto}
+.sheet h2{margin:0 0 10px;font-size:20px;display:flex;justify-content:space-between;align-items:center}
+.sheet .row{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+.sheet .row button{flex:1 1 140px;box-shadow:none;border:1px solid #cfd6da}
+.sheet .primary{background:var(--ink);color:#fff;border-color:var(--ink)}
+.sheet input[type=text]{width:100%;font:16px system-ui,sans-serif;padding:10px 12px;border:1px solid #9aa5ab;border-radius:10px;margin-bottom:10px}
+.icons{display:grid;grid-template-columns:repeat(6,1fr);gap:6px;margin-bottom:10px}
+.icons button{font-size:24px;min-height:48px;padding:0;box-shadow:none;border:2px solid #e3e7ea}
+.icons button.sel{border-color:var(--ink);background:#e9eef1}
+.mlist{list-style:none;margin:0;padding:0}
+.mlist li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid #edf0f2}
+.mlist .ic{font-size:24px;width:32px;text-align:center}
+.mlist .nm{flex:1;min-width:0}
+.mlist .nm small{display:block;color:var(--no)}
+.mlist button{min-height:40px;box-shadow:none;border:1px solid #cfd6da;padding:0 12px}
+.pin{font-size:26px;line-height:34px;text-align:center;width:34px;height:34px;border-radius:50% 50% 50% 0;background:#fff;border:2px solid var(--ink);transform:rotate(-45deg);box-shadow:0 1px 4px rgba(0,0,0,.4)}
+.pin span{display:block;transform:rotate(45deg);font-size:18px}
+.pin.target{border-color:#d6127e;background:#ffe3f1}
 </style>
 </head>
 <body>
@@ -48,6 +77,11 @@ button.active{background:var(--ink);color:#fff}
   <div class="seg" id="seg" role="group" aria-label="Map style">
   <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
+  <div class="nav" id="nav" hidden>
+    <svg class="arrow" id="arrow" viewBox="0 0 44 44"><path d="M22 3 L36 39 L22 31 L8 39 Z" fill="#fff"/></svg>
+    <div class="info"><b id="navDist"></b><small id="navSub"></small></div>
+    <button id="navStop">Stop</button>
+  </div>
 </div>
 <div class="layers" id="layers">
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
@@ -56,10 +90,11 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
   <div class="hint">Tap the map to check a spot</div>
 </div>
+<div class="sheet" id="sheet" hidden></div>
 <div class="btns">
   <button id="follow" class="active">Following me</button>
   <button id="dl">Save offline map</button>
-  <button id="reload">Refresh</button>
+  <button id="mk">Markers</button>
 </div>
 
 
@@ -306,6 +341,8 @@ if("geolocation" in navigator){
       acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
       me = L.circleMarker(ll, {radius:9, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1, interactive:false}).addTo(map);
     } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
+    if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
+    updateNav();
     if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
   }, err => {
     setStatus(false, "GPS unavailable", err.message + ". Tap the map to check any spot.");
@@ -316,12 +353,173 @@ if("geolocation" in navigator){
 
 let pin;
 map.on("click", e => {
+  const sh = document.getElementById("sheet");
+  if(!sh.hidden){ sh.hidden = true; return; }
   setFollow(false);
   if(pin) pin.setLatLng(e.latlng); else pin = L.marker(e.latlng).addTo(map);
   check(e.latlng.lat, e.latlng.lng, "That spot is");
 });
 
-document.getElementById("reload").onclick = () => location.reload();
+
+// ---------- Markers and waypoint navigation (saved on this phone) ----------
+const ICONS = ["📍","⛺","🚗","🦌","🎣","💧","🌲","🥾","⚠️","🏠","🔥","⭐"];
+let markers = [];
+try{ markers = JSON.parse(localStorage.getItem("markers") || "[]"); }catch(e){}
+let targetId = null;
+try{ targetId = localStorage.getItem("target"); }catch(e){}
+let gpsCourse = null, compass = null;
+const mkLayer = L.layerGroup().addTo(map);
+const navLine = L.polyline([], {color:"#d6127e", weight:3, dashArray:"8 8", interactive:false}).addTo(map);
+const sheet = document.getElementById("sheet");
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function saveMarkers(){
+  try{ localStorage.setItem("markers", JSON.stringify(markers)); localStorage.setItem("target", targetId || ""); }catch(e){}
+}
+function distM(a, b){
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b[0]-a[0])*toR, dLng = (b[1]-a[1])*toR;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b){
+  const toR = Math.PI / 180;
+  const y = Math.sin((b[1]-a[1])*toR) * Math.cos(b[0]*toR);
+  const x = Math.cos(a[0]*toR)*Math.sin(b[0]*toR) - Math.sin(a[0]*toR)*Math.cos(b[0]*toR)*Math.cos((b[1]-a[1])*toR);
+  return (Math.atan2(y, x) / toR + 360) % 360;
+}
+const fmtD = m => m < 1000 ? Math.round(m) + " m" : (m/1000).toFixed(m < 10000 ? 2 : 1) + " km";
+const compassName = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
+
+function drawMarkers(){
+  mkLayer.clearLayers();
+  for(const m of markers){
+    const icon = L.divIcon({className:"", html:'<div class="pin' + (m.id === targetId ? " target" : "") + '"><span>' + esc(m.icon) + '</span></div>', iconSize:[34,34], iconAnchor:[17,40]});
+    const mk = L.marker([m.lat, m.lng], {icon}).addTo(mkLayer);
+    mk.on("click", ev => { L.DomEvent.stop(ev); openSheet("detail", m.id); });
+  }
+  updateNav();
+}
+
+function updateNav(){
+  const nav = document.getElementById("nav");
+  const t = markers.find(m => m.id === targetId);
+  if(!t){ nav.hidden = true; navLine.setLatLngs([]); return; }
+  nav.hidden = false;
+  const dest = [t.lat, t.lng];
+  if(!last){
+    document.getElementById("navDist").textContent = t.name;
+    document.getElementById("navSub").textContent = "Waiting for GPS…";
+    navLine.setLatLngs([]);
+    return;
+  }
+  const d = distM(last, dest), brg = bearing(last, dest);
+  navLine.setLatLngs([last, dest]);
+  const facing = compass != null ? compass : gpsCourse;
+  const rot = facing != null ? brg - facing : brg;
+  document.getElementById("arrow").style.transform = "rotate(" + rot + "deg)";
+  document.getElementById("navDist").textContent = d < 15 ? "You're there" : fmtD(d);
+  document.getElementById("navSub").textContent = t.icon + " " + t.name + " · " + compassName(brg) + " " + Math.round(brg) + "°" +
+    (facing != null ? " · arrow points the way" : " · arrow points from north up");
+}
+document.getElementById("navStop").onclick = () => { targetId = null; saveMarkers(); drawMarkers(); };
+
+function goTo(id){
+  targetId = id; saveMarkers(); drawMarkers(); closeSheet(); startCompass();
+  const t = markers.find(m => m.id === id);
+  if(t && last){ setFollow(false); map.fitBounds(L.latLngBounds([last, [t.lat, t.lng]]), {paddingTopLeft:[40,300], paddingBottomRight:[40,240], maxZoom:17}); }
+}
+
+// Compass for the arrow (asks permission on iPhone)
+let compassStarted = false;
+function startCompass(){
+  if(compassStarted) return;
+  const handler = e => {
+    if(e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
+    else if(e.absolute && e.alpha != null) compass = (360 - e.alpha) % 360;
+    else return;
+    updateNav();
+  };
+  const go = () => {
+    compassStarted = true;
+    addEventListener("deviceorientationabsolute", handler);
+    addEventListener("deviceorientation", handler);
+  };
+  if(typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function"){
+    DeviceOrientationEvent.requestPermission().then(r => { if(r === "granted") go(); }).catch(() => {});
+  } else go();
+}
+
+// Bottom sheet: list, add, detail
+let draft = null;
+function closeSheet(){ sheet.hidden = true; draft = null; }
+function openSheet(mode, arg){
+  sheet.hidden = false;
+  if(mode === "list"){
+    const here = last;
+    const rows = markers.map(m => {
+      const dist = here ? fmtD(distM(here, [m.lat, m.lng])) : "";
+      return '<li><span class="ic">' + esc(m.icon) + '</span><span class="nm">' + esc(m.name) + '<small>' + dist + '</small></span>' +
+        '<button data-go="' + esc(m.id) + '">Go</button><button data-show="' + esc(m.id) + '">Show</button></li>';
+    }).join("");
+    sheet.innerHTML = '<h2>Markers <button id="shClose">Close</button></h2>' +
+      '<div class="row"><button class="primary" id="markHere">Mark my location</button><button id="refreshApp">Refresh app</button></div>' +
+      '<p style="margin:0 0 8px;color:#555;font-size:14px">Or press and hold anywhere on the map to drop a marker there.</p>' +
+      (markers.length ? '<ul class="mlist">' + rows + '</ul>' : '<p style="color:#555">No markers yet.</p>');
+    sheet.querySelector("#markHere").onclick = () => {
+      if(!last) return alertIn("No GPS fix yet.");
+      openSheet("add", {lat:last[0], lng:last[1]});
+    };
+    sheet.querySelector("#refreshApp").onclick = () => location.reload();
+    sheet.querySelectorAll("[data-go]").forEach(b => b.onclick = () => goTo(b.dataset.go));
+    sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
+      const m = markers.find(x => x.id === b.dataset.show);
+      setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 16)); closeSheet();
+    });
+  } else if(mode === "add"){
+    draft = {lat:arg.lat, lng:arg.lng, icon:ICONS[0]};
+    sheet.innerHTML = '<h2>New marker <button id="shClose">Cancel</button></h2>' +
+      '<input type="text" id="mName" placeholder="Name (e.g. Truck, Tree stand)" maxlength="60" autocomplete="off">' +
+      '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
+      '<p style="margin:0 0 10px;color:#555;font-size:14px">' + draft.lat.toFixed(5) + ', ' + draft.lng.toFixed(5) + '</p>' +
+      '<div class="row"><button class="primary" id="mSave">Save marker</button><button id="mSaveGo">Save and go to it</button></div>';
+    sheet.querySelectorAll(".icons button").forEach(b => b.onclick = () => {
+      sheet.querySelectorAll(".icons button").forEach(x => x.classList.remove("sel"));
+      b.classList.add("sel"); draft.icon = ICONS[+b.dataset.i];
+    });
+    const save = go => {
+      const name = sheet.querySelector("#mName").value.trim() || "Marker " + (markers.length + 1);
+      const m = {id: Date.now().toString(36), name, icon: draft.icon, lat: draft.lat, lng: draft.lng, made: new Date().toLocaleString()};
+      markers.push(m); saveMarkers(); drawMarkers();
+      if(go) goTo(m.id); else closeSheet();
+    };
+    sheet.querySelector("#mSave").onclick = () => save(false);
+    sheet.querySelector("#mSaveGo").onclick = () => save(true);
+  } else if(mode === "detail"){
+    const m = markers.find(x => x.id === arg); if(!m) return closeSheet();
+    const dist = last ? fmtD(distM(last, [m.lat, m.lng])) + " away · " + compassName(bearing(last, [m.lat, m.lng])) : "";
+    const onCrown = parcels.length && findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land";
+    sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose">Close</button></h2>' +
+      '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + '</p>' +
+      '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Navigating" : "Go to it") + '</button><button id="dDel">Delete</button></div>';
+    sheet.querySelector("#dGo").onclick = () => goTo(m.id);
+    const del = sheet.querySelector("#dDel");
+    del.onclick = () => {
+      if(del.dataset.sure){
+        markers = markers.filter(x => x.id !== m.id);
+        if(targetId === m.id) targetId = null;
+        saveMarkers(); drawMarkers(); closeSheet();
+      } else { del.dataset.sure = 1; del.textContent = "Tap again to delete"; }
+    };
+  }
+  const c = sheet.querySelector("#shClose"); if(c) c.onclick = closeSheet;
+}
+function alertIn(msg){ sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose">OK</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
+
+document.getElementById("mk").onclick = () => openSheet("list");
+map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
+drawMarkers();
+if(targetId) startCompass();
 
 if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
 }
