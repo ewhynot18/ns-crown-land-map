@@ -1,9 +1,9 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v4";
+const APP = "crown-app-v5";
 const TILES = "crown-tiles-v1";
-const SHELL = ["./", "index.html", "crown.geojson", "manifest.json",
+const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "manifest.json",
   "icon-192.png", "icon-512.png", "icon-180.png",
   "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
   "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png"];
@@ -34,7 +34,7 @@ self.addEventListener("fetch", e => {
     }));
     return;
   }
-  e.respondWith(fetch(e.request).then(r => {
+  e.respondWith(fetch(e.request, {cache:"no-cache"}).then(r => {
     if(r.status === 200){ const copy = r.clone(); caches.open(APP).then(c => c.put(e.request, copy)); }
     return r;
   }).catch(() => caches.match(e.request, {ignoreSearch:true}).then(h => h || caches.match("index.html"))));
