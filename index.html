@@ -1,0 +1,201 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#13242e">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Crown Land">
+<title>NS Crown Land Map</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<style>
+:root{--ink:#13242e;--crown:#d6127e;--panel:rgba(255,255,255,.96);--no:#555}
+html,body{height:100%;margin:0}
+body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#dfe6e9}
+#map{position:absolute;inset:0}
+.bar{position:absolute;left:10px;right:64px;top:calc(10px + env(safe-area-inset-top,0px));z-index:1000}
+.status{background:var(--panel);border-radius:10px;padding:10px 12px;box-shadow:0 1px 6px rgba(0,0,0,.25);border-left:6px solid #999}
+.status b{display:block;font-size:18px}
+.status small{color:var(--no)}
+.on{border-left-color:var(--crown)}
+.on b{color:var(--crown)}
+.net{font-size:12px;margin-top:4px;color:var(--no)}
+.btns{position:absolute;right:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
+button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.3)}
+button.active{background:var(--ink);color:#fff}
+.legend{position:absolute;left:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;background:var(--panel);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.25);max-width:55vw}
+.sw{display:inline-block;width:14px;height:14px;background:rgba(214,18,126,.4);border:2px solid var(--crown);vertical-align:-3px;margin-right:6px}
+#loading{position:absolute;inset:0;z-index:2000;display:grid;place-items:center;background:rgba(19,36,46,.55);color:#fff;font-weight:600;font-size:17px}
+</style>
+</head>
+<body>
+<div id="map"></div>
+<div id="loading">Loading crown land parcels…</div>
+<div class="bar">
+  <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
+  <div class="net" id="net"></div>
+</div>
+<div class="legend"><span class="sw"></span>Crown land · tap a spot to check it</div>
+<div class="btns">
+  <button id="follow" class="active">Following me</button>
+  <button id="base">Base: Street</button>
+  <button id="reload">Refresh</button>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script>
+{
+const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
+L.control.zoom({position:"topright"}).addTo(map);
+L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
+
+const bases = [
+  ["Street", L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"&copy; OpenStreetMap contributors"})],
+  ["Satellite", L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri"})],
+  ["Topo", L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom:17, attribution:"&copy; OpenStreetMap, SRTM | OpenTopoMap"})]
+];
+let baseIdx = 0;
+try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
+bases[baseIdx][1].addTo(map);
+const baseBtn = document.getElementById("base");
+baseBtn.textContent = "Base: " + bases[baseIdx][0];
+baseBtn.onclick = () => {
+  map.removeLayer(bases[baseIdx][1]);
+  baseIdx = (baseIdx + 1) % bases.length;
+  bases[baseIdx][1].addTo(map);
+  baseBtn.textContent = "Base: " + bases[baseIdx][0];
+  try{ localStorage.setItem("base", baseIdx); }catch(e){}
+};
+
+const statusEl = document.getElementById("status");
+function setStatus(on, title, sub){
+  statusEl.className = "status" + (on ? " on" : "");
+  statusEl.innerHTML = "";
+  const b = document.createElement("b"); b.textContent = title;
+  const s = document.createElement("small"); s.textContent = sub;
+  statusEl.append(b, s);
+}
+const netEl = document.getElementById("net");
+function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS and crown land still work. Map only shows areas you've viewed before."; }
+addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
+
+// Crown land, stored on the phone so it works with no signal
+let parcels = [];
+const crownStyle = {color:"#d6127e", weight:2, fillColor:"#d6127e", fillOpacity:0.35};
+const hiStyle = {color:"#ffea00", weight:4, fillOpacity:0.5};
+let crownLayer, hi;
+
+function bboxOf(g){
+  let a=180,b=90,c=-180,d=-90;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+  for(const p of polys) for(const ring of p) for(const [x,y] of ring){ if(x<a)a=x; if(y<b)b=y; if(x>c)c=x; if(y>d)d=y; }
+  return [a,b,c,d];
+}
+function inRing(x,y,r){
+  let ins=false;
+  for(let i=0,j=r.length-1;i<r.length;j=i++){
+    const [xi,yi]=r[i],[xj,yj]=r[j];
+    if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) ins=!ins;
+  }
+  return ins;
+}
+function inGeom(x,y,g){
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+  for(const p of polys){
+    if(!inRing(x,y,p[0])) continue;
+    let hole=false;
+    for(let k=1;k<p.length;k++) if(inRing(x,y,p[k])){ hole=true; break; }
+    if(!hole) return true;
+  }
+  return false;
+}
+function findParcel(lat,lng){
+  for(const q of parcels){
+    const b=q.bb;
+    if(lng<b[0]||lng>b[2]||lat<b[1]||lat>b[3]) continue;
+    if(inGeom(lng,lat,q.f.geometry)) return q;
+  }
+  return null;
+}
+function nearestEdgeKm(lat,lng){
+  // rough distance to nearest crown parcel box, for "how far" hints
+  let best=Infinity;
+  const kx=111.32*Math.cos(lat*Math.PI/180), ky=110.57;
+  for(const q of parcels){
+    const b=q.bb;
+    const dx=Math.max(b[0]-lng,0,lng-b[2])*kx, dy=Math.max(b[1]-lat,0,lat-b[3])*ky;
+    const d=Math.hypot(dx,dy); if(d<best) best=d;
+  }
+  return best;
+}
+
+function check(lat,lng,who){
+  if(!parcels.length) return;
+  const q = findParcel(lat,lng);
+  if(hi){ q && hi===q.layer ? 0 : crownLayer.resetStyle(hi); hi=null; }
+  if(q){
+    hi=q.layer; hi.setStyle(hiStyle);
+    const p=q.f.properties;
+    setStatus(true, who + " ON crown land", "PID " + p.p + " · " + p.a + " acres (" + p.h + " ha)");
+  } else {
+    const km = nearestEdgeKm(lat,lng);
+    const hint = km < 0.05 ? "Right at the edge of a crown parcel." : "Nearest crown land about " + (km < 1 ? Math.round(km*1000) + " m" : km.toFixed(1) + " km") + " away.";
+    setStatus(false, who + " NOT on crown land", hint);
+  }
+}
+
+fetch("crown.geojson").then(r => r.json()).then(data => {
+  crownLayer = L.geoJSON(data, {
+    style: crownStyle,
+    onEachFeature(f, layer){
+      parcels.push({f, layer, bb: bboxOf(f.geometry)});
+    },
+    interactive:false
+  }).addTo(map);
+  document.getElementById("loading").remove();
+  if(last) check(last[0], last[1], "You're");
+}).catch(() => {
+  document.getElementById("loading").textContent = "Couldn't load crown land. Open once with signal to save it.";
+});
+
+// Live GPS (works without cell signal)
+let me, acc, following = true, last = null;
+const followBtn = document.getElementById("follow");
+function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.textContent = v ? "Following me" : "Find me"; }
+followBtn.onclick = () => { setFollow(true); if(last) map.setView(last, Math.max(map.getZoom(), 15)); if(last) check(last[0], last[1], "You're"); };
+map.on("dragstart", () => setFollow(false));
+
+if("geolocation" in navigator){
+  navigator.geolocation.watchPosition(p => {
+    const ll = [p.coords.latitude, p.coords.longitude];
+    const first = !last; last = ll;
+    if(!me){
+      acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
+      me = L.circleMarker(ll, {radius:9, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1, interactive:false}).addTo(map);
+    } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
+    if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
+  }, err => {
+    setStatus(false, "GPS unavailable", err.message + ". Tap the map to check any spot.");
+  }, {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
+} else {
+  setStatus(false, "No GPS in this browser", "Tap the map to check any spot.");
+}
+
+let pin;
+map.on("click", e => {
+  setFollow(false);
+  if(pin) pin.setLatLng(e.latlng); else pin = L.marker(e.latlng).addTo(map);
+  check(e.latlng.lat, e.latlng.lng, "That spot is");
+});
+
+document.getElementById("reload").onclick = () => location.reload();
+
+if("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+}
+</script>
+</body>
+</html>
