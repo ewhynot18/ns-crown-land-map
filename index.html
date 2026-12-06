@@ -11,13 +11,14 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Crown Land">
 <title>NS Crown Land Map</title>
-<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 :root{--ink:#13242e;--crown:#d6127e;--panel:rgba(255,255,255,.96);--no:#555}
 html,body{height:100%;margin:0}
 body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(--ink);background:#dfe6e9}
 #map{position:absolute;inset:0}
-.bar{position:absolute;left:10px;right:64px;top:calc(10px + env(safe-area-inset-top,0px));z-index:1000}
+.bar{pointer-events:none;position:absolute;left:10px;right:64px;top:calc(10px + env(safe-area-inset-top,0px));z-index:1000}
+.status,.seg{pointer-events:auto}
 .status{background:var(--panel);border-radius:10px;padding:10px 12px;box-shadow:0 1px 6px rgba(0,0,0,.25);border-left:6px solid #999}
 .status b{display:block;font-size:18px}
 .status small{color:var(--no)}
@@ -27,12 +28,14 @@ body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(
 .btns{position:absolute;right:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;display:flex;flex-direction:column;gap:8px;align-items:flex-end}
 button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:0;border-radius:10px;background:var(--panel);color:var(--ink);box-shadow:0 1px 6px rgba(0,0,0,.3)}
 button.active{background:var(--ink);color:#fff}
-.legend{position:absolute;left:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;background:var(--panel);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.25);max-width:55vw}
-.sw{display:inline-block;width:14px;height:14px;background:rgba(214,18,126,.4);border:2px solid var(--crown);vertical-align:-3px;margin-right:6px}
-.seg{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:1000;display:flex;background:var(--panel);border-radius:12px;padding:4px;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.layers{position:absolute;left:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;background:var(--panel);border-radius:10px;padding:6px 4px;font-size:15px;box-shadow:0 1px 6px rgba(0,0,0,.25)}
+.layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
+.layers input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
+.layers .hint{font-size:12px;color:var(--no);padding:2px 10px 4px}
+.sw{display:inline-block;width:16px;height:16px;border:2px solid;border-radius:3px}
+.seg{display:inline-flex;margin-top:8px;background:var(--panel);border-radius:12px;padding:4px;box-shadow:0 1px 6px rgba(0,0,0,.3)}
 .seg button{box-shadow:none;min-height:40px;padding:0 14px;background:transparent}
 .seg button.active{background:var(--ink);color:#fff}
-@media(max-width:440px){.seg{left:10px;transform:none}}
 #loading{position:absolute;inset:0;z-index:2000;display:grid;place-items:center;background:rgba(19,36,46,.55);color:#fff;font-weight:600;font-size:17px}
 </style>
 </head>
@@ -42,25 +45,84 @@ button.active{background:var(--ink);color:#fff}
 <div class="bar">
   <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
   <div class="net" id="net"></div>
-</div>
-<div class="legend"><span class="sw"></span>Crown land · tap a spot to check it</div>
-<div class="btns">
-  <button id="follow" class="active">Following me</button>
-  <button id="reload">Refresh</button>
-</div>
-<div class="seg" id="seg" role="group" aria-label="Map style">
+  <div class="seg" id="seg" role="group" aria-label="Map style">
   <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
+</div>
+<div class="layers" id="layers">
+  <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
+  <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
+  <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
+  <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
+  <div class="hint">Tap the map to check a spot</div>
+</div>
+<div class="btns">
+  <button id="follow" class="active">Following me</button>
+  <button id="dl">Save offline map</button>
+  <button id="reload">Refresh</button>
+</div>
 
-<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+
+<script src="vendor/leaflet.js"></script>
+<script src="vendor/pmtiles.js"></script>
+<script src="vendor/protomaps-leaflet.js"></script>
 <script>
 {
 const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
+// Offline street map of Nova Scotia (OpenStreetMap data via Protomaps), split into parts for GitHub
+const BASEMAP = {size:143419135, partSize:45000000, parts:4, ver:"20261206"};
+const BM_CACHE = "crown-basemap-" + BASEMAP.ver;
+let savedBlob = null;
+async function offlineBlob(){
+  if(savedBlob) return savedBlob;
+  try{
+    const r = await (await caches.open(BM_CACHE)).match("ns.pmtiles");
+    if(r){ savedBlob = await r.blob(); return savedBlob; }
+  }catch(e){}
+  return null;
+}
+const splitSource = {
+  getKey: () => "ns-basemap-" + BASEMAP.ver,
+  async getBytes(off, len, signal){
+    const blob = await offlineBlob();
+    if(blob) return {data: await blob.slice(off, off + len).arrayBuffer()};
+    const out = new Uint8Array(len); let pos = 0;
+    while(pos < len){
+      const o = off + pos, i = Math.floor(o / BASEMAP.partSize), po = o - i * BASEMAP.partSize;
+      const take = Math.min(len - pos, BASEMAP.partSize - po);
+      const r = await fetch("basemap/ns.pmtiles." + i, {headers:{Range:"bytes=" + po + "-" + (po + take - 1)}, signal});
+      const b = new Uint8Array(await r.arrayBuffer());
+      out.set(r.status === 206 ? b : b.subarray(po, po + take), pos);
+      pos += take;
+    }
+    return {data: out.buffer};
+  }
+};
+const bmArchive = new pmtiles.PMTiles(splitSource);
+const streetMap = protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
+  attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
+
+// Land use overlays from OpenStreetMap (mapped areas, not legal zoning)
+const LANDUSE = {
+  residential: {kinds:["residential"], fill:"#f59e0b", stroke:"#c27803"},
+  commercial: {kinds:["commercial","retail"], fill:"#2563eb", stroke:"#2563eb"},
+  industrial: {kinds:["industrial"], fill:"#7c3aed", stroke:"#7c3aed"}
+};
+const overlays = {};
+for(const k in LANDUSE){
+  const d = LANDUSE[k];
+  overlays[k] = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:5, attribution:"", labelRules:[], paintRules:[{
+    dataLayer:"landuse",
+    symbolizer: new protomapsL.PolygonSymbolizer({fill:d.fill, opacity:0.35, stroke:d.stroke, width:1.5}),
+    filter:(z, f) => d.kinds.includes(f.props.kind)
+  }]});
+}
+
 const bases = [
-  ["Street", L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"&copy; OpenStreetMap contributors"})],
+  ["Street", streetMap],
   ["Satellite", L.layerGroup([
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxZoom:19}),
@@ -70,6 +132,42 @@ const bases = [
 ];
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
+
+// Save the whole offline map onto the phone
+const dlBtn = document.getElementById("dl");
+async function showSaved(){
+  if(await offlineBlob()){ dlBtn.textContent = "Offline map ✓"; dlBtn.disabled = true; }
+}
+showSaved();
+dlBtn.onclick = async () => {
+  if(dlBtn.disabled) return;
+  dlBtn.disabled = true;
+  try{
+    if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+    const pieces = []; let got = 0;
+    for(let i = 0; i < BASEMAP.parts; i++){
+      const r = await fetch("basemap/ns.pmtiles." + i, {cache:"no-store"});
+      if(!r.ok) throw new Error("HTTP " + r.status);
+      const reader = r.body.getReader(); const chunks = [];
+      for(;;){
+        const {done, value} = await reader.read();
+        if(done) break;
+        chunks.push(value); got += value.length;
+        dlBtn.textContent = "Saving… " + Math.round(got / BASEMAP.size * 100) + "%";
+      }
+      pieces.push(new Blob(chunks));
+    }
+    const blob = new Blob(pieces);
+    if(blob.size !== BASEMAP.size) throw new Error("size mismatch");
+    await (await caches.open(BM_CACHE)).put("ns.pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+    savedBlob = null;
+    await showSaved();
+  }catch(e){
+    dlBtn.disabled = false;
+    dlBtn.textContent = "Save failed, retry";
+  }
+};
+
 const segBtns = [...document.querySelectorAll("#seg button")];
 function setBase(i){
   map.removeLayer(bases[baseIdx][1]);
@@ -91,8 +189,27 @@ function setStatus(on, title, sub){
   statusEl.append(b, s);
 }
 const netEl = document.getElementById("net");
-function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS and crown land still work. Map only shows areas you've viewed before."; }
+function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS, crown land and the saved Street map still work. Satellite and Topo only show areas you've viewed before."; }
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
+
+// Layer toggles
+let layerOn = {crown:true, residential:true, commercial:true, industrial:true};
+try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
+function applyLayer(k){
+  const lyr = k === "crown" ? crownLayer : overlays[k];
+  if(!lyr) return;
+  if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
+}
+document.querySelectorAll("#layers input").forEach(cb => {
+  const k = cb.dataset.k;
+  cb.checked = layerOn[k];
+  cb.onchange = () => {
+    layerOn[k] = cb.checked;
+    try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
+    applyLayer(k);
+  };
+});
+["residential","commercial","industrial"].forEach(applyLayer);
 
 // Crown land, stored on the phone so it works with no signal
 let parcels = [];
@@ -166,7 +283,8 @@ fetch("crown.geojson").then(r => r.json()).then(data => {
       parcels.push({f, layer, bb: bboxOf(f.geometry)});
     },
     interactive:false
-  }).addTo(map);
+  });
+  if(layerOn.crown) crownLayer.addTo(map);
   document.getElementById("loading").remove();
   if(last) check(last[0], last[1], "You're");
 }).catch(() => {

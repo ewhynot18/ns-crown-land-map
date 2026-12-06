@@ -3,3 +3,5 @@
 Phone-friendly map of Nova Scotia crown land with live GPS. Tells you whether you're standing on crown land, works with no cell signal once loaded, and installs to the home screen.
 
 Crown land data: Province of Nova Scotia open data (Crown Land, Dept. of Natural Resources). For reference only; parcel lines are not a legal survey.
+
+Offline street map and land use (residential, commercial, industrial): © OpenStreetMap contributors (ODbL), via a Nova Scotia extract of the Protomaps basemap. Land use areas are what's mapped in OpenStreetMap, not legal zoning. The archive is split into `basemap/ns.pmtiles.*` parts to stay under GitHub's file size limit; the app joins them.

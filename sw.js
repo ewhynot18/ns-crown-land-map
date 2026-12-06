@@ -1,23 +1,28 @@
-// Keeps the app, crown land data and every map tile you've viewed on the phone,
-// so it keeps working with no cell signal.
-const APP = "crown-app-v2";
+// Keeps the app, crown land data and map tiles you've viewed on the phone,
+// so it keeps working with no cell signal. The full offline street map is
+// saved separately by the page itself (Save offline map button).
+const APP = "crown-app-v3";
 const TILES = "crown-tiles-v1";
-const SHELL = ["./", "index.html", "crown.geojson", "manifest.json", "icon-192.png", "icon-512.png", "icon-180.png",
-  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",
-  "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css"];
+const SHELL = ["./", "index.html", "crown.geojson", "manifest.json",
+  "icon-192.png", "icon-512.png", "icon-180.png",
+  "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
+  "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(APP).then(c => c.addAll(SHELL)).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", e => e.waitUntil(self.clients.claim()));
+self.addEventListener("activate", e => e.waitUntil(
+  caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith("crown-app-") && k !== APP).map(k => caches.delete(k))))
+    .then(() => self.clients.claim())
+));
 
-const isTile = u => /tile\.openstreetmap\.org|arcgisonline\.com|opentopomap\.org/.test(u);
+const isTile = u => /arcgisonline\.com|opentopomap\.org|tile\.openstreetmap\.org/.test(u);
 
 self.addEventListener("fetch", e => {
   const url = e.request.url;
   if(e.request.method !== "GET") return;
+  if(url.includes("/basemap/")) return; // big offline map parts: handled by the page
   if(isTile(url)){
-    // tiles: use saved copy first, otherwise fetch and save
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(url);
       if(hit) return hit;
@@ -29,9 +34,8 @@ self.addEventListener("fetch", e => {
     }));
     return;
   }
-  // app files: try network for fresh data, fall back to saved copy
   e.respondWith(fetch(e.request).then(r => {
-    if(r.ok){ const copy = r.clone(); caches.open(APP).then(c => c.put(e.request, copy)); }
+    if(r.status === 200){ const copy = r.clone(); caches.open(APP).then(c => c.put(e.request, copy)); }
     return r;
-  }).catch(() => caches.match(e.request).then(h => h || caches.match("index.html"))));
+  }).catch(() => caches.match(e.request, {ignoreSearch:true}).then(h => h || caches.match("index.html"))));
 });
