@@ -1,6 +1,6 @@
 // Keeps the app, crown land data and every map tile you've viewed on the phone,
 // so it keeps working with no cell signal.
-const APP = "crown-app-v1";
+const APP = "crown-app-v2";
 const TILES = "crown-tiles-v1";
 const SHELL = ["./", "index.html", "crown.geojson", "manifest.json", "icon-192.png", "icon-512.png", "icon-180.png",
   "https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js",

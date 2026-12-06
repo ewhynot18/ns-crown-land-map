@@ -29,6 +29,10 @@ button{font:600 15px system-ui,sans-serif;min-height:46px;padding:0 14px;border:
 button.active{background:var(--ink);color:#fff}
 .legend{position:absolute;left:10px;bottom:calc(28px + env(safe-area-inset-bottom,0px));z-index:1000;background:var(--panel);border-radius:8px;padding:6px 10px;font-size:13px;box-shadow:0 1px 6px rgba(0,0,0,.25);max-width:55vw}
 .sw{display:inline-block;width:14px;height:14px;background:rgba(214,18,126,.4);border:2px solid var(--crown);vertical-align:-3px;margin-right:6px}
+.seg{position:absolute;left:50%;transform:translateX(-50%);bottom:calc(84px + env(safe-area-inset-bottom,0px));z-index:1000;display:flex;background:var(--panel);border-radius:12px;padding:4px;box-shadow:0 1px 6px rgba(0,0,0,.3)}
+.seg button{box-shadow:none;min-height:40px;padding:0 14px;background:transparent}
+.seg button.active{background:var(--ink);color:#fff}
+@media(max-width:440px){.seg{left:10px;transform:none}}
 #loading{position:absolute;inset:0;z-index:2000;display:grid;place-items:center;background:rgba(19,36,46,.55);color:#fff;font-weight:600;font-size:17px}
 </style>
 </head>
@@ -42,8 +46,10 @@ button.active{background:var(--ink);color:#fff}
 <div class="legend"><span class="sw"></span>Crown land · tap a spot to check it</div>
 <div class="btns">
   <button id="follow" class="active">Following me</button>
-  <button id="base">Base: Street</button>
   <button id="reload">Refresh</button>
+</div>
+<div class="seg" id="seg" role="group" aria-label="Map style">
+  <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
@@ -55,21 +61,26 @@ L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
 const bases = [
   ["Street", L.tileLayer("https://tile.openstreetmap.org/{z}/{x}/{y}.png", {maxZoom:19, attribution:"&copy; OpenStreetMap contributors"})],
-  ["Satellite", L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri"})],
+  ["Satellite", L.layerGroup([
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxZoom:19}),
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom:19})
+  ])],
   ["Topo", L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom:17, attribution:"&copy; OpenStreetMap, SRTM | OpenTopoMap"})]
 ];
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
-bases[baseIdx][1].addTo(map);
-const baseBtn = document.getElementById("base");
-baseBtn.textContent = "Base: " + bases[baseIdx][0];
-baseBtn.onclick = () => {
+const segBtns = [...document.querySelectorAll("#seg button")];
+function setBase(i){
   map.removeLayer(bases[baseIdx][1]);
-  baseIdx = (baseIdx + 1) % bases.length;
-  bases[baseIdx][1].addTo(map);
-  baseBtn.textContent = "Base: " + bases[baseIdx][0];
-  try{ localStorage.setItem("base", baseIdx); }catch(e){}
-};
+  baseIdx = i;
+  bases[i][1].addTo(map);
+  segBtns.forEach((b, k) => b.classList.toggle("active", k === i));
+  try{ localStorage.setItem("base", i); }catch(e){}
+}
+bases[baseIdx][1].addTo(map);
+setBase(baseIdx);
+segBtns.forEach(b => b.onclick = () => setBase(+b.dataset.i));
 
 const statusEl = document.getElementById("status");
 function setStatus(on, title, sub){
