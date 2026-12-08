@@ -64,6 +64,7 @@ button.active{background:var(--ink);color:#fff}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
 .leaflet-popup-content b{font-size:15px}
 .sheet .note{margin:0 0 10px;color:#555;font-size:14px}
+.sheet .syncline{background:#f1f4f6;border-radius:10px;padding:8px 10px;color:#13242e}
 .sheet .code{font:700 18px ui-monospace,monospace;letter-spacing:.06em;background:#f1f4f6;border-radius:8px;padding:8px 10px;margin-bottom:10px;overflow-wrap:anywhere}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
@@ -1094,10 +1095,10 @@ var party = (() => {
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
   const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
-  let preview = null, previewSpread = 15;   // direction and width being adjusted right now (not saved yet)
+  let preview = null, previewSpread = 15, previewLocked = false;   // direction and width being adjusted right now (not saved yet)
   // shared markers, kept per party code on every phone (so they survive leaving and rejoining),
   // synced through the relay: new members ask, anyone online answers with the full set
-  let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null;
+  let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null, lastStoreSync = 0, lastRecv = 0;
   const pmKey = () => "partyMarkers:" + st.code;
   function loadPm(){ try{ const o = JSON.parse(localStorage.getItem(pmKey()) || "{}"); pm = o.m || {}; outbox = o.q || []; }catch(e){ pm = {}; outbox = []; } }
   function savePm(){ try{ localStorage.setItem(pmKey(), JSON.stringify({m:pm, q:outbox})); }catch(e){} }
@@ -1143,6 +1144,7 @@ var party = (() => {
       // anything this phone has that the store is missing (or has older): upload it
       const missing = Object.values(pm).filter(x => !server[x.id] || server[x.id].t < x.t);
       for(let i = 0; i < missing.length; i += 100) await storePut(missing.slice(i, i + 100));
+      lastStoreSync = Date.now();
     }catch(e){}
   }
   async function flush(){
@@ -1235,7 +1237,9 @@ var party = (() => {
       all.push([st.id, {n: "You", lat:last[0], lng:last[1], dir:st.dir, sp:st.spread, t:now, me:true, noIcon:true}]);
     }
     if(last && preview != null){
-      L.polygon(wedge(last[0], last[1], preview, 400, previewSpread), {interactive:false, color:"#dc2626", weight:2.5, dashArray:"6 5", fillColor:"#f97316", fillOpacity:0.4}).addTo(layer);
+      L.polygon(wedge(last[0], last[1], preview, 400, previewSpread), previewLocked
+        ? {interactive:false, color:"#ea580c", weight:2.5, fillColor:"#f97316", fillOpacity:0.4}
+        : {interactive:false, color:"#dc2626", weight:2.5, dashArray:"6 5", fillColor:"#f97316", fillOpacity:0.4}).addTo(layer);
       const r = preview * Math.PI / 180, end = [last[0] + 600 * Math.cos(r) / 111320, last[1] + 600 * Math.sin(r) / (111320 * Math.cos(last[0] * Math.PI / 180))];
       L.polyline([[last[0], last[1]], end], {interactive:false, color:"#dc2626", weight:2}).addTo(layer);
     }
@@ -1275,6 +1279,7 @@ var party = (() => {
         const msg = JSON.parse(ev.data);
         if(msg.event !== "message" || !msg.message) return;
         if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
+        lastRecv = Date.now();
         const m = await open(msg.message);
         if(!m) return;
         if(m.id === st.id && !m.snap) return;
@@ -1333,6 +1338,16 @@ var party = (() => {
   }
   const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
 
+  const clock = t => { const d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  function syncText(){
+    const parts = [];
+    parts.push("<b>Last synced</b>");
+    parts.push("your location sent: " + (lastSentAt ? clock(lastSentAt) + " (" + ago(lastSentAt) + ")" : "not yet"));
+    const got = Math.max(lastRecv, lastHeard);
+    parts.push("party updates received: " + (got ? clock(got) + " (" + ago(got) + ")" : "none yet"));
+    if(STORE) parts.push("shared markers backed up: " + (lastStoreSync ? clock(lastStoreSync) + " (" + ago(lastStoreSync) + ")" : "not yet"));
+    return parts.join("<br>");
+  }
   const pickerHtml = () => '<div class="grp" style="padding:0 0 4px">Your map icon</div><div class="avpick">' + AVATARS.map((a, i) =>
     '<button data-av="' + i + '"' + (i === st.av ? ' class="sel"' : '') + '>' + avatarSvg(i, 48) + esc(a.n) + '</button>').join("") + '</div>';
   function wirePicker(){
@@ -1371,6 +1386,7 @@ var party = (() => {
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
 
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
+        '<p class="note syncline">' + syncText() + '</p>' +
         (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your position sends as soon as you get service.</p>' : '') +
         (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>') +
         '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>';
@@ -1395,6 +1411,7 @@ var party = (() => {
   const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
   if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
   if(st.code) start(st.code);
+  setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code){ const el = sheet.querySelector(".syncline"); if(el) el.innerHTML = syncText(); } }, 30000);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
   addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); storeSync(); } });
   return {
@@ -1406,7 +1423,7 @@ var party = (() => {
     getDir: () => st.dir,
     setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
     setDirLocal(d){ st.dir = d; save(); draw(); },
-    preview(d, sp){ preview = d; if(sp) previewSpread = sp; draw(); },
+    preview(d, sp, locked){ preview = d; if(sp) previewSpread = sp; previewLocked = !!locked; draw(); },
     getSpread: () => st.spread || 15,
     setSpread(sp){ st.spread = sp; save(); },
     open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
@@ -1429,7 +1446,7 @@ function aimRender(){
   aimSet.classList.toggle("done", matches);
   aimClear.disabled = set == null;
   aimSave.textContent = set != null ? "Save location + direction (" + compassName(set) + ")" : "Save location (no direction)";
-  party.preview(aimDraft, +aimWidth.value);
+  party.preview(aimDraft, +aimWidth.value, matches);   // solid once set, dashed while you're still adjusting
 }
 function aimShow(d){ aimDraft = d; aimRender(); }
 aimWidth.addEventListener("input", aimRender);
@@ -1479,7 +1496,14 @@ function showAimBtn(){
 aimRange.addEventListener("input", () => aimShow(+aimRange.value));
 document.getElementById("aimPhone").onclick = () => aimSetMode("phone");
 document.getElementById("aimSlide").onclick = () => aimSetMode("slide");
-aimSet.onclick = () => { party.setSpread(+aimWidth.value); party.setDirLocal(aimDraft); showAimBtn(); aimRender(); };
+aimSet.onclick = () => {
+  // lock it: stop following the phone's compass so the wedge stays put
+  if(aimMode === "phone"){ clearInterval(aimTimer); aimSetMode("slide"); }
+  aimRange.value = Math.round(aimDraft);
+  party.setSpread(+aimWidth.value); party.setDirLocal(Math.round(aimDraft)); aimDraft = Math.round(aimDraft);
+  showAimBtn(); aimRender();
+  aimNote.textContent = "Direction set. Save to share it, or move the slider to change it.";
+};
 aimClear.onclick = () => { party.setDirLocal(null); showAimBtn(); aimRender(); };
 document.getElementById("aimCancel").onclick = closeAim;
 aimSave.onclick = async () => {
