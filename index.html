@@ -1420,7 +1420,7 @@ var party = (() => {
     if(!force && !pending && moved < 25 && now - lastSentAt < 3 * 60000) return;   // keeps well under the relay's free limits
     if(!navigator.onLine){ pending = true; return; }
     try{
-      await refreshTemp();
+      await Promise.race([refreshTemp(), new Promise(r => setTimeout(r, 4000))]);   // don't hold your position for slow weather
       const f = lastFix || {};
       const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
         acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
@@ -1771,7 +1771,8 @@ if(OLD_HOST){
   let seen = false; try{ seen = localStorage.getItem("movedNotice") === "1"; }catch(e){}
   if(!seen){
     const card = document.createElement("div");
-    card.className = "install"; card.style.top = "calc(env(safe-area-inset-top,0px) + 112px)"; card.style.bottom = "auto";
+    card.className = "install"; card.style.top = "calc(env(safe-area-inset-top,0px) + 112px)"; card.style.bottom = "auto"; card.style.right = "10px";
+    const inst = document.getElementById("install"); if(inst) inst.remove();   // don't offer to install the old address
     card.innerHTML = '<img src="icon-192.png" alt=""><span><b>The app has a new home</b>Tap Move: your markers, party and scores come with you.</span><button class="go">Move</button><button class="xbtn" aria-label="Close">×</button>';
     card.querySelector(".go").onclick = go;
     card.querySelector(".xbtn").onclick = () => { card.remove(); try{ localStorage.setItem("movedNotice", "1"); }catch(e){} };
