@@ -1,0 +1,69 @@
+# Publishes the app to Cloudflare (free workers.dev address) on every push to main.
+# Uses the same CLOUDFLARE_API_TOKEN secret as the marker storage workflow.
+name: Deploy app to Cloudflare
+
+on:
+  push:
+    branches: [main]
+    paths-ignore: ["worker/**", ".github/workflows/deploy-worker.yml", "README.md"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-app
+  cancel-in-progress: true
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER: npx --yes wrangler@4.168.0
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Find the account
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            acct=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts?per_page=5" | jq -r '.result[0].id // empty')
+            [ -n "$acct" ] || { echo "::error::The token can't see a Cloudflare account."; exit 1; }
+            echo "CLOUDFLARE_ACCOUNT_ID=$acct" >> "$GITHUB_ENV"
+          fi
+
+      - name: Collect the app files (no repo plumbing, no worker code)
+        run: |
+          set -euo pipefail
+          mkdir dist
+          cp index.html game.js sw.js manifest.json config.json *.png *.geojson dist/
+          cp -r vendor basemap dist/
+          # every file must be under Cloudflare's 25 MiB limit
+          big=$(find dist -type f -size +26214400c)
+          if [ -n "$big" ]; then echo "::error::Files over 25 MiB: $big"; exit 1; fi
+          du -sh dist; find dist -type f | wc -l
+
+      - name: Deploy
+        id: deploy
+        run: |
+          set -euo pipefail
+          $WRANGLER deploy --config site/wrangler.toml 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -n1)
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "App address: $url"
+
+      - name: Smoke test (pages, the offline map's partial downloads)
+        run: |
+          set -euo pipefail
+          u="${{ steps.deploy.outputs.url }}"
+          for i in $(seq 1 20); do curl -fsS "$u/" | grep -q "crown" && break; echo "waiting ($i)"; sleep 15; done
+          curl -fsS "$u/" | grep -q "crown"
+          code=$(curl -s -o /dev/null -w '%{http_code}' -r 0-99 "$u/basemap/ns.pmtiles.0")
+          echo "Range request status: $code"
+          curl -s -D - -o /dev/null -r 0-99 "$u/basemap/ns.pmtiles.0" | grep -iE 'content-range|content-length|accept-ranges' || true

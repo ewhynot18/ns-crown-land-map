@@ -1,0 +1,8 @@
+# The app itself, served as static files from Cloudflare's free Workers plan (no script, no bills:
+# static file requests are free and unlimited). Deployed by .github/workflows/deploy-app.yml.
+name = "ns-crown-land"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[assets]
+directory = "../dist"
