@@ -139,9 +139,15 @@ button.active{background:var(--ink);color:#fff}
 @media(min-width:700px){.tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;border-radius:14px;bottom:10px;padding-bottom:4px}.layers{left:50%;right:auto;transform:translateX(-50%);width:520px}}
 
 .fab.aim{bottom:calc(var(--barh) + 76px + env(safe-area-inset-bottom,0px));background:#fff;color:#ea580c;display:flex;flex-direction:column;gap:0}
-.fab.aim svg{width:30px;height:30px;transition:transform .2s}
-.fab.aim svg path{fill:currentColor;stroke:none}
-.fab.aim span{font:700 10px system-ui,sans-serif;line-height:1}
+.fab.aim{overflow:visible}
+.fab.aim{justify-content:center;align-items:center}
+.fab.aim svg{width:46px;height:46px;transition:transform .2s;transform-origin:50% 50%}
+.fab.aim svg .beam{fill:currentColor;opacity:.35;stroke:currentColor;stroke-width:1.2;stroke-linejoin:round}
+.fab.aim svg .dot{fill:currentColor;stroke:#fff;stroke-width:1.5}
+.fab.aim svg .reticle{fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round}
+.fab.aim.set svg .dot{stroke:#ea580c}
+.fab.aim span{position:absolute;left:50%;bottom:-9px;transform:translateX(-50%);font:700 11px system-ui,sans-serif;line-height:1;padding:3px 7px;border-radius:9px;background:#ea580c;color:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);white-space:nowrap}
+.fab.aim span:empty{display:none}
 .fab.aim.set{background:#ea580c;color:#fff}
 .aimcard{position:fixed;left:10px;right:76px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1250;background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.35);padding:12px;max-width:460px}
 .aimhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
@@ -150,9 +156,8 @@ button.active{background:var(--ink);color:#fff}
 .aimlbl{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:600;margin-bottom:4px}
 .aimlbl b{font-size:16px;color:#dc2626}
 .aimcard.nodir .aimlbl b{color:var(--no)}
-.aimcard.nodir input[type=range]{opacity:.45}
-.aimsave{width:100%;min-height:48px;margin:2px 0 6px;background:#dc2626;color:#fff;box-shadow:none;font-size:16px}
-.aimcard.nodir .aimsave{background:#1a73e8}
+.aimsave{width:100%;min-height:48px;margin:8px 0 2px;background:#1a73e8;color:#fff;box-shadow:none;font-size:16px}
+.aimrow .primary.done{background:#fff;color:#15803d;border-color:#15803d}
 .aimhead b{font-size:16px}
 .aimhead span{font:700 18px system-ui,sans-serif;color:#dc2626}
 .aimmodes{display:flex;gap:6px;margin-bottom:8px}
@@ -217,7 +222,7 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="4.5" fill="#fff" stroke="#dc2626" stroke-width="2.5"/></svg><span>Old mine shaft or opening (hazard)</span></div>
     <div class="grp">Hunting party</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M6 12 L27 6 L27 14 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/><circle cx="6" cy="2.6" r="1.8" fill="#f1c7a3"/><path d="M4.2 5.2h3.6v4.6H4.2z" fill="#f97316"/><path d="M4.4 9.8h1.3v3.6H4.4zM6.3 9.8h1.3v3.6H6.3z" fill="#4b5563"/></svg><span>Party member (with name) and their shooting direction; tap for details</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Your shooting direction: tap the Spot button (rifle) above the locate button</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Your shooting direction: tap the Aim button (beam icon) above the locate button</span></div>
     <div class="grp">Trails and water</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="6 3"/></svg><span>Woods roads &amp; ATV tracks</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="3" y1="7" x2="26" y2="7" stroke="#d9480f" stroke-width="3" stroke-dasharray="0.1 4.5" stroke-linecap="round"/></svg><span>Footpaths &amp; hiking trails</span></div>
@@ -253,19 +258,19 @@ button.active{background:var(--ink);color:#fff}
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>
-<button id="aimBtn" class="fab aim" aria-label="Shooting direction" title="Shooting direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M.6 12.6 6.2 11h3v3.6H6.7l-4.9 2.8Z"/><rect x="8.8" y="10.6" width="7.2" height="3.1" rx=".5"/><path d="M11.2 13.4 10.1 17.4h1.9l1.1-4Z"/><path d="M12.9 13.6c.2 1.6 1.2 2 2.2 1.6" fill="none" stroke="currentColor" stroke-width=".9"/><rect x="9.6" y="7.9" width="6" height="1.9" rx=".95"/><path d="M11 9.6h.8v1.2H11zM13.6 9.6h.8v1.2h-.8z"/><rect x="15.8" y="11.25" width="4.4" height="1.4" rx=".3"/><path d="M19.6 8.6 23.6 11.95 19.6 15.3Z"/></svg><span id="aimTxt"></span></button>
+<button id="aimBtn" class="fab aim" aria-label="Shooting direction" title="Shooting direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="beam" d="M12 12 6.6 3.3A10.2 10.2 0 0 1 17.4 3.3Z"/><g class="reticle"><circle cx="12" cy="6.6" r="2.1"/><path d="M12 3.2v1.3M12 8.7v1.3M8.6 6.6h1.3M14.1 6.6h1.3"/></g><circle class="dot" cx="12" cy="12" r="2.7"/></svg><span id="aimTxt"></span></button>
 <div class="aimcard" id="aimCard" hidden>
-  <div class="aimhead"><b>My spot</b><button id="aimCancel" class="x" aria-label="Close">×</button></div>
-  <div class="aimsec"><div class="aimlbl"><span>Shooting direction</span><b id="aimVal">–</b></div>
+  <div class="aimhead"><b>Shooting direction</b><button id="aimCancel" class="x" aria-label="Close">×</button></div>
+  <div class="aimsec"><div class="aimlbl"><span>Direction</span><b id="aimVal">–</b></div>
     <div class="aimmodes" role="group" aria-label="Aim with"><button id="aimSlide" class="on">Slider</button><button id="aimPhone">Point phone</button></div>
-    <input type="range" id="aimRange" min="0" max="359" step="1" value="0" aria-label="Shooting direction in degrees">
+    <input type="range" id="aimRange" min="0" max="359" step="1" value="0" aria-label="Direction in degrees">
   </div>
   <div class="aimsec"><div class="aimlbl"><span>Width</span><b id="aimWidthVal">30°</b></div>
     <input type="range" id="aimWidth" min="5" max="60" step="1" value="15" aria-label="Wedge width">
   </div>
   <p class="aimnote" id="aimNote">Drag to aim. The dashed wedge shows it live.</p>
-  <button id="aimSave" class="aimsave">Save location + direction</button>
-  <div class="aimrow"><button id="aimClear">No direction</button></div>
+  <div class="aimrow"><button id="aimSet" class="primary">Set direction</button><button id="aimClear">Clear</button></div>
+  <button id="aimSave" class="aimsave">Save location (no direction)</button>
 </div>
 <button id="follow" class="fab active" aria-label="Find me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg></button>
   <div class="install" id="install" hidden>
@@ -1408,6 +1413,7 @@ var party = (() => {
     delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
     getDir: () => st.dir,
     setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
+    setDirLocal(d){ st.dir = d; save(); draw(); },
     preview(d, sp){ preview = d; if(sp) previewSpread = sp; draw(); },
     getSpread: () => st.spread || 15,
     setSpread(sp){ st.spread = sp; save(); },
@@ -1416,22 +1422,25 @@ var party = (() => {
 function shareTick(){ party.tick(); }
 document.getElementById("party").onclick = () => party.open();
 
-// ---------- My spot: save your location, with or without a shooting direction ----------
-let aimDraft = null, aimMode = "slide", aimTimer = null, aimOn = false, aimWasFollowing = false;
+// ---------- Shooting direction: aim, Set it, then Save your location (with it, or without) ----------
+let aimDraft = 0, aimMode = "slide", aimTimer = null, aimWasFollowing = false;
 const aimCard = document.getElementById("aimCard"), aimBtn = document.getElementById("aimBtn");
 const aimRange = document.getElementById("aimRange"), aimVal = document.getElementById("aimVal"), aimNote = document.getElementById("aimNote");
 const aimWidth = document.getElementById("aimWidth"), aimWidthVal = document.getElementById("aimWidthVal");
-const aimSave = document.getElementById("aimSave"), aimClear = document.getElementById("aimClear");
+const aimSave = document.getElementById("aimSave"), aimSet = document.getElementById("aimSet"), aimClear = document.getElementById("aimClear");
 function aimRender(){
-  aimCard.classList.toggle("nodir", !aimOn);
-  aimVal.textContent = aimOn && aimDraft != null ? compassName(aimDraft) + " " + Math.round(aimDraft) + "°" : "None";
+  const set = party.getDir();
+  const matches = set != null && Math.round(set) === Math.round(aimDraft) && party.getSpread() === +aimWidth.value;
+  aimVal.textContent = compassName(aimDraft) + " " + Math.round(aimDraft) + "°";
   aimWidthVal.textContent = (+aimWidth.value * 2) + "°";
-  aimSave.textContent = aimOn ? "Save location + direction" : "Save location (no direction)";
-  aimClear.textContent = aimOn ? "No direction" : "Add a direction";
-  party.preview(aimOn ? aimDraft : null, +aimWidth.value);
+  aimSet.textContent = matches ? "Direction set ✓" : set != null ? "Update direction" : "Set direction";
+  aimSet.classList.toggle("done", matches);
+  aimClear.disabled = set == null;
+  aimSave.textContent = set != null ? "Save location + direction (" + compassName(set) + ")" : "Save location (no direction)";
+  party.preview(aimDraft, +aimWidth.value);
 }
-function aimShow(d){ aimDraft = d; aimOn = true; aimRender(); }
-aimWidth.addEventListener("input", () => { aimOn = true; aimRender(); });
+function aimShow(d){ aimDraft = d; aimRender(); }
+aimWidth.addEventListener("input", aimRender);
 function aimSetMode(m){
   aimMode = m;
   document.getElementById("aimPhone").classList.toggle("on", m === "phone");
@@ -1440,23 +1449,23 @@ function aimSetMode(m){
   clearInterval(aimTimer);
   if(m === "phone"){
     startCompass();
-    aimNote.textContent = "Hold the phone flat and point its top where you'll shoot.";
+    aimNote.textContent = "Hold the phone flat and point its top where you'll shoot, then tap Set direction.";
     aimTimer = setInterval(() => {
       const h = compass != null ? compass : gpsCourse;
       if(h == null){ aimNote.textContent = "No compass reading yet. If nothing shows, use the slider."; return; }
       aimRange.value = Math.round(h); aimShow(Math.round(h));
     }, 150);
   } else {
-    aimNote.textContent = "Drag to aim. The dashed wedge shows it live.";
+    aimNote.textContent = "Drag to aim, then tap Set direction. The dashed wedge shows it live.";
   }
 }
 function openAim(){
   if(typeof setPanel === "function") setPanel("");
   document.getElementById("sheet").hidden = true;
-  if(!last){ setStatus(false, "Waiting for your location", "Your spot starts from where you are. Tap the locate button first."); }
+  if(!last){ setStatus(false, "Waiting for your location", "Your shooting direction starts from where you are. Tap the locate button first."); }
   const cur = party.getDir();
-  aimOn = cur != null; aimDraft = cur;
-  aimRange.value = cur == null ? 0 : Math.round(cur);
+  aimDraft = cur == null ? 0 : Math.round(cur);
+  aimRange.value = aimDraft;
   aimWidth.value = party.getSpread();
   aimCard.hidden = false;
   aimWasFollowing = following;
@@ -1471,28 +1480,23 @@ function closeAim(){
 function showAimBtn(){
   const d = party.getDir();
   aimBtn.classList.toggle("set", d != null);
-  document.getElementById("aimTxt").textContent = d == null ? "Spot" : compassName(d);
-  aimBtn.setAttribute("aria-label", d == null ? "Save my spot" : "My spot, shooting " + compassName(d) + ", tap to change");
-  aimBtn.querySelector("svg").style.transform = "rotate(" + (d == null ? 0 : d - 90) + "deg)";   // the rifle is drawn pointing east
+  document.getElementById("aimTxt").textContent = d == null ? "" : compassName(d);
+  aimBtn.setAttribute("aria-label", d == null ? "Shooting direction" : "Shooting direction " + compassName(d) + ", tap to change");
+  aimBtn.querySelector("svg").style.transform = "rotate(" + (d == null ? 0 : d) + "deg)";   // the beam is drawn pointing north
 }
 aimRange.addEventListener("input", () => aimShow(+aimRange.value));
 document.getElementById("aimPhone").onclick = () => aimSetMode("phone");
 document.getElementById("aimSlide").onclick = () => aimSetMode("slide");
-aimClear.onclick = () => {
-  if(aimOn){ aimOn = false; aimSetMode("slide"); }
-  else { aimShow(+aimRange.value); }
-  aimRender();
-};
+aimSet.onclick = () => { party.setSpread(+aimWidth.value); party.setDirLocal(aimDraft); showAimBtn(); aimRender(); };
+aimClear.onclick = () => { party.setDirLocal(null); showAimBtn(); aimRender(); };
 document.getElementById("aimCancel").onclick = closeAim;
 aimSave.onclick = async () => {
-  const withDir = aimOn && aimDraft != null;
-  if(withDir) party.setSpread(+aimWidth.value);
-  party.setDir(withDir ? aimDraft : null);
+  const d = party.getDir();
   closeAim(); showAimBtn();
-  const what = withDir ? "shooting " + compassName(aimDraft) + " (" + (+aimWidth.value * 2) + "° wide)" : "with no shooting direction";
-  if(!party.inParty()){ setStatus("ok", "Spot saved on your map", "Saved " + what + ". Join a party (Party tab) to share it."); return; }
+  const what = d != null ? "shooting " + compassName(d) + " (" + Math.round(party.getSpread() * 2) + "° wide)" : "with no shooting direction";
+  if(!party.inParty()){ setStatus("ok", "Saved on your map", "Saved " + what + ". Join a party (Party tab) to share it."); return; }
   const pend = await party.postNow();
-  setStatus("ok", pend ? "Spot saved" : "Spot sent to your party", pend ? "No signal right now: it sends as soon as you get service." : "Your party sees you here, " + what + ".");
+  setStatus("ok", pend ? "Location saved" : "Location sent to your party", pend ? "No signal right now: it sends as soon as you get service." : "Your party sees you here, " + what + ".");
 };
 aimBtn.onclick = () => aimCard.hidden ? openAim() : closeAim();
 showAimBtn();
