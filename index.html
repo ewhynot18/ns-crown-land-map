@@ -844,23 +844,31 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
 var windLayer = (() => {
   const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
   const ctx = cv.getContext("2d");
-  const G = {lat0:43.2, lng0:-66.6, step:0.5, nLat:9, nLng:15};
+  // a 7 x 7 grid (about 160 km across) centred on where you're looking, so a 5-minute refresh stays inside the free daily allowance
+  const G = {lat0:0, lng0:0, step:0.25, nLat:7, nLng:7};
   let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false;
-  try{ field = JSON.parse(localStorage.getItem("windField") || "null"); }catch(e){}
+  try{ field = JSON.parse(localStorage.getItem("windField2") || "null"); }catch(e){}
+  if(field){ G.lat0 = field.lat0; G.lng0 = field.lng0; }
   const colorFor = k => k < 10 ? "#7dd3fc" : k < 20 ? "#4ade80" : k < 30 ? "#facc15" : k < 45 ? "#f97316" : "#dc2626";
   async function load(){
     if(fetching || !navigator.onLine) return;
-    if(field && Date.now() - field.t < 60 * 60000) return;
+    const c = map.getCenter(), half = G.step * (G.nLat - 1) / 2;
+    const inside = field && Math.abs(c.lat - (field.lat0 + half)) < half * 0.6 && Math.abs(c.lng - (field.lng0 + half)) < half * 0.6;
+    if(field && inside && Date.now() - field.t < 5 * 60000) return;
     fetching = true;
     try{
+      const lat0 = Math.round((c.lat - half) / G.step) * G.step, lng0 = Math.round((c.lng - half) / G.step) * G.step;
       const la = [], ln = [];
-      for(let i = 0; i < G.nLat; i++) for(let j = 0; j < G.nLng; j++){ la.push((G.lat0 + i * G.step).toFixed(2)); ln.push((G.lng0 + j * G.step).toFixed(2)); }
+      for(let i = 0; i < G.nLat; i++) for(let j = 0; j < G.nLng; j++){ la.push((lat0 + i * G.step).toFixed(2)); ln.push((lng0 + j * G.step).toFixed(2)); }
       const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + la.join(",") + "&longitude=" + ln.join(",") + "&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh");
       if(!r.ok) throw new Error(r.status);
       let j = await r.json(); if(!Array.isArray(j)) j = [j];
       const sp = [], dr = [], gu = [];
       for(const o of j){ const c = o.current || {}; sp.push(+c.wind_speed_10m || 0); dr.push(+c.wind_direction_10m || 0); gu.push(+c.wind_gusts_10m || 0); }
-      if(sp.length === G.nLat * G.nLng){ field = {t:Date.now(), sp, dr, gu}; try{ localStorage.setItem("windField", JSON.stringify(field)); }catch(e){} }
+      if(sp.length === G.nLat * G.nLng){
+        field = {t:Date.now(), sp, dr, gu, lat0, lng0}; G.lat0 = lat0; G.lng0 = lng0;
+        try{ localStorage.setItem("windField2", JSON.stringify(field)); }catch(e){}
+      }
     }catch(e){}
     fetching = false; showChip();
   }
@@ -919,11 +927,11 @@ var windLayer = (() => {
   function start(){ if(raf == null && on && document.visibilityState === "visible"){ resize(); raf = requestAnimationFrame(frame); } }
   function stop(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } ctx.clearRect(0, 0, innerWidth, innerHeight); }
   map.on("movestart zoomstart", () => ctx.clearRect(0, 0, innerWidth, innerHeight));
-  map.on("moveend", showChip);
+  map.on("moveend", () => { showChip(); if(on) load(); });
   addEventListener("resize", () => { if(on) resize(); });
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible"){ if(on){ load(); start(); } } else stop(); });
   addEventListener("online", () => { if(on) load(); });
-  setInterval(() => { if(on){ load(); showChip(); } }, 5 * 60000);
+  setInterval(() => { if(on && document.visibilityState === "visible"){ load(); showChip(); } }, 60000);
   return {
     set(v){ on = !!v; cv.hidden = !on; if(on){ load(); start(); } else stop(); showChip(); },
     at
