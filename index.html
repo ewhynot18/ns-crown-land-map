@@ -1346,7 +1346,7 @@ var party = (() => {
     sheet.dataset.mode = "party";
     if(!st.code){
       sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
-        '<p class="note">See each other on the map, with which way each person is shooting. Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
+        '<p class="note">See each other on the map, with which way each person is shooting (set yours with the aim button above the locate button). Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
         pickerHtml() +
         '<div class="row"><button class="primary" id="pStart">Start a party</button></div>' +
@@ -1364,14 +1364,12 @@ var party = (() => {
         '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
         (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
         (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
-      const dirTxt = st.dir == null ? "Not set" : compassName(st.dir) + " " + Math.round(st.dir) + "°";
       sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
         '<div class="code">' + esc(st.code) + '</div>' +
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave">Leave party</button></div>' +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
-        '<div class="row" style="align-items:center"><span style="flex:1 1 auto;font-size:16px">My shooting direction: <b>' + esc(dirTxt) + '</b></span><button id="pAim">Change</button></div>' +
-        '<div class="row"><button class="primary" id="pPost">Save my location now</button></div>' +
+
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
         (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your position sends as soon as you get service.</p>' : '') +
         (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>') +
@@ -1385,13 +1383,7 @@ var party = (() => {
         else { ev.target.dataset.sure = 1; ev.target.textContent = "Tap again to leave"; }
       };
       sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
-      sheet.querySelector("#pAim").onclick = () => { sheet.hidden = true; openAim(); };
       wirePicker();
-      sheet.querySelector("#pPost").onclick = async ev => {
-        if(!last){ ev.target.textContent = "No GPS fix yet"; return; }
-        st.share = true; save(); await send(true);
-        ev.target.textContent = pending ? "Saved: will send when you get signal" : "Location sent to your party";
-      };
       sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
         const m = members[b.dataset.show]; if(!m) return;
         setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true;
