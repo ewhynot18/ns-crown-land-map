@@ -950,7 +950,7 @@ function highScores(){
 }
 
 // ---------- hunting gear (affiliate links: no ad code runs in the app, it's just links) ----------
-const AMAZON_TAG = "";   // Amazon.ca Associates tracking ID (e.g. "yourname-20"); links still work without one
+const AMAZON_TAG = "nshuntingapp-20";   // Amazon.ca Associates tracking ID (e.g. "yourname-20"); links still work without one
 const GEAR = [
   ["🦺", "Blaze orange", "blaze orange hunting vest", "Vests and hats for the required orange"],
   ["📷", "Trail cameras", "trail camera cellular", "See what's using your bait pile or trail"],
