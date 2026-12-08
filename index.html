@@ -565,7 +565,10 @@ function gpsError(err){
            : "Location is blocked. Long-press the app icon › App info › Permissions › Location › Allow (in Chrome: the icon left of the address › Permissions › Location). Then reopen and tap Find me.")
     : err && err.code === 3 ? "Still waiting for a GPS fix. Try again in the open, away from buildings."
     : "Couldn't get your location" + (err && err.message ? " (" + err.message + ")" : "") + ".";
-  setStatus(false, "Can't find you right now", why);
+  setStatus(false, "Can't find you right now", why + " [phone said: " + (err && err.message ? err.message : "code " + (err && err.code)) + "]");
+  try{ navigator.permissions && navigator.permissions.query({name:"geolocation"}).then(r => {
+    const sm = document.querySelector("#status small"); if(sm) sm.textContent += " [permission: " + r.state + "]";
+  }).catch(() => {}); }catch(e){}
 }
 function centerOn(ll){ map.setView(ll, Math.max(map.getZoom(), 15), {animate:true}); }
 followBtn.onclick = () => {
