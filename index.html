@@ -34,7 +34,6 @@ body{font:15px/1.4 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;color:var(
 .install span{flex:1;min-width:0;font-size:13px;line-height:1.3;color:var(--no)}
 .install span b{display:block;font-size:15px;color:var(--ink)}
 .install .go{flex:none;background:var(--ink);color:#fff;box-shadow:none;min-height:40px;padding:0 16px;white-space:nowrap}
-.install .x{background:transparent;box-shadow:none;min-height:40px;padding:0 8px;font-size:20px;color:var(--no)}
 .okst{border-left-color:#1a73e8}
 .okst b{color:#1a73e8}
 .prot{border-left-color:#15803d}
@@ -129,7 +128,6 @@ button.active{background:var(--ink);color:#fff}
 @keyframes spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.fab.finding svg{animation:none}}
 .layers{position:fixed;left:0;right:0;bottom:0;border-radius:16px 16px 0 0;max-height:72vh;padding:6px 8px calc(var(--barh) + 10px + env(safe-area-inset-bottom,0px));z-index:1150;box-shadow:0 -2px 12px rgba(0,0,0,.3)}
-.tabs .close{margin-left:auto;font-size:22px;padding:0 14px}
 .seg.inpanel{display:flex;margin:4px 10px 6px;box-shadow:none;border:1px solid #d5dbdf}
 .seg.inpanel button{flex:1}
 .install{position:fixed;left:10px;right:76px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1100;margin:0;max-width:520px}
@@ -152,13 +150,10 @@ button.active{background:var(--ink);color:#fff}
 .fab.aim.set{background:#ea580c;color:#fff}
 .aimcard{position:fixed;left:10px;right:76px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1250;background:#fff;border-radius:14px;box-shadow:0 2px 12px rgba(0,0,0,.35);padding:12px;max-width:460px}
 .aimhead{display:flex;justify-content:space-between;align-items:center;margin-bottom:4px}
-.aimhead .x{min-height:36px;padding:0 10px;font-size:22px;box-shadow:none;background:transparent;color:var(--no)}
 .aimsec{border-top:1px solid #edf0f2;padding:8px 0 4px}
 .aimlbl{display:flex;justify-content:space-between;align-items:baseline;font-size:14px;font-weight:600;margin-bottom:4px}
 .aimlbl b{font-size:16px;color:#dc2626}
 .aimcard.nodir .aimlbl b{color:var(--no)}
-.aimsave{width:100%;min-height:48px;margin:8px 0 2px;background:#1a73e8;color:#fff;box-shadow:none;font-size:16px}
-.aimrow .primary.done{background:#fff;color:#15803d;border-color:#15803d}
 .aimhead b{font-size:16px}
 .aimhead span{font:700 18px system-ui,sans-serif;color:#dc2626}
 .aimmodes{display:flex;gap:6px;margin-bottom:8px}
@@ -171,7 +166,25 @@ button.active{background:var(--ink);color:#fff}
 .aimnote{margin:2px 0 8px;font-size:12px;color:#555}
 .aimrow{display:flex;gap:6px}
 .aimrow button{flex:1;min-height:44px;box-shadow:none;border:1px solid #cfd6da;font-size:14px;padding:0 6px}
-.aimrow .primary{background:#dc2626;color:#fff;border-color:#dc2626;flex:1.4}
+
+/* ---- shared look for every panel and button ---- */
+:root{--r:12px;--line:#d5dbdf;--danger:#b91c1c;--ok:#15803d}
+.linkbtn{background:none;border:0;box-shadow:none;padding:6px 0;min-height:32px;color:#1a73e8;font:600 14px system-ui,sans-serif;text-decoration:underline}
+.xbtn{flex:none;width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;display:grid;place-items:center;background:#eef1f3;color:#13242e;box-shadow:none;border:0;font:400 24px/1 system-ui,sans-serif}
+.sheet h2,.aimhead,.tabs{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.sheet h2{margin:0 0 12px;font-size:20px}
+.aimhead b{font-size:20px}
+.sheet .row button,.aimrow button,.aimmodes button{border:1px solid var(--line);border-radius:var(--r);background:#fff;color:#13242e;box-shadow:none;min-height:44px;font:600 15px system-ui,sans-serif}
+.sheet .row .primary,.aimsave.primary,.sheet .primary{background:#13242e;color:#fff;border-color:#13242e}
+.sheet .row .danger{color:var(--danger);border-color:#f0c4c4}
+.aimrow button.done{color:var(--ok);border-color:var(--ok)}
+.aimrow button:disabled{opacity:.45}
+.aimsave{width:100%;min-height:48px;margin:8px 0 2px;border-radius:var(--r);font:600 16px system-ui,sans-serif;box-shadow:none}
+.aimmodes button.on,.seg button.active,.tabs button.open{background:#13242e;color:#fff;border-color:#13242e}
+.sheet,.layers{border-radius:18px 18px 0 0}
+.aimcard,.install{border-radius:16px}
+.tabs .xbtn{margin-left:auto}
+.install .xbtn{width:36px;height:36px;min-height:36px;font-size:20px}
 </style>
 </head>
 <body>
@@ -194,7 +207,7 @@ button.active{background:var(--ink);color:#fff}
   </div>
 </div>
 <div class="layers" id="layers" hidden>
-  <div class="tabs"><button id="layToggle">Layers</button><button id="legToggle">Legend</button><button id="layClose" class="close" aria-label="Close">×</button></div>
+  <div class="tabs"><button id="layToggle">Layers</button><button id="legToggle">Legend</button><button id="layClose" class="xbtn" aria-label="Close">×</button></div>
   <div id="legBody" hidden>
     <div class="grp">You and your markers</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="6.5" fill="#1a73e8" fill-opacity=".15" stroke="#1a73e8" stroke-width="1"/><circle cx="14" cy="7" r="3.5" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/></svg><span>You (circle = GPS accuracy)</span></div>
@@ -256,12 +269,13 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
+  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button></div>
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>
 <button id="aimBtn" class="fab aim" aria-label="Shooting direction" title="Shooting direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="beam" d="M12 12 6.6 3.3A10.2 10.2 0 0 1 17.4 3.3Z"/><g class="reticle"><circle cx="12" cy="6.6" r="2.1"/><path d="M12 3.2v1.3M12 8.7v1.3M8.6 6.6h1.3M14.1 6.6h1.3"/></g><circle class="dot" cx="12" cy="12" r="2.7"/></svg><span id="aimTxt"></span></button>
 <div class="aimcard" id="aimCard" hidden>
-  <div class="aimhead"><b>Shooting direction</b><button id="aimCancel" class="x" aria-label="Close">×</button></div>
+  <div class="aimhead"><b>Shooting direction</b><button id="aimCancel" class="xbtn" aria-label="Close">×</button></div>
   <div class="aimsec"><div class="aimlbl"><span>Direction</span><b id="aimVal">–</b></div>
     <div class="aimmodes" role="group" aria-label="Aim with"><button id="aimSlide" class="on">Slider</button><button id="aimPhone">Point phone</button></div>
     <input type="range" id="aimRange" min="0" max="359" step="1" value="0" aria-label="Direction in degrees">
@@ -270,21 +284,21 @@ button.active{background:var(--ink);color:#fff}
     <input type="range" id="aimWidth" min="5" max="60" step="1" value="15" aria-label="Wedge width">
   </div>
   <p class="aimnote" id="aimNote">Drag to aim. The dashed wedge shows it live.</p>
-  <div class="aimrow"><button id="aimSet" class="primary">Set direction</button><button id="aimClear">Clear</button></div>
-  <button id="aimSave" class="aimsave">Save location (no direction)</button>
+  <div class="aimrow"><button id="aimSet">Set direction</button><button id="aimClear">Clear</button></div>
+  <button id="aimSave" class="aimsave primary">Save location (no direction)</button>
 </div>
 <button id="follow" class="fab active" aria-label="Find me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg></button>
   <div class="install" id="install" hidden>
     <img src="icon-192.png" alt="">
     <span id="installText"><b>Crown Land app</b>Add it to your home screen</span>
     <button class="go" id="installGo">Add</button>
-    <button class="x" id="installX" aria-label="Dismiss">×</button>
+    <button class="xbtn" id="installX" aria-label="Close">×</button>
   </div>
 <nav class="tabbar" id="tabbar">
   <button id="layBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5"/></svg><span>Layers</span></button>
   <button id="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Markers</span></button>
   <button id="party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16.5 11a3 3 0 1 0 0-6M18 14c2.4.5 4 2.5 4 5"/></svg><span>Party</span></button>
-  <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Save offline</span></button>
+  <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Offline</span></button>
 </nav>
 
 
@@ -428,7 +442,7 @@ dlBtn.onclick = async () => {
     await showSaved();
   }catch(e){
     dlBtn.disabled = false;
-    dlText.textContent = "Retry save";
+    dlText.textContent = "Retry";
   }
 };
 
@@ -494,6 +508,7 @@ layBtn.onclick = () => { document.getElementById("sheet").hidden = true; setPane
 layToggle.onclick = () => setPanel("layers");
 legToggle.onclick = () => setPanel("legend");
 document.getElementById("layClose").onclick = () => setPanel("");
+document.getElementById("reloadApp").onclick = () => location.reload();
 showLay();
 
 // Deer management zones (Province of NS), stored on the phone
@@ -738,8 +753,8 @@ map.on("click", e => {
 
 
 // ---------- Markers and waypoint navigation (saved on this phone) ----------
-const ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
-const ICON_NAMES = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
+const ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+const ICON_NAMES = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🌽":"Bait pile","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
 const partyOn = () => typeof party !== "undefined" && party.inParty();
 const allMarkers = () => markers.concat(typeof party !== "undefined" ? party.sharedMarkers() : []);
 const findMarker = id => allMarkers().find(m => m.id === id);
@@ -843,15 +858,14 @@ function openSheet(mode, arg){
       return '<li><span class="ic">' + esc(m.icon) + '</span><span class="nm">' + esc(m.name) + '<small>' + dist + (m.shared ? (dist ? ' · ' : '') + 'party · ' + esc(m.by || "someone") : '') + '</small></span>' +
         '<button data-go="' + esc(m.id) + '">Go</button><button data-show="' + esc(m.id) + '">Show</button></li>';
     }).join("");
-    sheet.innerHTML = '<h2>Markers <button id="shClose">Close</button></h2>' +
-      '<div class="row"><button class="primary" id="markHere">Mark my location</button><button id="refreshApp">Refresh app</button></div>' +
+    sheet.innerHTML = '<h2>Markers <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      '<div class="row"><button class="primary" id="markHere">Add marker at my location</button></div>' +
       '<p style="margin:0 0 8px;color:#555;font-size:14px">Or press and hold anywhere on the map to drop a marker there.</p>' +
       (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p style="color:#555">No markers yet.</p>');
     sheet.querySelector("#markHere").onclick = () => {
       if(!last) return alertIn("No GPS fix yet.");
       openSheet("add", {lat:last[0], lng:last[1]});
     };
-    sheet.querySelector("#refreshApp").onclick = () => location.reload();
     sheet.querySelectorAll("[data-go]").forEach(b => b.onclick = () => goTo(b.dataset.go));
     sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
       const m = findMarker(b.dataset.show); if(!m) return;
@@ -859,13 +873,13 @@ function openSheet(mode, arg){
     });
   } else if(mode === "add"){
     draft = {lat:arg.lat, lng:arg.lng, icon:ICONS[0]};
-    sheet.innerHTML = '<h2>New marker <button id="shClose">Cancel</button></h2>' +
+    sheet.innerHTML = '<h2>New marker <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
       '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
       '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[ICONS[0]]) + '</p>' +
       '<input type="text" id="mName" placeholder="Name or note (optional)" maxlength="60" autocomplete="off">' +
       (partyOn() ? '<label class="sw2"><input type="checkbox" id="mShare" checked> Share with my party</label>' : '<p class="note">Join a party (Party tab) to share markers with others.</p>') +
       '<p style="margin:0 0 10px;color:#555;font-size:14px">' + draft.lat.toFixed(5) + ', ' + draft.lng.toFixed(5) + '</p>' +
-      '<div class="row"><button class="primary" id="mSave">Save marker</button><button id="mSaveGo">Save and go to it</button></div>';
+      '<div class="row"><button class="primary" id="mSave">Save</button><button id="mSaveGo">Save and go</button></div>';
     sheet.querySelectorAll(".icons button").forEach(b => b.onclick = () => {
       sheet.querySelectorAll(".icons button").forEach(x => x.classList.remove("sel"));
       b.classList.add("sel"); draft.icon = ICONS[+b.dataset.i];
@@ -886,9 +900,9 @@ function openSheet(mode, arg){
     const m = findMarker(arg); if(!m) return closeSheet();
     const dist = last ? fmtD(distM(last, [m.lat, m.lng])) + " away · " + compassName(bearing(last, [m.lat, m.lng])) : "";
     const onCrown = parcels.length && findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land";
-    sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose">Close</button></h2>' +
+    sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
       '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + (m.shared ? '<br>Shared with your party · added by ' + esc(m.by || "someone") : '') + '</p>' +
-      '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Navigating" : "Go to it") + '</button><button id="dDel">Delete</button></div>';
+      '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Going there" : "Go") + '</button><button id="dDel" class="danger">Delete</button></div>';
     sheet.querySelector("#dGo").onclick = () => goTo(m.id);
     const del = sheet.querySelector("#dDel");
     del.onclick = () => {
@@ -902,7 +916,7 @@ function openSheet(mode, arg){
   }
   const c = sheet.querySelector("#shClose"); if(c) c.onclick = closeSheet;
 }
-function alertIn(msg){ sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose">OK</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
+function alertIn(msg){ sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
 
 document.getElementById("mk").onclick = () => openSheet("list");
 map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
@@ -1246,7 +1260,7 @@ var party = (() => {
     for(const [id, m] of all){
       const stale = now - m.t > 5 * 60000;
       const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
-      const pop = m.me ? () => '<b>Your saved spot</b><br>This is where your party sees you.<br>Sent ' + ago(m.t) + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + (st.dir != null ? '<br>Shooting toward ' + compassName(st.dir) + ' ' + Math.round(st.dir) + '° (' + Math.round(st.spread * 2) + '° wide)' : '') : () => infoHtml(m, false);
+      const pop = m.me ? () => '<b>Your saved location</b><br>This is where your party sees you.<br>Sent ' + ago(m.t) + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + (st.dir != null ? '<br>Shooting toward ' + compassName(st.dir) + ' ' + Math.round(st.dir) + '° (' + Math.round(st.spread * 2) + '° wide)' : '') : () => infoHtml(m, false);
       if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, m.sp || 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale && !m.me ? 0.12 : 0.3}).addTo(layer);
       if(m.noIcon) continue;
       L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[32,58], iconAnchor:[16,55], popupAnchor:[0,-52],
@@ -1360,13 +1374,13 @@ var party = (() => {
   function renderSheet(){
     sheet.dataset.mode = "party";
     if(!st.code){
-      sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
+      sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<p class="note">See each other on the map, with which way each person is shooting (set yours with the aim button above the locate button). Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
         pickerHtml() +
-        '<div class="row"><button class="primary" id="pStart">Start a party</button></div>' +
+        '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
         '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
-        '<div class="row"><button id="pJoin">Join party</button></div>';
+        '<div class="row"><button id="pJoin">Join</button></div>';
       wirePicker();
       sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode()).then(renderSheet); };
       sheet.querySelector("#pJoin").onclick = () => {
@@ -1379,10 +1393,10 @@ var party = (() => {
         '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
         (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
         (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
-      sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
+      sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
         '<div class="code">' + esc(st.code) + '</div>' +
-        '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave">Leave party</button></div>' +
+        '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
 
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
