@@ -51,7 +51,9 @@ button.active{background:var(--ink);color:#fff}
 .lgrow .sw{width:28px;height:14px;flex:none}
 .tabs{position:sticky;top:0;background:var(--panel);z-index:1}
 .deerlab{cursor:pointer;background:#b91c1c;color:#fff;font:700 13px system-ui,sans-serif;padding:2px 6px;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
-.mlabel{background:#fff;color:#13242e;font:600 12px system-ui,sans-serif;padding:1px 6px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-210%);display:inline-block}
+.pmember{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:grid;place-items:center}
+.pmember svg{width:18px;height:18px;fill:#fff}
+.mlabel{background:#fff;color:#13242e;font:600 12px system-ui,sans-serif;padding:1px 6px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-230%);display:inline-block}
 .mlabel.stale{color:#6b6b6b}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
 .leaflet-popup-content b{font-size:15px}
@@ -131,7 +133,7 @@ button.active{background:var(--ink);color:#fff}
 @media(min-width:700px){.tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;border-radius:14px;bottom:10px;padding-bottom:4px}.layers{left:50%;right:auto;transform:translateX(-50%);width:520px}}
 
 .fab.aim{bottom:calc(var(--barh) + 76px + env(safe-area-inset-bottom,0px));background:#fff;color:#ea580c;display:flex;flex-direction:column;gap:0}
-.fab.aim svg{width:22px;height:22px;transition:transform .2s}
+.fab.aim svg{width:30px;height:30px;transition:transform .2s}
 .fab.aim svg path{fill:currentColor;stroke:none}
 .fab.aim span{font:700 10px system-ui,sans-serif;line-height:1}
 .fab.aim.set{background:#ea580c;color:#fff}
@@ -192,8 +194,8 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><span class="sw" style="background:rgba(120,113,108,.5);border-color:#57534e"></span><span>Old gold tailings (can hold arsenic and mercury)</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="4.5" fill="#fff" stroke="#dc2626" stroke-width="2.5"/></svg><span>Old mine shaft or opening (hazard)</span></div>
     <div class="grp">Hunting party</div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/><circle cx="4" cy="7" r="3.5" fill="#16a34a" stroke="#fff" stroke-width="1.5"/></svg><span>Party member with name; tap for GPS, elevation and temperature</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Shooting direction (orange button above the locate button sets yours)</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M6 7 L27 1 L27 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/><circle cx="6" cy="7" r="5.5" fill="#16a34a" stroke="#fff" stroke-width="1.2"/><circle cx="6" cy="5.2" r="1.5" fill="#fff"/><path d="M3.3 10c0-1.7 1.2-2.8 2.7-2.8s2.7 1.1 2.7 2.8z" fill="#fff"/></svg><span>Party member (with name) and their shooting direction; tap for details</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Your shooting direction: set it with the rifle button above the locate button</span></div>
     <div class="grp">Trails and water</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="6 3"/></svg><span>Woods roads &amp; ATV tracks</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="3" y1="7" x2="26" y2="7" stroke="#d9480f" stroke-width="3" stroke-dasharray="0.1 4.5" stroke-linecap="round"/></svg><span>Footpaths &amp; hiking trails</span></div>
@@ -229,7 +231,7 @@ button.active{background:var(--ink);color:#fff}
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>
-<button id="aimBtn" class="fab aim" aria-label="Shooting direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path id="aimArrow" d="M12 3 L18 20 L12 16 L6 20 Z"/></svg><span id="aimTxt"></span></button>
+<button id="aimBtn" class="fab aim" aria-label="Shooting direction" title="Shooting direction"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M.6 12.6 6.2 11h3v3.6H6.7l-4.9 2.8Z"/><rect x="8.8" y="10.6" width="7.2" height="3.1" rx=".5"/><path d="M11.2 13.4 10.1 17.4h1.9l1.1-4Z"/><path d="M12.9 13.6c.2 1.6 1.2 2 2.2 1.6" fill="none" stroke="currentColor" stroke-width=".9"/><rect x="9.6" y="7.9" width="6" height="1.9" rx=".95"/><path d="M11 9.6h.8v1.2H11zM13.6 9.6h.8v1.2h-.8z"/><rect x="15.8" y="11.25" width="4.4" height="1.4" rx=".3"/><path d="M19.6 8.6 23.6 11.95 19.6 15.3Z"/></svg><span id="aimTxt"></span></button>
 <div class="aimcard" id="aimCard" hidden>
   <div class="aimhead"><b>Shooting direction</b><span id="aimVal">–</span></div>
   <div class="aimmodes"><button id="aimPhone">Use my phone</button><button id="aimSlide" class="on">Slider</button></div>
@@ -1138,7 +1140,8 @@ var party = (() => {
       const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
       if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale ? 0.12 : 0.3}).addTo(layer);
       if(m.me) continue;
-      L.circleMarker([m.lat, m.lng], {radius:11, color:"#fff", weight:3, fillColor:col, fillOpacity:1})
+      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-14],
+        html:'<div class="pmember" style="background:' + col + '"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5z"/></svg></div>'})})
         .bindPopup(() => infoHtml(m, false))
         .addTo(layer);
       L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
@@ -1337,7 +1340,8 @@ function showAimBtn(){
   const d = party.getDir();
   aimBtn.classList.toggle("set", d != null);
   document.getElementById("aimTxt").textContent = d == null ? "Aim" : compassName(d);
-  aimBtn.querySelector("svg").style.transform = "rotate(" + (d == null ? 0 : d) + "deg)";
+  aimBtn.setAttribute("aria-label", d == null ? "Set shooting direction" : "Shooting direction " + compassName(d) + ", tap to change");
+  aimBtn.querySelector("svg").style.transform = "rotate(" + (d == null ? 0 : d - 90) + "deg)";   // the rifle is drawn pointing east
 }
 aimRange.addEventListener("input", () => aimShow(+aimRange.value));
 document.getElementById("aimPhone").onclick = () => aimSetMode("phone");
