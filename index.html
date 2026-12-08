@@ -282,7 +282,7 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
-  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button></div>
+  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button> · <button id="moveData" class="linkbtn">Bring over data from the old app</button></div>
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>
@@ -325,10 +325,10 @@ const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
-// The big offline street map (OpenStreetMap data via Protomaps), split into parts under 25 MB
-// (the hosting limit) and joined on the phone
+// The big offline street map (OpenStreetMap data via Protomaps), cut into small 256 KB pieces so it works on any
+// static host (some, like Cloudflare's free one, don't serve partial downloads); joined on the phone when saved offline
 const ARCHIVES = {
-  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:24000000, parts:6, ver:"20261206"}
+  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:262144, parts:548, ver:"20261206"}
 };
 const savedBlobs = {};
 async function offlineBlob(k){
@@ -342,6 +342,16 @@ async function offlineBlob(k){
 }
 function splitSource(k){
   const A = ARCHIVES[k];
+  // recently used pieces stay in memory (about 12 MB), so panning around doesn't refetch them
+  const pieces = new Map();
+  const piece = (i, signal) => {
+    if(pieces.has(i)){ const p = pieces.get(i); pieces.delete(i); pieces.set(i, p); return p; }
+    const p = fetch(A.path + i, {signal}).then(r => { if(!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => new Uint8Array(b));
+    p.catch(() => pieces.delete(i));
+    pieces.set(i, p);
+    if(pieces.size > 48) pieces.delete(pieces.keys().next().value);
+    return p;
+  };
   return {
     getKey: () => k + "-" + A.ver,
     async getBytes(off, len, signal){
@@ -351,9 +361,8 @@ function splitSource(k){
       while(pos < len){
         const o = off + pos, i = Math.floor(o / A.partSize), po = o - i * A.partSize;
         const take = Math.min(len - pos, A.partSize - po);
-        const r = await fetch(A.path + i, {headers:{Range:"bytes=" + po + "-" + (po + take - 1)}, signal});
-        const b = new Uint8Array(await r.arrayBuffer());
-        out.set(r.status === 206 ? b : b.subarray(po, po + take), pos);
+        const b = await piece(i, signal);
+        out.set(b.subarray(po, po + take), pos);
         pos += take;
       }
       return {data: out.buffer};
@@ -450,19 +459,23 @@ dlBtn.onclick = async () => {
     for(const k in ARCHIVES){
       const A = ARCHIVES[k];
       if(await offlineBlob(k)){ got += A.size; continue; }
-      const pieces = [];
-      for(let i = 0; i < A.parts; i++){
-        const r = await fetch(A.path + i, {cache:"no-store"});
-        if(!r.ok) throw new Error("HTTP " + r.status);
-        const reader = r.body.getReader(); const chunks = [];
-        for(;;){
-          const {done, value} = await reader.read();
-          if(done) break;
-          chunks.push(value); got += value.length;
+      // several pieces at a time, kept in order
+      const pieces = new Array(A.parts); let next = 0;
+      const worker = async () => {
+        while(next < A.parts){
+          const i = next++;
+          let tries = 0;
+          for(;;){
+            try{
+              const r = await fetch(A.path + i, {cache:"no-store"});
+              if(!r.ok) throw new Error("HTTP " + r.status);
+              const b = await r.blob(); pieces[i] = b; got += b.size; break;
+            }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
+          }
           dlText.textContent = "Saving " + Math.round(got / totalSize * 100) + "%";
         }
-        pieces.push(new Blob(chunks));
-      }
+      };
+      await Promise.all(Array.from({length:6}, worker));
       const blob = new Blob(pieces);
       if(blob.size !== A.size) throw new Error("size mismatch");
       await (await caches.open("crown-" + k + "-" + A.ver)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
@@ -1707,6 +1720,66 @@ showAimBtn();
   addEventListener("appinstalled", () => hide(true));
   matchMedia("(display-mode: standalone)").addEventListener?.("change", ev => { if(ev.matches) hide(true); });
   document.getElementById("installX").onclick = () => hide(true);
+}
+
+// ---------- The app's new home: carry markers, party and settings across (all inside the link, never sent to a server) ----------
+{
+const NEW_HOME = "https://ns-crown-land.nscl-f057734a.workers.dev/";
+const OLD_HOST = /\.github\.io$/.test(location.hostname);
+const MOVE_KEYS = ["markers", "target", "party", "partyRecent", "layers", "base", "deerHi", "deerRun", "deerName", "deerPlan"];
+const enc = str => { let b = ""; for(const x of new TextEncoder().encode(str)) b += String.fromCharCode(x); return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const dec = t => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/")); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); };
+function exportCode(){
+  const d = {};
+  for(const k of MOVE_KEYS){ try{ const v = localStorage.getItem(k); if(v != null) d[k] = v; }catch(e){} }
+  return "NSCL1." + enc(JSON.stringify(d));
+}
+// shows exactly what would be brought in and asks first, so a link from someone else can't quietly put you in their party
+function importCode(code){
+  code = String(code || "").trim().replace(/^.*#import=/, "");
+  if(!code.startsWith("NSCL1.")) return alert("That doesn't look like a transfer code from the old app.");
+  let d;
+  try{ d = JSON.parse(dec(code.slice(6))); }catch(e){ return alert("That transfer code is damaged. Copy it again from the old app."); }
+  const clean = {};
+  for(const k of MOVE_KEYS) if(typeof d[k] === "string" && d[k].length < 400000) clean[k] = d[k];
+  const lines = [];
+  try{ const m = JSON.parse(clean.markers || "[]"); if(m.length) lines.push("• " + m.length + " of your markers"); }catch(e){}
+  try{ const pa = JSON.parse(clean.party || "{}"); if(pa.name) lines.push("• Your name: " + pa.name);
+    if(pa.code){ const rec = JSON.parse(clean.partyRecent || "[]").find(x => x.code === pa.code); lines.push("• Hunting party: " + (rec ? rec.name : "Party") + " (code " + pa.code.slice(0, 4) + "…)"); } }catch(e){}
+  try{ const r = JSON.parse(clean.partyRecent || "[]"); if(r.length > 1) lines.push("• " + r.length + " recent parties"); }catch(e){}
+  if(clean.deerHi) lines.push("• Oh Deer! trophy wall");
+  if(clean.layers || clean.base) lines.push("• Map and layer settings");
+  if(!lines.length) return alert("There was nothing to bring over in that code.");
+  if(!confirm("Bring this over from the old app?\n\n" + lines.join("\n") + "\n\nThis replaces what's on this copy of the app. Shared party markers come back from the party when you're online. Save the offline map again from the Offline tab.")) return;
+  for(const k in clean){ try{ localStorage.setItem(k, clean[k]); }catch(e){} }
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+const hashImport = /#import=([A-Za-z0-9._-]+)/.exec(location.hash);
+if(hashImport && !OLD_HOST) setTimeout(() => importCode(hashImport[1]), 800);
+
+const mv = document.getElementById("moveData");
+if(OLD_HOST){
+  mv.textContent = "Move to the app's new address";
+  const go = async () => {
+    const code = exportCode();
+    try{ await navigator.clipboard.writeText(code); }catch(e){}
+    location.href = NEW_HOME + "#import=" + code;
+  };
+  mv.onclick = go;
+  // a one-time card pointing to the new home
+  let seen = false; try{ seen = localStorage.getItem("movedNotice") === "1"; }catch(e){}
+  if(!seen){
+    const card = document.createElement("div");
+    card.className = "install"; card.style.top = "calc(env(safe-area-inset-top,0px) + 112px)"; card.style.bottom = "auto";
+    card.innerHTML = '<img src="icon-192.png" alt=""><span><b>The app has a new home</b>Tap Move: your markers, party and scores come with you.</span><button class="go">Move</button><button class="xbtn" aria-label="Close">×</button>';
+    card.querySelector(".go").onclick = go;
+    card.querySelector(".xbtn").onclick = () => { card.remove(); try{ localStorage.setItem("movedNotice", "1"); }catch(e){} };
+    document.body.appendChild(card);
+  }
+} else {
+  mv.onclick = () => { const c = prompt("Paste the transfer code from the old app (it was copied when you tapped Move there):"); if(c) importCode(c); };
+}
 }
 
 if("serviceWorker" in navigator){

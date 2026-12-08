@@ -6,7 +6,7 @@
 //   GET  /m/<topic>          -> {"e": {"<id>": {"t": <ms>, "b": "<blob>"}, ...}}
 //   POST /m/<topic>  body    -> {"e": [{"id": "...", "t": <ms>, "b": "<blob>"}, ...]}  (newest wins per id)
 
-const ALLOWED_ORIGINS = ["https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
+const ALLOWED_ORIGINS = ["https://ns-crown-land.nscl-f057734a.workers.dev", "https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
 const TOPIC = /^nscl_[0-9a-f]{24}$/;
 const ID = /^[A-Za-z0-9_-]{4,40}$/;
 const MAX_BODY = 256 * 1024;      // per request
