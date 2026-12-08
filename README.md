@@ -1,4 +1,4 @@
-# NS Crown Land Map
+# NS Hunting
 
 Phone-friendly map of Nova Scotia crown land with live GPS. Tells you whether you're standing on crown land, works with no cell signal once loaded, and installs to the home screen.
 

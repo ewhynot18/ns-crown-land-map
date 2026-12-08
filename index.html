@@ -9,8 +9,8 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
-<meta name="apple-mobile-web-app-title" content="Crown Land">
-<title>NS Crown Land Map</title>
+<meta name="apple-mobile-web-app-title" content="NS Hunting">
+<title>NS Hunting</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <style>
 :root{--ink:#13242e;--crown:#d6127e;--panel:rgba(255,255,255,.96);--no:#555}
@@ -306,7 +306,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 <button id="follow" class="fab active" aria-label="Find me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg></button>
   <div class="install" id="install" hidden>
     <img src="icon-192.png" alt="">
-    <span id="installText"><b>Crown Land app</b>Add it to your home screen</span>
+    <span id="installText"><b>NS Hunting app</b>Add it to your home screen</span>
     <button class="go" id="installGo">Add</button>
     <button class="xbtn" id="installX" aria-label="Close">×</button>
   </div>
@@ -1740,7 +1740,7 @@ showAimBtn();
   try{ dismissed = Date.now() - (+localStorage.getItem("installSnooze") || 0) < 3 * 86400000; localStorage.removeItem("installDismissed"); }catch(e){}
   const hide = (snooze) => { box.hidden = true; if(snooze){ try{ localStorage.setItem("installSnooze", String(Date.now())); }catch(e){} } };
   const iosSteps = () => { txt.innerHTML = "<b>Two taps</b>Tap Share in the toolbar, then “Add to Home Screen”."; go.hidden = true; };
-  const showBanner = () => { txt.innerHTML = "<b>Crown Land app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
+  const showBanner = () => { txt.innerHTML = "<b>NS Hunting app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
     go.onclick = prompted ? async () => { prompted.prompt(); const r = await prompted.userChoice.catch(() => null); if(r && r.outcome === "accepted") hide(false); } : iosSteps; };
   const addLink = document.getElementById("addHome");
   if(standalone()){ if(addLink) addLink.hidden = true; }

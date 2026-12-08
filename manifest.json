@@ -1,6 +1,6 @@
 {
-  "name": "NS Crown Land Map",
-  "short_name": "Crown Land",
+  "name": "NS Hunting",
+  "short_name": "NS Hunting",
   "start_url": "./",
   "display": "standalone",
   "background_color": "#13242e",

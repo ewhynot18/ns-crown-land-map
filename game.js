@@ -64,6 +64,10 @@ const LINES = {
   squatchDeer: ["PUT ME DOWN, YOU BIG CARPET!", "Nobody's gonna believe this!", "Is this a hug? This feels like a hug."],
   truck: ["Road hunting's illegal, but so's my muffler!", "Got 'im! Throw it in the box!", "Hold my double-double!", "Tag? I'll get one later!"],
   truckIn: ["*country music intensifies*", "Slow down, slow down, I see one!", "Brake! BRAKE!"],
+  doeHit: ["DOE! Buck season only, bud.", "No antlers, no shot. That's the rule.", "That's a doe. The officer saw that."],
+  decoy: ["*plink* That's a decoy, bud.", "Plastic! Darren's laughing at you.", "You shot the decoy. Again."],
+  boss: ["You'll never take me alive!", "I've been doing this since '87, kid.", "I am the woods.", "Ghost Buck doesn't do photos."],
+  bossHit: ["Is that all you've got?", "Tis but a scratch!", "Now I'm angry.", "You'll need more than that."],
   mib: ["Nothing to see here.", "That was a weather balloon.", "You didn't see anything, bud.", "Swamp gas. Happens all the time.", "We'll take it from here, sir."],
   mibHit: ["You just shot a federal agent. Bold.", "That's going in your file.", "Sir. SIR. Put it down."],
   truckHit: ["MY TAILGATE!", "That's a brand new rust spot!", "I'm calling the RCMP! …wait, no I'm not."],
@@ -88,9 +92,46 @@ const LEVELS = [
   {name:"Squatch Country", theme:"dusk", tip:"Golden bucks pay ×5. Something in the treeline grabs deer. Shoot the deer, not the legend."},
   {name:"Everything, Everywhere", theme:"gold", tip:"All of it. Good luck, bud."}
 ];
-const lvInfo = lv => LEVELS[Math.min(lv, LEVELS.length) - 1];
-const MAX_STRIKES = 3;   // shoot this many things that aren't deer in one run and the conservation officer shows up
-const PENALTY = {mib:800, truck:400, gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
+const MAX_LEVEL = 150;
+// challenges that unlock as you go; once unlocked they come back mixed together, more of them at a time the further you get
+const MODS = {
+  bucks:  {at:9,  name:"Bucks Only", tip:"Antlerless deer are off limits. Shoot a doe and it's a strike."},
+  wind:   {at:12, name:"Crosswind", tip:"Wind pushes your shot sideways, more on far targets. Watch the arrow and aim into it."},
+  rain:   {at:15, name:"Downpour", tip:"Rain cuts visibility. Same rules, wetter socks."},
+  snow:   {at:18, name:"First Snow", tip:"Fresh snow on the field. Cold fingers, easy tracking."},
+  decoy:  {at:21, name:"Decoy Field", tip:"Darren set out plastic decoys. Shooting one wastes a bullet."},
+  jitter: {at:28, name:"Coffee Jitters", tip:"Fourth double-double. Your shots wander a little."},
+  last:   {at:32, name:"Last Light", tip:"Dusk. Deer don't hang around long before they bolt."},
+  rut:    {at:36, name:"The Rut", tip:"Bucks are wild this week: faster, zig-zagging, doubling back."},
+  spike:  {at:40, name:"Spikehorn Season", tip:"Young spikehorns: small, quick, and worth 50% more."},
+  lean:   {at:45, name:"Lean Times", tip:"Ammo's tight: one bullet per deer, no spares."}
+};
+const BOSS_NAMES = {25:"The Ghost Buck", 50:"Ghost Buck Returns", 75:"Ghost Buck III: Antlers of Doom", 100:"The Hundredth Hunt", 125:"Ghost Buck: Final Rut", 150:"Legend of the Ghost Buck"};
+const maxStrikesFor = lv => lv >= 110 ? 1 : lv >= 60 ? 2 : 3;   // shoot this many things that aren't deer and the conservation officer shows up
+function levelConf(lv){
+  lv = Math.max(1, Math.min(MAX_LEVEL, lv));
+  const r = rng(lv * 7919 + 13), mods = new Set();
+  const boss = lv % 25 === 0;
+  const intro = Object.keys(MODS).find(k => MODS[k].at === lv);
+  const unlocked = Object.keys(MODS).filter(k => MODS[k].at <= lv);
+  if(intro) mods.add(intro);
+  const extra = lv < 9 ? 0 : Math.min(unlocked.length, (intro ? 0 : 1) + Math.floor(lv / 30));
+  const pool = unlocked.filter(k => k !== intro);
+  for(let i = 0; i < extra && pool.length; i++) mods.add(pool.splice(Math.floor(r() * pool.length), 1)[0]);
+  if(mods.has("rain") && mods.has("snow")) mods.delete(r() < .5 ? "rain" : "snow");
+  let name, tip;
+  if(lv <= LEVELS.length){ name = LEVELS[lv - 1].name; tip = LEVELS[lv - 1].tip; }
+  else if(boss){ name = BOSS_NAMES[lv]; tip = "The Ghost Buck is out there" + (lv === MAX_LEVEL ? " — and this time he's had five coffees." : ". It takes " + (lv === MAX_LEVEL ? 5 : 3) + " hits to bring him down. Bag him or the level's lost."); }
+  else if(lv === 60){ name = "Two-Strike Rule"; tip = "The conservation officer's watching closer: two strikes and you're done."; }
+  else if(lv === 110){ name = "One-Strike Rule"; tip = "Zero tolerance now. One wrong shot and the season's over."; }
+  else if(intro){ name = MODS[intro].name; tip = MODS[intro].tip; }
+  else { name = [...mods].map(k => MODS[k].name).join(" + ") || "Everything, Everywhere"; tip = "This one has: " + ([...mods].map(k => MODS[k].name.toLowerCase()).join(", ") || "a bit of everything") + "."; }
+  const cycle = ["dawn", "morning", "gold", "dusk"];
+  const theme = lv <= LEVELS.length ? LEVELS[lv - 1].theme : mods.has("snow") ? "snow" : mods.has("last") ? "dusk" : lv % 9 === 0 ? "night" : cycle[lv % 4];
+  return {lv, name, tip, mods, boss, theme, maxStrikes: maxStrikesFor(lv)};
+}
+const lvInfo = levelConf;
+const PENALTY = {doe:300, mib:800, truck:400, gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = {get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -178,6 +219,7 @@ const THEMES = {
   morning: {sky:["#3f7fc4", "#8fc1e8", "#d9eef7"], sun:"rgba(255,252,225,.95)", sunY:-30, hills:"#6f8796", trees:["#2f5a40", "#214a32"], field:["#a3a25a", "#8e9445", "#62782f"], cloud:"rgba(255,255,255,.8)"},
   gold:    {sky:["#4a83b8", "#e8c57a", "#f5dfa0"], sun:"rgba(255,240,190,.95)", sunY:-18, hills:"#76826e", trees:["#3d5a2e", "#2a4422"], field:["#c2a65a", "#a88d3f", "#6f7230"], cloud:"rgba(255,246,220,.7)"},
   dusk:    {sky:["#1e1b45", "#8a4a7a", "#f08a5d"], sun:"rgba(255,170,120,.95)", sunY:-3, hills:"#4c4766", trees:["#2a2f3a", "#1b2129"], field:["#7c7448", "#666033", "#424a24"], cloud:"rgba(240,150,150,.45)"},
+  snow:    {sky:["#8fa5b8", "#c9d5de", "#e6ecf0"], sun:"rgba(255,255,250,.85)", sunY:-26, hills:"#8a99a6", trees:["#2c4a3a", "#1f3a2b"], field:["#eef3f6", "#e2e9ed", "#cfd9de"], cloud:"rgba(255,255,255,.85)"},
   night:   {sky:["#03061a", "#0b1640", "#1a2a5a"], moon:true, hills:"#1b2338", trees:["#0f1a1c", "#0a1214"], field:["#2f3b2a", "#263222", "#1a2416"], cloud:"rgba(120,140,190,.25)"}
 };
 
@@ -284,7 +326,8 @@ function inBush(x, y){
 // ---------- drawing the critters (vector art, sharp at any screen resolution) ----------
 const shadow = (g, x, y, rx, a) => { g.fillStyle = "rgba(0,0,0," + (a == null ? .22 : a) + ")"; g.beginPath(); g.ellipse(x, y, rx, rx * .18, 0, 0, TAU); g.fill(); };
 function drawDeer(g, e){
-  const s = scaleAt(e.z), x = e.x, gy = groundY(e.z), y = gy - e.hop;
+  const s = scaleAt(e.z) * (e.sz || 1), x = e.x, gy = groundY(e.z), y = gy - e.hop;
+  if(e.boss && e.state !== "dead"){ const ag = g.createRadialGradient(x, y - 9 * s, 1, x, y - 9 * s, 16 * s); ag.addColorStop(0, "rgba(230,240,255,.45)"); ag.addColorStop(1, "rgba(230,240,255,0)"); g.fillStyle = ag; g.beginPath(); g.arc(x, y - 9 * s, 16 * s, 0, TAU); g.fill(); }
   if(e.state !== "dead") shadow(g, x, gy + .2, 6.5 * s, Math.max(.05, .24 - e.hop * .01));
   g.save(); g.translate(x, y); g.scale(s * e.dir, s);
   const dead = e.state === "dead";
@@ -292,7 +335,8 @@ function drawDeer(g, e){
   const run = ((e.state === "run" || e.state === "bolt") && !e.pausedT && e.hop < 1) || e.state === "carried";
   if(e.state === "carried") e.phase += .4;
   const ph = e.phase, sw = run ? Math.sin(ph) : 0;
-  const gold = e.golden, c1 = gold ? "#d9a520" : "#8b5a2b", c2 = gold ? "#ffe082" : "#b07a46", dark = gold ? "#8d6e1a" : "#5b3a20";
+  const gold = e.golden, ghost = e.boss, c1 = ghost ? "#e6e9ee" : gold ? "#d9a520" : "#8b5a2b", c2 = ghost ? "#ffffff" : gold ? "#ffe082" : "#b07a46", dark = ghost ? "#9aa1ab" : gold ? "#8d6e1a" : "#5b3a20";
+  if(e.kind === "decoy" && e.wobble > 0){ e.wobble--; g.rotate(Math.sin(e.wobble * .6) * .08); }
   g.lineCap = "round"; g.lineJoin = "round";
   const leg = (hx, a, back, far) => {
     const kx = hx + Math.sin(a) * 2.2 + (back ? -.8 : .4), ky = -3.4 + Math.abs(Math.sin(a)) * .3;
@@ -324,7 +368,14 @@ function drawDeer(g, e){
   // ears
   g.fillStyle = c1; g.beginPath(); g.ellipse(7.3, -17.2, .75, 1.85, -.55, 0, TAU); g.fill();
   g.fillStyle = "#e7c9b0"; g.beginPath(); g.ellipse(7.4, -17.1, .35, 1.2, -.55, 0, TAU); g.fill();
-  if(e.buck || gold){
+  if(ghost){   // the Ghost Buck's rack: big, pale, with extra tines
+    for(const [dx, col, w] of [[-.9, "#b9bec6", .7], [0, "#f5f7fa", .9]]){
+      g.strokeStyle = col; g.lineWidth = w; g.beginPath();
+      g.moveTo(8.1 + dx, -16.4); g.bezierCurveTo(6.4 + dx, -21, 9 + dx, -25, 14 + dx, -24.6);
+      for(const [a, b, c, d] of [[7.6, -18.6, 6.2, -21], [8, -20.8, 7.6, -24], [9.6, -22.8, 9.8, -26.4], [11.6, -23.8, 12.6, -27.2], [13.2, -24.3, 15.2, -26]]){ g.moveTo(a + dx, b); g.lineTo(c + dx, d); }
+      g.stroke();
+    }
+  } else if(e.buck || gold){
     const beam = (dx, col, w) => {
       g.strokeStyle = col; g.lineWidth = w; g.beginPath();
       g.moveTo(8.1 + dx, -16.4); g.bezierCurveTo(7.2 + dx, -19.4, 9 + dx, -21.6, 12 + dx, -21.4);
@@ -549,13 +600,21 @@ function Sim(cfg){
   S.tally = [];   // solo: one entry per deer: null / "hit" / "miss" / "stolen" / "abducted"
   S.pts = {}; S.dodges = {}; S.waveKills = 0; S.hpts = 0; S.strikes = cfg.strikes || 0; S.busted = false;
   const lv = cfg.level || 1;
-  const chance = (from, p) => lv >= 8 ? p * .8 + .15 : lv >= from ? p : 0;
+  const LC = cfg.mode === "solo" ? levelConf(lv) : {mods:new Set(), boss:false, maxStrikes:3};
+  const M = k => LC.mods.has(k);
+  S.conf = LC; S.maxStrikes = LC.maxStrikes;
+  // the other hunters, critters and weirdness turn up more often the higher you go
+  const chance = (from, p) => lv >= 8 ? Math.min(.92, p * .8 + .15 + (lv - 8) * .003) : lv >= from ? p : 0;
   if(cfg.mode === "solo"){
     S.quota = Math.min(9, 5 + Math.ceil(lv / 2));
     S.waves = []; let n = 0;
-    while(n < 10){ const c = Math.min(10 - n, lv >= 6 && R() < .3 ? 3 : lv >= 3 && R() < .45 ? 2 : 1); const w = []; for(let i = 0; i < c; i++) w.push(n++); S.waves.push(w); }
+    const last = LC.boss ? 9 : 10;
+    while(n < last){ const c = Math.min(last - n, lv >= 25 && R() < .2 ? 4 : lv >= 6 && R() < .3 ? 3 : lv >= 3 && R() < .45 ? 2 : 1); const w = []; for(let i = 0; i < c; i++) w.push(n++); S.waves.push(w); }
+    if(LC.boss) S.waves.push([9]);   // the Ghost Buck gets the last wave to himself
     S.tally = Array(10).fill(null);
-    S.speed = Math.min(46, 11 + 2.9 * (lv - 1));
+    // fast ramp for the first dozen levels, then keeps creeping up all the way to 150
+    S.speed = Math.min(58, 11 + 2.9 * Math.min(lv - 1, 12) + .15 * Math.max(0, lv - 13)) * (M("rut") ? 1.12 : 1);
+    S.wind = M("wind") ? (R() < .5 ? -1 : 1) * (4 + R() * Math.min(10, 3 + lv / 15)) : 0;
   } else {
     S.waves = [0, 1, 2]; S.alive = new Set(cfg.deer.map(d => d.id));
     cfg.deer.forEach(d => { S.pts[d.id] = 0; S.dodges[d.id] = 0; });
@@ -572,14 +631,30 @@ function Sim(cfg){
     if(S.wave >= S.waves.length){ S.done = true; return; }
     if(cfg.mode === "solo"){
       const idx = S.waves[S.wave];
+      const bossWave = LC.boss && idx[0] === 9;
       idx.forEach((n, i) => {
         const st = ["zig", "sprint", "sneak"][Math.floor(R() * 3)]; const e = make("d" + n, "", st, null, i); e.slot = n;
         e.speed = S.speed * (st === "sprint" ? 1.25 : st === "sneak" ? .8 : 1) * (.9 + R() * .2);
-        if(R() < chance(7, .12)){ e.golden = true; e.speed *= 1.25; }
-        if(R() < .35) e.line = pick(LINES.enter);
+        if(bossWave){ e.boss = true; e.buck = true; e.sz = 1.35; e.hp = lv === MAX_LEVEL ? 5 : 3; e.style = "zig"; e.speed = S.speed * 1.05; e.line = pick(LINES.boss); }
+        else {
+          if(R() < chance(7, .12)){ e.golden = true; e.speed *= 1.25; }
+          if(M("bucks")) e.buck = true;
+          if(M("spike") && R() < .45){ e.spike = true; e.sz = .7; e.speed *= 1.15; }
+          if(R() < .35) e.line = pick(LINES.enter);
+        }
         S.ents.push(e);
       });
-      S.shells = 3;
+      // does to leave alone on buck-only levels (they don't count toward your 10)
+      if(M("bucks") && !bossWave) for(let i = 0; i < 1 + (R() < .4 ? 1 : 0); i++){
+        const e = make("doe" + S.wave + "_" + i, "", ["zig", "sneak"][Math.floor(R() * 2)], null, i + 1); e.doe = true; e.buck = false; e.speed = S.speed * (.85 + R() * .2); S.ents.push(e);
+      }
+      // plastic decoys standing in the field
+      if(M("decoy") && !bossWave) for(let i = 0; i < 1 + Math.floor(R() * 2); i++){
+        const z = .15 + R() * .75; S.ents.push({id:"decoy" + S.wave + "_" + i, kind:"decoy", x:12 + R() * 76, z, dir: R() < .5 ? 1 : -1, buck: R() < .6, state:"decoy", phase:0, hop:0, life:0, talkT:0, talk:"", fallT:0});
+      }
+      S.shells = bossWave ? (lv === MAX_LEVEL ? 9 : 6) : M("lean") ? Math.max(2, idx.length) : Math.max(3, idx.length + 1);
+      S.shellsMax = S.shells;
+      if(bossWave){ S.floats.push({x:W / 2, y:horizon() + 10, t:"THE GHOST BUCK APPROACHES", l:150, big:true}); return; }
       const ev = (from, p) => S.wave > 0 && R() < chance(from, p);
       if(ev(2, .3)){ const [x, d] = side(), v = R(); S.ents.push({id:"gary", kind:"gary", x, z:.2 + R() * .45, dir:d, delay:40 + Math.round(R() * 80), state:"wait", phase:0,
         atv: v < .25 && lv >= 3, thermos: v > .7, speed: v < .25 && lv >= 3 ? 24 : 11, fallT:0, talkT:0, talk:"", hop:0, life:0}); }
@@ -590,7 +665,7 @@ function Sim(cfg){
       if(ev(5, .35)){ const [x, d] = side(); S.ents.push({id:"truck", kind:"truck", x: d > 0 ? -22 : W + 22, z:.04, dir:d, delay:30 + Math.round(R() * 120), state:"wait", t:0, phase:0, talkT:0, talk:"", hop:0, life:0}); }
       if(lv >= 5 && (lv === 5 || lv >= 8) && R() < .5) S.fog = 1;
       if(ev(5, .3)){ const [x, d] = side(); S.ents.push({id:"e" + S.wave, kind:"critter", sub:"eagle", x, z:.5, y: 14 + R() * (horizon() - 30), dir:d, delay:20 + Math.round(R() * 150), state:"wait", phase:0, speed:15, talkT:0, talk:"", hop:0, life:0}); }
-      if(ev(6, .55)){ S.ents.push({id:"ufo", kind:"ufo", x:R() * W, y:-10, z:3, dir:1, delay:70 + Math.round(R() * 90), state:"wait", talkT:0, talk:"", hop:0, life:0, fallT:0}); S.shells = 4; }
+      if(ev(6, .55)){ S.ents.push({id:"ufo", kind:"ufo", x:R() * W, y:-10, z:3, dir:1, delay:70 + Math.round(R() * 90), state:"wait", talkT:0, talk:"", hop:0, life:0, fallT:0}); S.shells++; S.shellsMax = S.shells; }
       if(ev(7, .3)){ const [x, d] = side(); S.ents.push({id:"sq", kind:"critter", sub:"squatch", x, z:.01, dir:d, delay:30 + Math.round(R() * 150), state:"wait", phase:0, speed:3.5, talkT:0, talk:"", hop:0, life:0}); }
     } else {
       let i = 0;
@@ -607,7 +682,8 @@ function Sim(cfg){
   };
   const say = (e, text, ticks) => { if(text){ e.talk = text; e.talkT = ticks || 110; } };
   S.say = say;
-  const liveDeer = () => S.ents.filter(e => e.kind === "deer" && (e.state === "run" || e.state === "bolt"));
+  // what Darren, the trucks, the Sasquatch and the UFO go after (nobody steals the Ghost Buck but you)
+  const liveDeer = () => S.ents.filter(e => e.kind === "deer" && !e.boss && (e.state === "run" || e.state === "bolt"));
   S.step = () => {
     S.tick++;
     if(S.flash > 0) S.flash--;
@@ -618,6 +694,7 @@ function Sim(cfg){
     let active = 0;
     for(const e of S.ents){
       if(e.talkT > 0) e.talkT--;
+      if(e.kind === "decoy") continue;
       if(e.state === "wait"){
         if(--e.delay <= 0){
           e.state = e.kind === "gary" || e.kind === "critter" ? "walk" : e.kind === "darren" ? "pop" : e.kind === "ufo" ? "in" : "run";   // trucks drive in "run" too
@@ -672,7 +749,7 @@ function Sim(cfg){
         } else if(e.state === "carry"){
           const t = e.target; e.x += e.dir * 22 * DT; e.phase += .35;
           if(t && t.state === "carried"){ t.x = e.x + e.dir * 1; t.z = e.z; t.hop = 14 * scaleAt(e.z); t.dir = e.dir; }
-          if(e.x < -18 || e.x > W + 18){ e.state = "gone"; if(t && t.state === "carried"){ t.state = "gone"; if(S.cfg.mode === "solo") S.tally[t.slot] = "stolen"; } }
+          if(e.x < -18 || e.x > W + 18){ e.state = "gone"; if(t && t.state === "carried"){ t.state = "gone"; if(S.cfg.mode === "solo" && t.slot != null) S.tally[t.slot] = "stolen"; } }
         }
         continue;
       }
@@ -733,7 +810,7 @@ function Sim(cfg){
           const t = e.target;
           if(!t || t.state !== "beam"){ e.beamOn = false; e.state = "leave"; continue; }
           t.hop += 10 * DT; t.x += (e.x - t.x) * .05;
-          if(groundY(t.z) - t.hop < e.y + 6){ t.state = "gone"; t.abducted = true; e.beamOn = false; e.state = "leave"; if(cfg.mode === "solo") S.tally[t.slot] = "abducted"; }
+          if(groundY(t.z) - t.hop < e.y + 6){ t.state = "gone"; t.abducted = true; e.beamOn = false; e.state = "leave"; if(cfg.mode === "solo" && t.slot != null) S.tally[t.slot] = "abducted"; }
         } else if(e.state === "leave"){ e.y -= 60 * DT; e.x += 30 * DT; if(e.y < -15) e.state = "gone"; }
         continue;
       }
@@ -747,14 +824,15 @@ function Sim(cfg){
         else if(R() < .012) e.pausedT = 30 + Math.floor(R() * 40);
       }
       if(e.style === "zig" || e.state === "bolt"){
-        if(--e.nextTurn <= 0){ e.tz = Math.max(.05, Math.min(.98, e.z + (R() - .5) * .7)); e.nextTurn = 35 + R() * 50; }
+        if(--e.nextTurn <= 0){ e.tz = Math.max(.05, Math.min(.98, e.z + (R() - .5) * .7)); e.nextTurn = (M("rut") || e.boss ? 18 : 35) + R() * (M("rut") || e.boss ? 25 : 50); }
         e.z += (e.tz - e.z) * .04;
       }
       if(e.style === "sprint" && e.hop <= 0 && R() < .03) e.hopV = 14 + R() * 8;
       if(e.hopV || e.hop > 0){ e.hop += e.hopV * DT; e.hopV -= 60 * DT; if(e.hop <= 0){ e.hop = 0; e.hopV = 0; } }
       e.x += e.dir * v * DT; e.phase += v ? .12 + v * .012 : 0;
       if(e.state === "run" && e.life > 60 && (e.x < 4 && e.dir < 0 || e.x > W - 4 && e.dir > 0) && e.life < 260) e.dir *= -1;
-      if(e.state === "run" && e.life > 600) bolt(e);
+      if((M("rut") || e.boss) && e.state === "run" && e.jukeT <= 0 && R() < (e.boss ? .012 : .006) && e.x > 10 && e.x < W - 10){ e.dir *= -1; e.jukeT = 24; }
+      if(e.state === "run" && e.life > (e.boss ? 900 : M("last") ? 330 : 600)) bolt(e);
       if(e.x < -14 || e.x > W + 14){ e.state = "gone"; escaped(e); }
     }
     if(S.shells <= 0) for(const e of S.ents) if(e.kind === "deer" && (e.state === "run" || e.state === "wait")) bolt(e, true);
@@ -768,12 +846,13 @@ function Sim(cfg){
   }
   function escaped(e){
     if(e.kind !== "deer") return;
+    if(e.doe) return;
     if(S.cfg.mode === "solo"){ if(!S.tally[e.slot]) S.tally[e.slot] = "miss"; }
     else if(S.pts[e.id] != null) S.pts[e.id] += 100;
   }
   function steal(e, label){
     e.state = "dead"; e.fallT = 0; e.hop = 0; blood(e); say(e, pick(LINES.hit), 110); e.stolen = true;
-    if(S.cfg.mode === "solo") S.tally[e.slot] = "stolen";
+    if(S.cfg.mode === "solo" && e.slot != null) S.tally[e.slot] = "stolen";
     S.floats.push({x:e.x, y:groundY(e.z) + 4, t:label || "STOLEN!", l:70, bad:true});
   }
   S.steal = steal;
@@ -799,13 +878,20 @@ function Sim(cfg){
   function puff(x, y, col){ for(let i = 0; i < 16; i++){ const a = Math.random() * TAU, sp = 4 + Math.random() * 10; S.parts.push({x, y, vx:Math.cos(a) * sp, vy:Math.sin(a) * sp, l:40, r:.5 + Math.random() * .6, puff:true, col}); } }
   function smoke(x, y){ for(let i = 0; i < 24; i++) S.parts.push({x: x + (Math.random() - .5) * 4, y, vx:(Math.random() - .5) * 4, vy:-4 - Math.random() * 6, l:90 + Math.random() * 60, r:1 + Math.random() * 1.5, smoke:true}); }
   S.kill = (e, zone) => {
+    if(e.boss && e.hp > 1){
+      e.hp--; blood(e); e.jukeT = 30; e.dir *= -1; e.speed *= 1.08; S.flash = 6;
+      say(e, pick(LINES.bossHit), 90);
+      S.floats.push({x:e.x, y:groundY(e.z) + 4, t:"HIT! " + e.hp + " more", l:70, big:true});
+      return;
+    }
+    if(e.doe){ e.state = "dead"; e.fallT = 0; e.hop = 0; blood(e); penalty(e, "doe", LINES.doeHit); return; }
     e.state = "dead"; e.fallT = 0; e.hop = 0; e.hopV = 0; blood(e, zone === "head"); S.waveKills++;
     say(e, pick(zone === "head" ? LINES.head : zone === "heart" ? LINES.heart : LINES.hit), 130);
     const mult = zone === "head" ? 3 : zone === "heart" ? 2 : 1, label = zone === "head" ? "HEADSHOT! " : zone === "heart" ? "HEART SHOT! " : "";
     if(S.cfg.mode === "solo"){
       S.tally[e.slot] = "hit";
-      const p = Math.round((100 + (e.buck ? 50 : 0)) * lv * mult * (e.golden ? 5 : 1)); S.score += p;
-      S.floats.push({x:e.x, y:groundY(e.z) + 4, t:(e.golden ? "GOLDEN! " : "") + label + "+" + p, l:75, big: mult > 1 || e.golden});
+      const p = Math.round((100 + (e.buck ? 50 : 0)) * lv * mult * (e.golden ? 5 : 1) * (e.spike ? 1.5 : 1) * (e.boss ? 20 : 1)); S.score += p;
+      S.floats.push({x:e.x, y:groundY(e.z) + 4, t:(e.boss ? "GHOST BUCK DOWN! " : e.golden ? "GOLDEN! " : "") + label + "+" + p, l:90, big: mult > 1 || e.golden || e.boss});
     } else {
       S.alive.delete(e.id); S.hpts += 100 * mult;
       S.floats.push({x:e.x, y:groundY(e.z) + 4, t:label + "+" + 100 * mult, l:75, big: mult > 1});
@@ -818,7 +904,7 @@ function Sim(cfg){
     say(e, pick(lines), 140);
     if(S.cfg.mode !== "solo") return;
     S.strikes++;
-    if(S.strikes >= MAX_STRIKES && !S.busted){
+    if(S.strikes >= S.maxStrikes && !S.busted){
       S.busted = true;
       const fromLeft = e.x > W / 2;
       S.ents.push({id:"dnr", kind:"dnr", x: fromLeft ? -10 : W + 10, z:.75, dir: fromLeft ? 1 : -1, state:"walk", phase:0, t:0, talkT:0, talk:"", hop:0, life:0});
@@ -827,14 +913,14 @@ function Sim(cfg){
   }
   // where a shot lands: which thing (and which part of a deer) gets hit; force = deer the hunter hit at this tick (for replays)
   function hitTest(x, y){
-    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in", "carried", "charge", "carry", "stop", "drive", "park"].includes(e.state)).sort((a, b) => b.z - a.z);
+    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in", "carried", "charge", "carry", "stop", "drive", "park", "decoy"].includes(e.state)).sort((a, b) => b.z - a.z);
     for(const e of live){
       if(e.kind === "ufo"){ if(((x - e.x) / 9.5) ** 2 + ((y - e.y + 1) / 4.2) ** 2 < 1) return {e}; continue; }
       if(e.kind === "darren"){ const p = darrenPos(e); if(Math.abs(x - p.x) < 3.6 && y > p.y - 23 && y < bushY() - 3) return {e}; continue; }
       if(e.kind === "truck" || e.kind === "mib"){ const s = scaleAt(e.z), gy = groundY(e.z); if(Math.abs(x - e.x) < 13 * s && y < gy + 1 && y > gy - 14 * s) return {e}; continue; }
       if(e.kind === "wreck") continue;
       if(inBush(x, y)) continue;
-      const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
+      let s = scaleAt(e.z); const gy = groundY(e.z) - e.hop;
       if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 8 : 4.4) * s && y < gy + 1 && y > gy - 24 * s) return {e}; continue; }
       if(e.kind === "critter"){
         if(e.sub === "eagle"){ if(((x - e.x) / 8.5) ** 2 + ((y - e.y) / 5) ** 2 < 1) return {e}; continue; }
@@ -843,7 +929,9 @@ function Sim(cfg){
         if(((x - cx) / (box[2] * s * pad)) ** 2 + ((y - cy) / (box[3] * s * pad)) ** 2 < 1) return {e};
         continue;
       }
+      if(e.kind === "decoy"){ const ds = s * (e.sz || 1); if(((x - e.x) / (8 * ds)) ** 2 + ((y - (gy - 9.5 * ds)) / (6.5 * ds)) ** 2 < 1) return {e}; continue; }
       // deer: head, then heart (just behind the front leg), then the rest of the body
+      if(e.sz) s *= e.sz;
       const hx = e.x + e.dir * 9.8 * s, hy = gy - 14.8 * s;
       if(Math.hypot(x - hx, y - hy) < 2.9 * s) return {e, zone:"head"};
       const kx = e.x + e.dir * 3.9 * s, ky = gy - 7.6 * s;
@@ -854,13 +942,18 @@ function Sim(cfg){
   }
   S.shoot = (x, y, force) => {
     if(S.done || S.gap > 0 || S.shells <= 0 || S.busted) return null;
+    if(!force && cfg.mode === "solo"){
+      if(S.wind){ const far = Math.max(0, Math.min(1, (nearY() - y) / (nearY() - horizon()))); x += S.wind * (.25 + .75 * far); }
+      if(M("jitter")){ const a = Math.random() * TAU, r = Math.random() * Math.min(4.5, 1.6 + lv * .015); x += Math.cos(a) * r; y += Math.sin(a) * r; }
+    }
     S.shells--; S.flash = 4; S.shots.push([S.tick, +x.toFixed(1), +y.toFixed(1)]);
     S.floats.push({x, y, t:"✕", l:16, mark:true});
     let h = hitTest(x, y);
     if(force){ const t = S.ents.find(e => force.includes(e.id) && e.kind === "deer" && (e.state === "run" || e.state === "bolt" || e.state === "beam")); h = t ? {e:t, zone: h && h.e === t ? h.zone : "body"} : null; }
     const e = h && h.e;
     if(e){
-      if(e.kind === "deer"){ S.kill(e, h.zone); S.hits.push([e.id, S.tick]); }
+      if(e.kind === "decoy"){ e.wobble = 30; say(e, pick(LINES.decoy), 80); S.floats.push({x:e.x, y:groundY(e.z) + 4, t:"DECOY", l:60, bad:true}); }
+      else if(e.kind === "deer"){ S.kill(e, h.zone); if(e.state === "dead") S.hits.push([e.id, S.tick]); }
       else if(e.kind === "gary"){ e.state = "stomp"; e.hatOff = true; e.fallT = 0; e.dir = e.x < W / 2 ? -1 : 1; penalty(e, "gary", LINES.garyHit); }
       else if(e.kind === "darren"){ e.state = "hit"; e.hatOff = true; e.t = 1; penalty(e, "darren", LINES.darrenHit); }
       else if(e.kind === "truck"){ e.state = "hit"; e.t = 0; e.dented = true; penalty(e, "truck", LINES.truckHit); }
@@ -908,8 +1001,8 @@ function render(S, opts){
   if(!S){ ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fg, 0, 0); return; }
   for(const p of S.pools){ ctx.fillStyle = "rgba(120,0,0,.85)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, TAU); ctx.fill(); }
   const vis = S.ents.filter(e => e.state !== "wait" && e.state !== "gone");
-  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || e.kind === "truck" || e.kind === "mib" || e.kind === "wreck" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
-  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : e.kind === "truck" ? drawTruck(ctx, e) : e.kind === "mib" ? drawMib(ctx, e) : e.kind === "wreck" ? drawWreck(ctx, e) : drawCritter(ctx, e);
+  const ground = vis.filter(e => e.kind === "deer" || e.kind === "decoy" || e.kind === "gary" || e.kind === "dnr" || e.kind === "truck" || e.kind === "mib" || e.kind === "wreck" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
+  for(const e of ground) (e.kind === "deer" || e.kind === "decoy") ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : e.kind === "truck" ? drawTruck(ctx, e) : e.kind === "mib" ? drawMib(ctx, e) : e.kind === "wreck" ? drawWreck(ctx, e) : drawCritter(ctx, e);
   for(const p of S.parts){
     if(p.smoke){ ctx.fillStyle = "rgba(90,90,90," + Math.min(.5, p.l / 200) + ")"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - p.l / 150), 0, TAU); ctx.fill(); continue; }
     ctx.fillStyle = p.puff ? p.col : "#b71c1c"; ctx.globalAlpha = p.puff ? p.l / 40 : 1; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
@@ -928,6 +1021,25 @@ function render(S, opts){
   }
   for(const e of vis) if(e.kind === "dnr" && S.fog) drawDnr(ctx, e);
   if(theme === "night"){ ctx.fillStyle = "rgba(4,8,30,.35)"; ctx.fillRect(0, 0, W, H); }
+  const mods = S.conf && S.conf.mods;
+  if(mods && mods.has("rain")){
+    ctx.fillStyle = "rgba(60,70,85,.22)"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(210,225,240,.55)"; ctx.lineWidth = .18;
+    const lean = (S.wind || -3) * .12;
+    for(let i = 0; i < 140; i++){ const px = (i * 37.7 + S.tick * (1.3 + (i % 3) * .3) * (lean < 0 ? -1 : 1) * .6) % 120 - 10, py = (i * 53.3 + S.tick * (5 + i % 4)) % (H + 10) - 5; ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(px + lean * 3, py + 3.2); ctx.stroke(); }
+  }
+  if(mods && mods.has("snow")){
+    ctx.fillStyle = "rgba(255,255,255,.85)";
+    for(let i = 0; i < 110; i++){ const px = ((i * 41.3 + Math.sin(S.tick * .02 + i) * 3 + S.tick * (S.wind || 0) * .01) % 100 + 100) % 100, py = (i * 61.7 + S.tick * (.25 + (i % 5) * .08)) % (H + 4) - 2; ctx.beginPath(); ctx.arc(px, py, .25 + (i % 3) * .12, 0, TAU); ctx.fill(); }
+  }
+  if(S.wind){
+    const wy = horizon() - 16, dir = S.wind > 0 ? 1 : -1, len = Math.min(14, Math.abs(S.wind) * 1.2);
+    ctx.save(); ctx.font = "800 3.2px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.fillStyle = "rgba(0,0,0,.45)";
+    ctx.beginPath(); ctx.roundRect ? ctx.roundRect(W / 2 - 13, wy - 3.6, 26, 7.2, 3.6) : ctx.rect(W / 2 - 13, wy - 3.6, 26, 7.2); ctx.fill();
+    ctx.strokeStyle = "#fff"; ctx.lineWidth = .7; ctx.beginPath(); ctx.moveTo(W / 2 + 1 - dir * len / 2, wy); ctx.lineTo(W / 2 + 1 + dir * len / 2, wy); ctx.lineTo(W / 2 + 1 + dir * (len / 2 - 1.6), wy - 1.4); ctx.moveTo(W / 2 + 1 + dir * len / 2, wy); ctx.lineTo(W / 2 + 1 + dir * (len / 2 - 1.6), wy + 1.4); ctx.stroke();
+    ctx.fillStyle = "#fff"; ctx.textAlign = "left"; ctx.fillText("Wind", W / 2 - 12, wy + 1.1);
+    ctx.restore();
+  }
   for(const e of vis){ if(e.kind === "ufo") drawUfo(ctx, e); else if(e.kind === "critter" && e.sub === "eagle") drawCritter(ctx, e); }
   // names (party) and speech
   for(const e of vis){
@@ -941,6 +1053,7 @@ function render(S, opts){
       ctx.font = "800 2.8px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = .6; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.fillStyle = opts && opts.me === e.id ? "#ffcc80" : "#fff";
       if(e.kind !== "darren" || e.rise > .5){ ctx.strokeText(label, e.x, top - 1); ctx.fillText(label, e.x, top - 1); }
     }
+    if(e.boss && e.state !== "dead"){ for(let i = 0; i < e.hp; i++){ ctx.fillStyle = "#e53935"; ctx.beginPath(); ctx.arc(e.x - (e.hp - 1) * 1.4 + i * 2.8, top - 1.5, .9, 0, TAU); ctx.fill(); } }
     if(e.talkT > 0 && e.talk) bubble(ctx, e.x, top - 3.5, e.talk);
   }
   for(const f of S.floats){
@@ -965,12 +1078,12 @@ let sim = null, mode = "menu", loopOn = false, acc = 0, lastT = 0, level = 1, to
 function hud(){
   const S = sim;
   $("gmScore").innerHTML = "<small>Score</small>" + (mode === "solo" ? total + (S ? S.score : 0) : mode === "hunt" && S ? S.hpts : party_.myPts());
-  $("gmLevel").textContent = mode === "solo" ? "Level " + level + (S && S.strikes ? " · ⚠ " + S.strikes + "/" + MAX_STRIKES : "") : mode === "hunt" ? "You're the hunter" : mode === "deer" ? "You're a deer" : mode === "watch" ? "Replay" : "";
+  $("gmLevel").textContent = mode === "solo" ? "Level " + level + (S && S.strikes ? " · ⚠ " + S.strikes + "/" + S.maxStrikes : "") : mode === "hunt" ? "You're the hunter" : mode === "deer" ? "You're a deer" : mode === "watch" ? "Replay" : "";
   $("gmLevel").hidden = !$("gmLevel").textContent;
   const sh = $("gmShells"), ta = $("gmTally");
   const showSh = S && (mode === "solo" || mode === "hunt" || mode === "watch");
   sh.hidden = !showSh; ta.hidden = !(S && mode === "solo");
-  if(showSh){ const max = mode === "solo" ? 3 : Math.max(S.shells, sh.childElementCount, 2); let h = ""; for(let i = 0; i < max; i++) h += '<span class="' + (i < S.shells ? "" : "used") + '"></span>'; if(sh.innerHTML !== h) sh.innerHTML = h; }
+  if(showSh){ const max = mode === "solo" ? (S.shellsMax || 3) : Math.max(S.shells, sh.childElementCount, 2); let h = ""; for(let i = 0; i < max; i++) h += '<span class="' + (i < S.shells ? "" : "used") + '"></span>'; if(sh.innerHTML !== h) sh.innerHTML = h; }
   if(S && mode === "solo"){ let h = ""; S.tally.forEach((t, i) => { h += '<i class="' + (t || "") + (i < S.quota ? " need" : "") + '"></i>'; }); if(ta.innerHTML !== h) ta.innerHTML = h; }
 }
 function frame(t){
@@ -1017,10 +1130,12 @@ function soloStart(lv, carry){
   mode = "solo"; level = lv; replay = null; myDeer = null; juke.hidden = true; paused = false;
   if(carry){ total = carry.total || 0; strikes = carry.strikes || 0; }
   else if(lv === 1){ total = 0; strikes = 0; }
-  const info = lvInfo(lv); setTheme(info.theme);
+  lv = Math.min(MAX_LEVEL, lv); level = lv;
+  const info = levelConf(lv); setTheme(info.theme);
+  strikes = Math.min(strikes, info.maxStrikes - 1);   // a stricter rule starts you with room for at least one mistake
   sim = new Sim({mode:"solo", seed: (Math.random() * 4294967296) >>> 0, level: lv, strikes});
   saveRun(); hideScr();
-  toast("<b>Level " + lv + " · " + esc(lv > LEVELS.length ? info.name + " " + (lv - LEVELS.length + 1) : info.name) + "</b><br>Bag " + sim.quota + " of 10. " + esc(info.tip), 3800);
+  toast("<b>Level " + lv + " of " + MAX_LEVEL + " · " + esc(info.name) + "</b><br>Bag " + sim.quota + " of 10" + (info.boss ? ", including the Ghost Buck" : "") + ". " + esc(info.tip), 4200);
   onDone = () => soloEnd();
 }
 function soloEnd(){
@@ -1028,6 +1143,8 @@ function soloEnd(){
   const need = Math.max(3, S.quota - Math.floor(lost / 2));
   strikes = S.strikes;
   if(S.busted){ total += S.score; S.score = 0; gameOver("busted"); return; }
+  if(S.conf.boss && S.tally[9] !== "hit"){ total += S.score; S.score = 0; gameOver("boss", hits, need); return; }
+  if(hits >= need && level >= MAX_LEVEL){ total += S.score + 5000 * level; S.score = 0; gameOver("won"); return; }
   if(hits >= need){
     let bonus = hits === 10 ? 1000 * level : 0;
     total += S.score + bonus; S.score = 0;
@@ -1035,8 +1152,8 @@ function soloEnd(){
     show(`<h2>Level ${level} cleared</h2><p>${hits} of 10 bagged.${bonus ? " <b>Perfect! +" + bonus + "</b>" : ""}${lost ? ` ${lost} lost to ${S.tally.includes("abducted") ? "Darren and the aliens" : "Darren"}.` : ""}</p>
       <p class="sub">${esc(pick(LINES.pass))}</p>
       <p style="background:#fff3d6;border-radius:10px;padding:8px 10px"><b>Uncle Gary's ancient wisdom:</b> “${esc(pick(LINES.wisdom))}”</p>
-      <p><b>Score: ${total}</b>${strikes ? ` · ⚠ ${strikes} of ${MAX_STRIKES} strikes` : ""}</p>
-      <p class="sub">Next up: ${esc(lvInfo(level + 1).name)}</p>
+      <p><b>Score: ${total}</b>${strikes ? ` · ⚠ ${strikes} of ${S.maxStrikes} strikes` : ""}</p>
+      <p class="sub">Next up, level ${level + 1} of ${MAX_LEVEL}: <b>${esc(levelConf(level + 1).name)}</b></p>
       <button class="gb go" id="gNext">Level ${level + 1}</button><button class="gb alt" id="gQuit">Back to camp</button>`);
     $("gNext").onclick = () => soloStart(level + 1);
     $("gQuit").onclick = () => { level++; menu(); };
@@ -1047,8 +1164,10 @@ function gameOver(why, hits, quota){
   const list = ls.get("deerHi", []);
   const name = ls.get("deerName", "") || (party_.me().n || "");
   const qualifies = total > 0 && (list.length < 10 || total > list[list.length - 1].s);
-  show(`<h2>${why === "busted" ? "Busted by the conservation officer" : quit ? "Packed it in" : "Season's over"}</h2>
-    ${why === "busted" ? `<p>${MAX_STRIKES} things that weren't deer. Your licence is suspended, your gun's in the truck, and Gary's telling everyone.</p>`
+  show(`<h2>${why === "won" ? "🏆 You beat the season!" : why === "busted" ? "Busted by the conservation officer" : why === "boss" ? "The Ghost Buck got away" : quit ? "Packed it in" : "Season's over"}</h2>
+    ${why === "won" ? `<p>All ${MAX_LEVEL} levels. The Ghost Buck is on your wall, Darren is speechless, and Uncle Gary is telling everyone he taught you.</p>`
+      : why === "boss" ? `<p>He vanished into the alders. ${hits} of 10 bagged, but the level needs the Ghost Buck.</p>`
+      : why === "busted" ? `<p>Too many things that weren't deer. Your licence is suspended, your gun's in the truck, and Gary's telling everyone.</p>`
       : quit ? "" : `<p>Only ${hits} of 10 — you needed ${quota}. ${esc(pick(LINES.fail))}</p>`}
     <p><b>Final score: ${total}</b> · reached level ${level}</p>
     ${qualifies ? `<h3>New high score — your name</h3><input id="gName" maxlength="16" value="${esc(name)}" placeholder="Your name">` : ""}
@@ -1108,7 +1227,7 @@ function menu(){
   if(mp.inLobby) mpBye();
   const inParty = !!party_.me().code, run = ls.get("deerRun", null);
   show(`<h1>OH DEER!</h1>
-    <p class="sub">For when the real ones won't show up. Tap to shoot. Head and heart shots pay extra. Shoot ${MAX_STRIKES} things that aren't deer and the conservation officer shows up.</p>
+    <p class="sub">For when the real ones won't show up. Tap to shoot. Head and heart shots pay extra. ${MAX_LEVEL} levels, a new challenge every few, and a boss every 25. Shoot too many things that aren't deer and the conservation officer shows up.</p>
     ${run ? `<button class="gb go" id="gCont">Continue — level ${run.level} · score ${run.total}</button>` : ""}
     <button class="gb ${run ? "alt" : "go"}" id="gSolo">${run ? "New hunt" : "Hunt solo"}</button>
     <button class="gb" id="gParty">${inParty ? "Play with the party" : "Play with the party (join one first)"}</button>
@@ -1342,7 +1461,7 @@ function applyResultQuiet(res, hid, hn){ const keep = mode; applyResult(res, hid
 function pause(){
   if(mode !== "solo" || !sim || sim.done || paused) return;
   paused = true;
-  show(`<h2>Paused</h2><p>Level ${level} · score ${total + sim.score}${sim.strikes ? ` · ⚠ ${sim.strikes} of ${MAX_STRIKES} strikes` : ""}</p>
+  show(`<h2>Paused</h2><p>Level ${level} · score ${total + sim.score}${sim.strikes ? ` · ⚠ ${sim.strikes} of ${sim.maxStrikes} strikes` : ""}</p>
     <p class="sub">The deer are waiting. Suspiciously.</p>
     <p style="background:#fff3d6;border-radius:10px;padding:8px 10px"><b>Uncle Gary says:</b> “${esc(pick(LINES.wisdom))}”</p>
     <button class="gb go" id="gResume">Resume</button><button class="gb alt" id="gMenu">Main menu</button>`);
