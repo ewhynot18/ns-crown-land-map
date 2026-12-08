@@ -524,10 +524,10 @@ function Sim(cfg){
       S.shells = 3;
       const ev = (from, p) => S.wave > 0 && R() < chance(from, p);
       if(ev(2, .3)){ const [x, d] = side(), v = R(); S.ents.push({id:"gary", kind:"gary", x, z:.2 + R() * .45, dir:d, delay:40 + Math.round(R() * 80), state:"wait", phase:0,
-        atv: v < .25 && lv >= 3, thermos: v > .7, speed: v < .25 && lv >= 3 ? 16 : 6, fallT:0, talkT:0, talk:"", hop:0, life:0}); }
+        atv: v < .25 && lv >= 3, thermos: v > .7, speed: v < .25 && lv >= 3 ? 24 : 11, fallT:0, talkT:0, talk:"", hop:0, life:0}); }
       if(ev(3, .45)){ const sub = ["skunk", "porcupine", "cow"][Math.floor(R() * 3)], [x, d] = side();
-        S.ents.push({id:"c" + S.wave, kind:"critter", sub, x, z:.3 + R() * .6, dir:d, delay:20 + Math.round(R() * 120), state:"wait", phase:0, speed: sub === "cow" ? 4 : 5, talkT:0, talk:"", hop:0, life:0}); }
-      if(ev(4, .25)){ const [x, d] = side(); S.ents.push({id:"m" + S.wave, kind:"critter", sub:"moose", x, z:.1 + R() * .4, dir:d, delay:30 + Math.round(R() * 100), state:"wait", phase:0, speed:7, talkT:0, talk:"", hop:0, life:0}); }
+        S.ents.push({id:"c" + S.wave, kind:"critter", sub, x, z:.3 + R() * .6, dir:d, delay:20 + Math.round(R() * 120), state:"wait", phase:0, speed: sub === "cow" ? 5 : 7, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(4, .25)){ const [x, d] = side(); S.ents.push({id:"m" + S.wave, kind:"critter", sub:"moose", x, z:.1 + R() * .4, dir:d, delay:30 + Math.round(R() * 100), state:"wait", phase:0, speed:9, talkT:0, talk:"", hop:0, life:0}); }
       if(ev(4, .35)){ const b = BUSHES[Math.floor(R() * BUSHES.length)]; S.ents.push({id:"darren", kind:"darren", x:b.x, z:2, dir: b.x < 50 ? 1 : -1, delay:90 + Math.round(R() * 120), state:"wait", rise:0, t:0, talkT:0, talk:"", hop:0, life:0}); }
       if(lv >= 5 && (lv === 5 || lv >= 8) && R() < .5) S.fog = 1;
       if(ev(5, .3)){ const [x, d] = side(); S.ents.push({id:"e" + S.wave, kind:"critter", sub:"eagle", x, z:.5, y: 14 + R() * (horizon() - 30), dir:d, delay:20 + Math.round(R() * 150), state:"wait", phase:0, speed:15, talkT:0, talk:"", hop:0, life:0}); }
@@ -579,17 +579,19 @@ function Sim(cfg){
         continue;
       }
       if(e.kind === "gary"){
-        if(e.state === "stomp"){ e.fallT += DT; e.x += e.dir * (e.atv ? 24 : 14) * DT; e.phase += .5; }
+        if(e.state === "stomp"){ e.fallT += DT; e.x += e.dir * (e.atv ? 30 : 20) * DT; e.phase += .5; }
         else if(e.pauseT > 0){ e.pauseT--; }   // stopped to share some wisdom
         else {
           e.x += e.dir * e.speed * DT; e.phase += .18;
-          if(e.life === 150 && !e.atv && e.x > 10 && e.x < W - 10){ if(R() < .75){ say(e, pick(LINES.wisdom), 240); e.pauseT = 220; } else say(e, pick(LINES.garyMore), 100); }
+          if(e.life === 90 && !e.atv && e.x > 10 && e.x < W - 10){ if(R() < .75){ say(e, pick(LINES.wisdom), 200); e.pauseT = 140; } else say(e, pick(LINES.garyMore), 100); }
         }
         if(e.x < -16 || e.x > W + 16) e.state = "gone";
         continue;
       }
       if(e.kind === "critter"){
-        const v = e.state === "flee" ? e.speed * 3 : e.speed; e.x += e.dir * v * DT; e.phase += .12 + v * .01; if(e.puff > 0) e.puff--;
+        const deerLeft = S.ents.some(d => d.kind === "deer" && (d.state === "run" || d.state === "bolt" || d.state === "wait" || d.state === "beam"));
+        if(!deerLeft && e.state === "walk"){ e.state = "flee"; e.dir = e.x < W / 2 ? -1 : 1; }
+        const v = e.state === "flee" ? Math.max(e.speed * 3, 18) : e.speed; e.x += e.dir * v * DT; e.phase += .12 + v * .01; if(e.puff > 0) e.puff--;
         if(e.x < -16 || e.x > W + 16 || (e.sub === "eagle" && e.y < -10)) e.state = "gone";
         if(e.sub === "eagle" && e.state === "flee") e.y -= 12 * DT;
         continue;
@@ -716,12 +718,12 @@ function Sim(cfg){
       if(e.kind === "darren"){ const p = darrenPos(e); if(Math.abs(x - p.x) < 3.6 && y > p.y - 23 && y < bushY() - 3) return {e}; continue; }
       if(inBush(x, y)) continue;
       const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
-      if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 7 : 3.4) * s && y < gy + 1 && y > gy - 22 * s) return {e}; continue; }
+      if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 8 : 4.4) * s && y < gy + 1 && y > gy - 24 * s) return {e}; continue; }
       if(e.kind === "critter"){
-        if(e.sub === "eagle"){ if(((x - e.x) / 7) ** 2 + ((y - e.y) / 4) ** 2 < 1) return {e}; continue; }
+        if(e.sub === "eagle"){ if(((x - e.x) / 8.5) ** 2 + ((y - e.y) / 5) ** 2 < 1) return {e}; continue; }
         const box = {moose:[0, -14, 11, 7.5], cow:[1, -9, 9, 5], skunk:[-1, -3.5, 5, 3.4], porcupine:[0, -3, 4.6, 3.2], squatch:[0, -14, 4.6, 13]}[e.sub];
-        const cx = e.x + e.dir * box[0] * s, cy = gy + box[1] * s;
-        if(((x - cx) / (box[2] * s)) ** 2 + ((y - cy) / (box[3] * s)) ** 2 < 1) return {e};
+        const cx = e.x + e.dir * box[0] * s, cy = gy + box[1] * s, pad = 1.3;
+        if(((x - cx) / (box[2] * s * pad)) ** 2 + ((y - cy) / (box[3] * s * pad)) ** 2 < 1) return {e};
         continue;
       }
       // deer: head, then heart (just behind the front leg), then the rest of the body
@@ -875,7 +877,8 @@ function startLoop(){ if(loopOn) return; loopOn = true; lastT = 0; requestAnimat
 cv.addEventListener("pointerdown", ev => {
   if(!sim || replay || paused || !(mode === "solo" || mode === "hunt")) return;
   const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / k, y = (ev.clientY - r.top) / k;
-  if(sim.done || sim.gap > 0 || sim.shells <= 0) return;
+  if(sim.done || sim.gap > 0) return;
+  if(sim.shells <= 0){ sim.floats.push({x, y, t:"*click* Out of shells!", l:50, small:true}); return; }
   bang(); sim.shoot(x, y);
 });
 
