@@ -462,7 +462,8 @@ const statusEl = document.getElementById("status");
 statusEl.addEventListener("click", () => statusEl.classList.toggle("expanded"));
 function setStatus(on, title, sub){
   if(typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
-  statusEl.className = "status" + (on === "prot" ? " prot" : on === "ok" ? " okst" : on ? " on" : "");
+  const wasOpen = statusEl.classList.contains("expanded");
+  statusEl.className = "status" + (on === "prot" ? " prot" : on === "ok" ? " okst" : on ? " on" : "") + (wasOpen ? " expanded" : "");
   statusEl.innerHTML = "";
   const b = document.createElement("b"); b.textContent = title;
   const s = document.createElement("small"); s.textContent = sub;
@@ -744,7 +745,7 @@ let pin;
 map.on("click", e => {
   if(typeof clearDeerHi === "function") clearDeerHi();
   const sh = document.getElementById("sheet");
-  if(!sh.hidden){ sh.hidden = true; return; }
+  if(!sh.hidden){ sh.hidden = true; sh.dataset.mode = ""; return; }
   if(panel){ setPanel(""); return; }
   setFollow(false);
   if(pin) pin.setLatLng(e.latlng); else pin = L.marker(e.latlng).addTo(map);
@@ -847,8 +848,9 @@ function startCompass(){
 
 // Bottom sheet: list, add, detail
 let draft = null;
-function closeSheet(){ sheet.hidden = true; draft = null; }
+function closeSheet(){ sheet.hidden = true; draft = null; sheet.dataset.mode = ""; }
 function openSheet(mode, arg){
+  sheet.dataset.mode = mode;   // so other parts of the app know what this panel is showing
   if(typeof setPanel === "function") setPanel("");
   sheet.hidden = false;
   if(mode === "list"){
@@ -916,7 +918,7 @@ function openSheet(mode, arg){
   }
   const c = sheet.querySelector("#shClose"); if(c) c.onclick = closeSheet;
 }
-function alertIn(msg){ sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
+function alertIn(msg){ sheet.dataset.mode = "alert"; sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
 
 document.getElementById("mk").onclick = () => openSheet("list");
 map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
@@ -1269,7 +1271,7 @@ var party = (() => {
         .addTo(layer);
       L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale && !m.me ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
     }
-    if(!sheet.hidden && sheet.dataset.mode === "party") renderSheet();
+    if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive();
   }
   // outdoor temperature where you are (Open-Meteo, free); refreshed every 15 minutes when there's signal
   let temp = null, tempAt = 0;
@@ -1362,6 +1364,28 @@ var party = (() => {
     if(STORE) parts.push("shared markers backed up: " + (lastStoreSync ? clock(lastStoreSync) + " (" + ago(lastStoreSync) + ")" : "not yet"));
     return parts.join("<br>");
   }
+  // the parts of the party panel that change by themselves (members, sync times, signal).
+  // Only these get refreshed in the background, so typing, open sections and buttons you're
+  // halfway through (like "Tap again to leave") are never wiped out.
+  function liveHtml(){
+    const rows = Object.entries(members).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
+      '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
+      (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
+      (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
+    return '<p class="note syncline">' + syncText() + '</p>' +
+      (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>' : '') +
+      (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>');
+  }
+  function wireLive(){
+    sheet.querySelectorAll("#pLive [data-show]").forEach(b => b.onclick = () => {
+      const m = members[b.dataset.show]; if(!m) return;
+      setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true; sheet.dataset.mode = "";
+    });
+  }
+  function refreshLive(){
+    const box = sheet.querySelector("#pLive");
+    if(box){ box.innerHTML = liveHtml(); wireLive(); }
+  }
   const pickerHtml = () => '<div class="grp" style="padding:0 0 4px">Your map icon</div><div class="avpick">' + AVATARS.map((a, i) =>
     '<button data-av="' + i + '"' + (i === st.av ? ' class="sel"' : '') + '>' + avatarSvg(i, 48) + esc(a.n) + '</button>').join("") + '</div>';
   function wirePicker(){
@@ -1389,10 +1413,6 @@ var party = (() => {
         st.name = sheet.querySelector("#pName").value.trim(); start(c).then(renderSheet);
       };
     } else {
-      const rows = Object.entries(members).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
-        '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
-        (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
-        (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
       sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
         '<div class="code">' + esc(st.code) + '</div>' +
@@ -1400,10 +1420,9 @@ var party = (() => {
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
 
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
-        '<p class="note syncline">' + syncText() + '</p>' +
-        (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your position sends as soon as you get service.</p>' : '') +
-        (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>') +
+        '<div id="pLive">' + liveHtml() + '</div>' +
         '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>';
+      wireLive();
       sheet.querySelector("#pCopy").onclick = async ev => {
         try{ await navigator.clipboard.writeText(joinLink()); ev.target.textContent = "Link copied"; }
         catch(e){ ev.target.textContent = joinLink(); }
@@ -1414,18 +1433,14 @@ var party = (() => {
       };
       sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
       wirePicker();
-      sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
-        const m = members[b.dataset.show]; if(!m) return;
-        setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true;
-      });
     }
-    const c = sheet.querySelector("#shClose"); if(c) c.onclick = () => { sheet.hidden = true; };
+    const c = sheet.querySelector("#shClose"); if(c) c.onclick = () => { sheet.hidden = true; sheet.dataset.mode = ""; };
   }
   // joining from an invite link (the code stays after the # so it never reaches a server)
   const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
   if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
   if(st.code) start(st.code);
-  setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code){ const el = sheet.querySelector(".syncline"); if(el) el.innerHTML = syncText(); } }, 30000);
+  setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive(); }, 30000);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
   addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); storeSync(); } });
   return {
@@ -1566,7 +1581,9 @@ if("serviceWorker" in navigator){
   // pick up new versions right away: check on open, reload once when a new version takes over
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  navigator.serviceWorker.addEventListener("controllerchange", () => { if(hadController && !reloaded){ reloaded = true; location.reload(); } });
+  const busy = () => !document.getElementById("sheet").hidden || !document.getElementById("layers").hidden || !document.getElementById("aimCard").hidden;
+  const reloadWhenIdle = () => { if(reloaded) return; if(document.visibilityState === "hidden" || !busy()){ reloaded = true; location.reload(); } else setTimeout(reloadWhenIdle, 2000); };
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if(hadController) reloadWhenIdle(); });
   navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).then(reg => {
     reg.update().catch(() => {});
     document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") reg.update().catch(() => {}); });
