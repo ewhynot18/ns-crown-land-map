@@ -559,10 +559,13 @@ let me, acc, following = true, last = null;
 const followBtn = document.getElementById("follow");
 function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.textContent = v ? "Following me" : "Find me"; }
 function gpsError(err){
-  const why = err && err.code === 1 ? "Location access is off for this app. Turn it on in your phone's location settings, then tap Find me."
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const why = err && err.code === 1
+    ? (ios ? "Location is blocked. On your iPhone open Settings › Privacy & Security › Location Services, make sure it's on, tap Safari Websites and choose While Using the App, with Precise Location on. Then close this app fully, reopen it and tap Find me."
+           : "Location is blocked. Long-press the app icon › App info › Permissions › Location › Allow (in Chrome: the icon left of the address › Permissions › Location). Then reopen and tap Find me.")
     : err && err.code === 3 ? "Still waiting for a GPS fix. Try again in the open, away from buildings."
     : "Couldn't get your location" + (err && err.message ? " (" + err.message + ")" : "") + ".";
-  setStatus(false, "Can't find you right now", why + " Tap the map to check any spot.");
+  setStatus(false, "Can't find you right now", why);
 }
 function centerOn(ll){ map.setView(ll, Math.max(map.getZoom(), 15), {animate:true}); }
 followBtn.onclick = () => {
