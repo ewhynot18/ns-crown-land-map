@@ -33,6 +33,20 @@ const LINES = {
     "Don't mind me, just here for the view!", "Has anyone seen my good socks?", "Saw a big one by the brook! Or a stump.",
     "Who parked the truck in the ditch? …Oh, me.", "Brought molasses cookies! Don't shoot!", "Back in my day we hunted with a stick!",
     "Lost my glasses. Is that you, buddy?", "I'm just takin' a shortcut to the outhouse!", "Gonna be a cold one, eh?"],
+  // Uncle Gary's ancient hunting wisdom, passed down from his father's father's slightly confused father
+  wisdom: ["The deer appears the moment you unload. This is the oldest law.", "A buck in the truck is worth two in the alders.",
+    "He who forgets the thermos shall know true suffering.", "A watched bait pile never gets eaten.",
+    "The biggest buck walks by while you're peeing. So it was, so it shall be.", "Sit like the stump. Think like the stump. Become the stump. Then go home, you're cold.",
+    "The wind knows where you are. And the wind is a snitch.", "When the squirrel is loud, the deer is laughing.",
+    "In the woods, every twig is the LOUDEST twig.", "Thy scent goeth before thee. Especially after beans.",
+    "The deer has four legs and no job. Thou shalt not outwait it.", "The ancients hunted without phones. They also died at thirty.",
+    "Never argue with a moose. Or Nan.", "When the coffee is cold, the hunt is over.",
+    "A truck that starts at minus twenty is a gift from the old gods.", "Beware the man who says 'I know a shortcut.' I am that man.",
+    "Orange is the colour of wisdom. And of not getting shot.", "To find the deer, think like the deer: where are the apples, and where is Darren not?",
+    "Many moons ago I missed a buck. I think about him still.", "The full moon feeds the deer and starves the hunter.",
+    "A doe's snort is the forest saying 'busted, bud.'", "Patience, young one. Also, sandwiches.",
+    "The fish that got away was smaller than the buck I missed. That's science.", "Every man's stand is drafty. This is the price of glory.",
+    "Wise is the hunter who packs toilet paper. Wiser still, two rolls."],
   garyMore: ["Lovely morning for it!", "Psst! Deer went that way!", "My knees aren't what they used to be.", "Smells like snow!", "Anyone got a light?"],
   garyHit: ["HEY! Blaze orange, bud!", "I'M WEARING ORANGE!", "Ow! I'm telling your mother!", "That's it, you're out of the will!",
     "Ya hit my thermos! That was TEA!", "WHAT is the orange FOR then?!", "Right in the good jacket!", "I'm too old for this!"],
@@ -452,13 +466,16 @@ function drawUfo(g, e){
 }
 function bubble(g, x, y, text){
   g.save(); g.font = "700 3.3px system-ui,sans-serif";
-  const w = Math.min(70, g.measureText(text).width + 4), h = 6;
+  const rows = []; let cur = "";
+  for(const word of text.split(" ")){ const t = cur ? cur + " " + word : word; if(cur && g.measureText(t).width > 58){ rows.push(cur); cur = word; } else cur = t; }
+  rows.push(cur);
+  const w = Math.min(64, Math.max(...rows.map(r => g.measureText(r).width)) + 4), h = 2 + rows.length * 4.1;
   let bx = Math.max(1, Math.min(W - w - 1, x - w / 2)), by = Math.max(14, y - h - 3);
   g.fillStyle = "rgba(255,255,255,.96)"; g.strokeStyle = "#1f2a1c"; g.lineWidth = .3;
   g.beginPath(); g.roundRect ? g.roundRect(bx, by, w, h, 2) : g.rect(bx, by, w, h); g.fill(); g.stroke();
   g.beginPath(); g.moveTo(Math.max(bx + 2, Math.min(bx + w - 2, x)) - 1.2, by + h); g.lineTo(x, by + h + 2.4); g.lineTo(Math.max(bx + 2, Math.min(bx + w - 2, x)) + 1.2, by + h); g.fill();
   g.fillStyle = "#1f2a1c"; g.textAlign = "center"; g.textBaseline = "middle";
-  g.fillText(text, bx + w / 2, by + h / 2 + .2, w - 2);
+  rows.forEach((r, i) => g.fillText(r, bx + w / 2, by + 3.1 + i * 4.1, w - 2));
   g.restore();
 }
 
@@ -560,7 +577,11 @@ function Sim(cfg){
       }
       if(e.kind === "gary"){
         if(e.state === "stomp"){ e.fallT += DT; e.x += e.dir * (e.atv ? 24 : 14) * DT; e.phase += .5; }
-        else { e.x += e.dir * e.speed * DT; e.phase += .18; if(e.life === 170 && !e.atv && R() < .7) say(e, pick(LINES.garyMore), 100); }
+        else if(e.pauseT > 0){ e.pauseT--; }   // stopped to share some wisdom
+        else {
+          e.x += e.dir * e.speed * DT; e.phase += .18;
+          if(e.life === 150 && !e.atv && e.x > 10 && e.x < W - 10){ if(R() < .75){ say(e, pick(LINES.wisdom), 240); e.pauseT = 220; } else say(e, pick(LINES.garyMore), 100); }
+        }
         if(e.x < -16 || e.x > W + 16) e.state = "gone";
         continue;
       }
@@ -886,7 +907,9 @@ function soloEnd(){
     total += S.score + bonus; S.score = 0;
     level++; saveRun(); level--;   // if they close now, Continue starts the next level
     show(`<h2>Level ${level} cleared</h2><p>${hits} of 10 bagged.${bonus ? " <b>Perfect! +" + bonus + "</b>" : ""}${lost ? ` ${lost} lost to ${S.tally.includes("abducted") ? "Darren and the aliens" : "Darren"}.` : ""}</p>
-      <p class="sub">${esc(pick(LINES.pass))}</p><p><b>Score: ${total}</b>${strikes ? ` · ⚠ ${strikes} of ${MAX_STRIKES} strikes` : ""}</p>
+      <p class="sub">${esc(pick(LINES.pass))}</p>
+      <p style="background:#fff3d6;border-radius:10px;padding:8px 10px"><b>Uncle Gary's ancient wisdom:</b> “${esc(pick(LINES.wisdom))}”</p>
+      <p><b>Score: ${total}</b>${strikes ? ` · ⚠ ${strikes} of ${MAX_STRIKES} strikes` : ""}</p>
       <p class="sub">Next up: ${esc(lvInfo(level + 1).name)}</p>
       <button class="gb go" id="gNext">Level ${level + 1}</button><button class="gb alt" id="gQuit">Back to camp</button>`);
     $("gNext").onclick = () => soloStart(level + 1);
@@ -1190,6 +1213,7 @@ function pause(){
   paused = true;
   show(`<h2>Paused</h2><p>Level ${level} · score ${total + sim.score}${sim.strikes ? ` · ⚠ ${sim.strikes} of ${MAX_STRIKES} strikes` : ""}</p>
     <p class="sub">The deer are waiting. Suspiciously.</p>
+    <p style="background:#fff3d6;border-radius:10px;padding:8px 10px"><b>Uncle Gary says:</b> “${esc(pick(LINES.wisdom))}”</p>
     <button class="gb go" id="gResume">Resume</button><button class="gb alt" id="gMenu">Main menu</button>`);
   $("gResume").onclick = () => { paused = false; lastT = 0; hideScr(); };
   $("gMenu").onclick = menu;   // the level checkpoint is kept, so Continue picks it back up
