@@ -97,6 +97,37 @@ button.active{background:var(--ink);color:#fff}
 .pin{font-size:26px;line-height:34px;text-align:center;width:34px;height:34px;border-radius:50% 50% 50% 0;background:#fff;border:2px solid var(--ink);transform:rotate(-45deg);box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin span{display:block;transform:rotate(45deg);font-size:18px}
 .pin.target{border-color:#d6127e;background:#ffe3f1}
+
+/* streamlined layout: compact status on top, tab bar at the bottom, one round locate button */
+:root{--barh:62px}
+.bar{right:56px}
+.status{padding:8px 12px;border-left-width:5px;border-radius:12px}
+.status b{font-size:16px;line-height:1.25}
+.status small{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;font-size:13px;line-height:1.35}
+.status.expanded small{display:block}
+.tabbar{position:fixed;left:0;right:0;bottom:0;z-index:1200;display:flex;background:rgba(255,255,255,.97);box-shadow:0 -1px 8px rgba(0,0,0,.18);padding:4px 6px calc(4px + env(safe-area-inset-bottom,0px))}
+.tabbar button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:54px;padding:0 4px;background:transparent;box-shadow:none;border-radius:10px;font:600 12px system-ui,sans-serif;color:var(--ink)}
+.tabbar button svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
+.tabbar button.open{background:#e8edf0}
+.tabbar button.done{color:#15803d}
+.tabbar button:disabled{opacity:1}
+.fab{position:fixed;right:12px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1100;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1a73e8;box-shadow:0 2px 8px rgba(0,0,0,.3)}
+.fab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
+.fab svg circle:first-child{fill:currentColor;stroke:none}
+.fab.active{background:#1a73e8;color:#fff}
+.fab.finding svg{animation:spin 1.2s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.fab.finding svg{animation:none}}
+.layers{position:fixed;left:0;right:0;bottom:0;border-radius:16px 16px 0 0;max-height:72vh;padding:6px 8px calc(var(--barh) + 10px + env(safe-area-inset-bottom,0px));z-index:1150;box-shadow:0 -2px 12px rgba(0,0,0,.3)}
+.tabs .close{margin-left:auto;font-size:22px;padding:0 14px}
+.seg.inpanel{display:flex;margin:4px 10px 6px;box-shadow:none;border:1px solid #d5dbdf}
+.seg.inpanel button{flex:1}
+.install{position:fixed;left:10px;right:76px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1100;margin:0;max-width:520px}
+.install:not([hidden]) ~ .tabbar{}
+.sheet{z-index:1300}
+.leaflet-bottom{bottom:calc(var(--barh) + env(safe-area-inset-bottom,0px))}
+.leaflet-bottom.leaflet-left .leaflet-control-scale{margin-bottom:6px}
+@media(min-width:700px){.tabbar{left:50%;right:auto;transform:translateX(-50%);width:520px;border-radius:14px;bottom:10px;padding-bottom:4px}.layers{left:50%;right:auto;transform:translateX(-50%);width:520px}}
 </style>
 </head>
 <body>
@@ -107,23 +138,14 @@ button.active{background:var(--ink);color:#fff}
   <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
   <div class="net" id="net"></div>
   <span class="windchip" id="windChip" hidden></span>
-  <div class="seg" id="seg" role="group" aria-label="Map style">
-  <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
-</div>
-  <div class="install" id="install" hidden>
-    <img src="icon-192.png" alt="">
-    <span id="installText"><b>Crown Land app</b>Add it to your home screen</span>
-    <button class="go" id="installGo">Add</button>
-    <button class="x" id="installX" aria-label="Dismiss">×</button>
-  </div>
   <div class="nav" id="nav" hidden>
     <svg class="arrow" id="arrow" viewBox="0 0 44 44"><path d="M22 3 L36 39 L22 31 L8 39 Z" fill="#fff"/></svg>
     <div class="info"><b id="navDist"></b><small id="navSub"></small></div>
     <button id="navStop">Stop</button>
   </div>
 </div>
-<div class="layers" id="layers">
-  <div class="tabs"><button id="layToggle">Layers ▴</button><button id="legToggle">Legend ▴</button></div>
+<div class="layers" id="layers" hidden>
+  <div class="tabs"><button id="layToggle">Layers</button><button id="legToggle">Legend</button><button id="layClose" class="close" aria-label="Close">×</button></div>
   <div id="legBody" hidden>
     <div class="grp">You and your markers</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="6.5" fill="#1a73e8" fill-opacity=".15" stroke="#1a73e8" stroke-width="1"/><circle cx="14" cy="7" r="3.5" fill="#1a73e8" stroke="#fff" stroke-width="1.5"/></svg><span>You (circle = GPS accuracy)</span></div>
@@ -161,10 +183,14 @@ button.active{background:var(--ink);color:#fff}
     <div class="hint">Tap the map to check any spot. Press and hold to drop a marker.</div>
   </div>
   <div id="layBody">
+  <div class="grp">Map style</div>
+  <div class="seg inpanel" id="seg" role="group" aria-label="Map style">
+  <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
+</div>
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
   <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer management zones</label>
-  <label><input type="checkbox" data-k="wind"><span class="sw" style="background:linear-gradient(90deg,#7dd3fc,#4ade80,#facc15,#f97316,#dc2626);border-color:#475569"></span>Wind (animated, like Windy)</label>
+  <label><input type="checkbox" data-k="wind"><span class="sw" style="background:linear-gradient(90deg,#7dd3fc,#4ade80,#facc15,#f97316,#dc2626);border-color:#475569"></span>Wind</label>
   <div class="grp">Protected (Province of NS)</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
@@ -182,14 +208,20 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
   </div>
 </div>
-</div>
 <div class="sheet" id="sheet" hidden></div>
-<div class="btns">
-  <button id="follow" class="active">Following me</button>
-  <button id="dl">Save offline map</button>
-  <button id="party">Party</button>
-  <button id="mk">Markers</button>
-</div>
+<button id="follow" class="fab active" aria-label="Find me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg></button>
+  <div class="install" id="install" hidden>
+    <img src="icon-192.png" alt="">
+    <span id="installText"><b>Crown Land app</b>Add it to your home screen</span>
+    <button class="go" id="installGo">Add</button>
+    <button class="x" id="installX" aria-label="Dismiss">×</button>
+  </div>
+<nav class="tabbar" id="tabbar">
+  <button id="layBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 2 8l10 5 10-5-10-5zM2 13l10 5 10-5M2 17.5l10 5 10-5"/></svg><span>Layers</span></button>
+  <button id="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Markers</span></button>
+  <button id="party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16.5 11a3 3 0 1 0 0-6M18 14c2.4.5 4 2.5 4 5"/></svg><span>Party</span></button>
+  <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Save offline</span></button>
+</nav>
 
 
 <script src="vendor/leaflet.js"></script>
@@ -295,10 +327,10 @@ let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
 
 // Save the whole offline map (street map + lot lines) onto the phone
-const dlBtn = document.getElementById("dl");
+const dlBtn = document.getElementById("dl"), dlText = document.getElementById("dlText");
 async function allSaved(){ for(const k in ARCHIVES) if(!(await offlineBlob(k))) return false; return true; }
 async function showSaved(){
-  if(await allSaved()){ dlBtn.textContent = "Offline map ✓"; dlBtn.disabled = true; }
+  if(await allSaved()){ dlText.textContent = "Offline ✓"; dlBtn.classList.add("done"); dlBtn.disabled = true; }
 }
 showSaved();
 dlBtn.onclick = async () => {
@@ -320,7 +352,7 @@ dlBtn.onclick = async () => {
           const {done, value} = await reader.read();
           if(done) break;
           chunks.push(value); got += value.length;
-          dlBtn.textContent = "Saving… " + Math.round(got / totalSize * 100) + "%";
+          dlText.textContent = "Saving " + Math.round(got / totalSize * 100) + "%";
         }
         pieces.push(new Blob(chunks));
       }
@@ -332,7 +364,7 @@ dlBtn.onclick = async () => {
     await showSaved();
   }catch(e){
     dlBtn.disabled = false;
-    dlBtn.textContent = "Save failed, retry";
+    dlText.textContent = "Retry save";
   }
 };
 
@@ -349,6 +381,7 @@ setBase(baseIdx);
 segBtns.forEach(b => b.onclick = () => setBase(+b.dataset.i));
 
 const statusEl = document.getElementById("status");
+statusEl.addEventListener("click", () => statusEl.classList.toggle("expanded"));
 function setStatus(on, title, sub){
   if(typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
   statusEl.className = "status" + (on === "prot" ? " prot" : on ? " on" : "");
@@ -383,18 +416,20 @@ document.querySelectorAll("#layers input").forEach(cb => {
 setTimeout(() => applyLayer("wind"), 0);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
 const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
-let panel = "";   // "", "layers" or "legend"
-try{ panel = localStorage.getItem("panel") || ""; }catch(e){}
+const layersEl = document.getElementById("layers"), layBtn = document.getElementById("layBtn");
+let panel = "", lastTab = "layers";
+try{ lastTab = localStorage.getItem("panelTab") || "layers"; }catch(e){}
 function showLay(){
+  layersEl.hidden = !panel;
   layBody.hidden = panel !== "layers"; legBody.hidden = panel !== "legend";
-  document.querySelector(".btns").hidden = !!panel;
-  layToggle.textContent = panel === "layers" ? "Layers ▾" : "Layers ▴";
-  legToggle.textContent = panel === "legend" ? "Legend ▾" : "Legend ▴";
   layToggle.classList.toggle("open", panel === "layers"); legToggle.classList.toggle("open", panel === "legend");
+  layBtn.classList.toggle("open", !!panel);
 }
-function setPanel(p){ panel = panel === p ? "" : p; showLay(); try{ localStorage.setItem("panel", panel); }catch(e){} }
+function setPanel(p){ panel = p; if(p){ lastTab = p; try{ localStorage.setItem("panelTab", p); }catch(e){} } showLay(); }
+layBtn.onclick = () => { document.getElementById("sheet").hidden = true; setPanel(panel ? "" : lastTab); };
 layToggle.onclick = () => setPanel("layers");
 legToggle.onclick = () => setPanel("legend");
+document.getElementById("layClose").onclick = () => setPanel("");
 showLay();
 
 // Deer management zones (Province of NS), stored on the phone
@@ -569,7 +604,7 @@ fetch("crown.geojson").then(r => r.json()).then(data => {
 // Live GPS (works without cell signal)
 let me, acc, following = true, last = null;
 const followBtn = document.getElementById("follow");
-function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.textContent = v ? "Following me" : "Find me"; }
+function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.classList.remove("finding"); followBtn.setAttribute("aria-label", v ? "Following you" : "Find me"); }
 function gpsError(err){
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const why = err && err.code === 1
@@ -587,10 +622,10 @@ followBtn.onclick = () => {
   setFollow(true);
   if(last){ centerOn(last); check(last[0], last[1], "You're"); }
   if(!("geolocation" in navigator)) return;
-  followBtn.textContent = "Finding you…";
+  followBtn.classList.add("finding");
   // ask for a fresh fix right now instead of waiting for the next update
   navigator.geolocation.getCurrentPosition(p => { onPos(p); centerOn(last); setFollow(true); },
-    err => { setFollow(!!last); if(!last) gpsError(err); else followBtn.textContent = "Following me"; },
+    err => { setFollow(!!last); if(!last) gpsError(err); },
     {enableHighAccuracy:true, maximumAge:0, timeout:20000});
   startWatch();
 };
@@ -631,6 +666,7 @@ map.on("click", e => {
   if(typeof clearDeerHi === "function") clearDeerHi();
   const sh = document.getElementById("sheet");
   if(!sh.hidden){ sh.hidden = true; return; }
+  if(panel){ setPanel(""); return; }
   setFollow(false);
   if(pin) pin.setLatLng(e.latlng); else pin = L.marker(e.latlng).addTo(map);
   check(e.latlng.lat, e.latlng.lng, "That spot is");
@@ -730,6 +766,7 @@ function startCompass(){
 let draft = null;
 function closeSheet(){ sheet.hidden = true; draft = null; }
 function openSheet(mode, arg){
+  if(typeof setPanel === "function") setPanel("");
   sheet.hidden = false;
   if(mode === "list"){
     const here = last;
@@ -839,7 +876,7 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
   for(const k in goldLayers) applyLayer(k);
 }).catch(() => {});
 
-// ---------- Wind: animated streaks like Windy (Open-Meteo, free) ----------
+// ---------- Wind: animated streaks (Open-Meteo, free) ----------
 // Fetches a grid of current wind over Nova Scotia (hourly at most), keeps the last one on the phone for offline use.
 var windLayer = (() => {
   const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
@@ -890,7 +927,9 @@ var windLayer = (() => {
     if(!field){ chip.textContent = navigator.onLine ? "Loading wind…" : "No wind data yet: needs signal once"; return; }
     const t = new Date(field.t), hh = t.getHours(), mm = String(t.getMinutes()).padStart(2, "0");
     const here = last ? at(last[0], last[1]) : null;
-    chip.textContent = "Wind as of " + hh + ":" + mm + (here ? " · at you: " + Math.round(here.k) + " km/h from " + compassName(here.from) + ", gusts " + Math.round(here.g) : "");
+    const old = Date.now() - field.t > 15 * 60000 ? " · as of " + hh + ":" + mm : "";
+    chip.textContent = here ? "Wind at your location: " + Math.round(here.k) + " km/h from " + compassName(here.from) + " · gusts " + Math.round(here.g) + old
+      : "Wind as of " + hh + ":" + mm;
   }
   function resize(){
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -918,7 +957,7 @@ var windLayer = (() => {
       if(!w || p.age > 90){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; continue; }
       const nx = p.x + w.u * K, ny = p.y - w.v * K;
       ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny);
-      ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(15,23,42,0.45)"; ctx.stroke();   // dark edge so streaks show on light maps
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(15,23,42,0.3)"; ctx.stroke();   // dark edge so streaks show on light maps
       ctx.lineWidth = 1.8; ctx.strokeStyle = colorFor(w.k); ctx.stroke();
       p.x = nx; p.y = ny;
       if(p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; }
@@ -1162,7 +1201,7 @@ const party = (() => {
   if(st.code) start(st.code);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); } });
   addEventListener("online", () => { if(st.code){ listen(); send(true); } });
-  return {open(){ sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
+  return {open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
 })();
 function shareTick(){ party.tick(); }
 document.getElementById("party").onclick = () => party.open();
