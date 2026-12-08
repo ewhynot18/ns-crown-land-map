@@ -58,12 +58,17 @@ jobs:
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "App address: $url"
 
-      - name: Smoke test (pages, the offline map's partial downloads)
+      - name: Smoke test (page, service worker, a map piece)
         run: |
           set -euo pipefail
           u="${{ steps.deploy.outputs.url }}"
-          for i in $(seq 1 20); do curl -fsS "$u/" | grep -q "crown" && break; echo "waiting ($i)"; sleep 15; done
-          curl -fsS "$u/" | grep -q "crown"
-          code=$(curl -s -o /dev/null -w '%{http_code}' -r 0-99 "$u/basemap/ns.pmtiles.0")
-          echo "Range request status: $code"
-          curl -s -D - -o /dev/null -r 0-99 "$u/basemap/ns.pmtiles.0" | grep -iE 'content-range|content-length|accept-ranges' || true
+          ok=""
+          for i in $(seq 1 20); do
+            if curl -fsS -o page.html "$u/" && grep -qi "crown" page.html; then ok=1; break; fi
+            echo "waiting ($i)"; sleep 15
+          done
+          [ -n "$ok" ] || { echo "::error::The app page didn't load"; exit 1; }
+          curl -fsS -o sw.txt "$u/sw.js" && grep -o 'crown-app-v[0-9]*' sw.txt
+          size=$(curl -fsS -o /dev/null -w '%{size_download}' "$u/basemap/ns.pmtiles.0")
+          echo "First map piece: $size bytes"
+          [ "$size" = "262144" ] || { echo "::error::Map piece is the wrong size"; exit 1; }
