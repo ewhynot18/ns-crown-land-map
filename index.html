@@ -424,6 +424,15 @@ const canoeLayer = L.geoJSON(null, {interactive:false,
 }).addTo(map);
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
+// a map image that failed to load (weak signal) gets one more try a few seconds later, instead of staying blank
+L.TileLayer.addInitHook(function(){
+  this.on("tileerror", e => {
+    const t = e.tile;
+    if(!t || t.dataset.retried) return;
+    t.dataset.retried = "1";
+    setTimeout(() => { const s = t.src; if(s) t.src = s + (s.includes("?") ? "&" : "?") + "retry=1"; }, 3000);
+  });
+});
 const ESRI_KEY = "";   // ArcGIS Location Platform API key (referrer-restricted); see README
 const bases = [
   ["Street", streetMap],
