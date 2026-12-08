@@ -86,9 +86,13 @@ jobs:
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
 
-      - name: Smoke test
+      - name: Smoke test (a brand-new address can take a few minutes to get its certificate)
         run: |
-          curl -fsS "${{ steps.deploy.outputs.url }}/m/nscl_000000000000000000000000" | grep -q '"e"'
+          for i in $(seq 1 30); do
+            if curl -fsS "${{ steps.deploy.outputs.url }}/m/nscl_000000000000000000000000" | grep -q '"e"'; then echo "Storage is answering"; exit 0; fi
+            echo "Not answering yet, waiting 20 s ($i/30)"; sleep 20
+          done
+          echo "::error::The worker deployed but isn't answering yet. Re-run this workflow in a few minutes."; exit 1
 
       - name: Tell the app where the storage lives
         run: |
