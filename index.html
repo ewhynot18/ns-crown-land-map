@@ -70,6 +70,7 @@ button.active{background:var(--ink);color:#fff}
 .sheet ul.plist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e5e9ec}
 .sheet ul.plist .nm{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
 .sheet ul.plist small{display:block;font-weight:400;color:#666;font-size:13px}
+.credits{font-size:12px;line-height:1.45;color:#555;padding:2px 2px 8px}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
 #windCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
@@ -221,7 +222,7 @@ button.active{background:var(--ink);color:#fff}
     <div class="grp">Land</div>
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span><span>Crown land</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.55);border-color:#ffea00"></span><span>Crown parcel you’re on (highlighted)</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#475569" stroke-width="1.5"/></svg><span>Property lines (zoom in close)</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#475569" stroke-width="1.5"/></svg><span>Property lines (zoom in close; needs signal the first time you view an area)</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="6"/><line x1="2" y1="7" x2="26" y2="7" stroke="#b91c1c" stroke-width="3" stroke-dasharray="9 4"/></svg><span>Deer zone borders (tap a zone label to shade the whole zone)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span><span>Wilderness areas &amp; nature reserves</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span><span>Provincial &amp; national parks</span></div>
@@ -249,6 +250,13 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="0.1 5" stroke-linecap="round"/></svg><span>Portages</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="5" fill="#0369a1" stroke="#fff" stroke-width="2"/></svg><span>Canoe put-ins</span></div>
     <div class="hint">Tap the map to check any spot. Press and hold to drop a marker.</div>
+    <div class="grp">Data sources</div>
+    <div class="credits">Crown land, protected areas, deer zones, gold and mine layers: Province of Nova Scotia. Contains information licensed under the Open Government Licence – Nova Scotia.<br>
+    Street map, trails and canoe routes: © OpenStreetMap contributors (ODbL), via Protomaps.<br>
+    Topo map and ground elevation: Natural Resources Canada. Contains information licensed under the Open Government Licence – Canada.<br>
+    Wind and temperature: Data Source: Environment and Climate Change Canada (HRDPS model).<br>
+    Satellite: Esri, Maxar, Earthstar Geographics.<br>
+    Property lines: Service Nova Scotia (NSPRD), shown from the Province's map service. Lines are for reference only, not a legal survey.</div>
   </div>
   <div id="layBody">
   <div class="grp">Map style</div>
@@ -317,11 +325,10 @@ const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
-// Big offline datasets, split into parts for GitHub and joined on the phone:
-// the street map (OpenStreetMap via Protomaps) and property lot lines (Province of NS)
+// The big offline street map (OpenStreetMap data via Protomaps), split into parts under 25 MB
+// (the hosting limit) and joined on the phone
 const ARCHIVES = {
-  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:45000000, parts:4, ver:"20261206"},
-  lots: {path:"lots/lots.pmtiles.", size:41128417, partSize:45000000, parts:1, ver:"20261206"}
+  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:24000000, parts:6, ver:"20261206"}
 };
 const savedBlobs = {};
 async function offlineBlob(k){
@@ -354,7 +361,6 @@ function splitSource(k){
   };
 }
 const bmArchive = new pmtiles.PMTiles(splitSource("ns"));
-const lotsArchive = new pmtiles.PMTiles(splitSource("lots"));
 const streetMap = protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
   attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
 
@@ -385,11 +391,20 @@ const trails = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:6
 ]});
 trails.addTo(map);
 
-// Property lot lines (Province of NS), shown when zoomed in close
-const lots = protomapsL.leafletLayer({url: lotsArchive, maxDataZoom:14, minDataZoom:14, zIndex:4, attribution:"", labelRules:[], paintRules:[
-  {dataLayer:"lots", minzoom:14, symbolizer:new protomapsL.LineSymbolizer({color:"rgba(255,255,255,0.7)", width:2.5})},
-  {dataLayer:"lots", minzoom:14, symbolizer:new protomapsL.LineSymbolizer({color:"#475569", width:1})}
-]});
+// Property lot lines: drawn live by the Province's own NSPRD map service when zoomed in close
+// (no copy is kept in the app; areas you've looked at stay viewable offline in the tile cache)
+const LOT_STYLE = encodeURIComponent(JSON.stringify([{id:0, source:{type:"mapLayer", mapLayerId:0}, drawingInfo:{renderer:{type:"simple",
+  symbol:{type:"esriSFS", style:"esriSFSNull", outline:{type:"esriSLS", style:"esriSLSSolid", color:[51,65,85,255], width:1.3}}}}}]));
+const LotTiles = L.TileLayer.extend({
+  getTileUrl(c){
+    const n = 20037508.342789244, w = 2 * n / Math.pow(2, c.z);
+    const x0 = -n + c.x * w, y1 = n - c.y * w;
+    // drawn at double size so lines stay sharp on phone screens, in the app's own line style
+    return "https://nsgiwa2.novascotia.ca/arcgis/rest/services/PLAN/PLAN_NSPRD_NoLabels_WM84/MapServer/export?bbox=" +
+      [x0, y1 - w, x0 + w, y1].map(v => v.toFixed(1)).join(",") + "&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&dynamicLayers=" + LOT_STYLE + "&f=image";
+  }
+});
+const lots = new LotTiles("", {minZoom:14, maxZoom:20, zIndex:4, attribution:"Property lines: Service Nova Scotia (NSPRD)"});
 
 // Canoe routes, portages and put-ins (OpenStreetMap), always on
 const canoeLayer = L.geoJSON(null, {interactive:false,
@@ -398,19 +413,27 @@ const canoeLayer = L.geoJSON(null, {interactive:false,
 }).addTo(map);
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
+const ESRI_KEY = "";   // ArcGIS Location Platform API key (referrer-restricted); see README
 const bases = [
   ["Street", streetMap],
-  ["Satellite", L.layerGroup([
+  ["Satellite", L.layerGroup(ESRI_KEY ? [
+    // ArcGIS Location Platform (free tier, commercial use allowed, pay-as-you-go off so it can't bill)
+    L.tileLayer("https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, attribution:"Imagery: Esri, Maxar, Earthstar Geographics"}),
+    L.tileLayer("https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, tileSize:512, zoomOffset:-1})
+  ] : [
+    // Esri's public tiles: fine for personal, non-commercial use until a key is added above
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxZoom:19}),
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom:19})
   ])],
-  ["Topo", L.tileLayer("https://tile.opentopomap.org/{z}/{x}/{y}.png", {maxZoom:17, attribution:"&copy; OpenStreetMap, SRTM | OpenTopoMap"})]
+  // Natural Resources Canada topographic maps (Toporama, from CanVec): Open Government Licence – Canada
+  ["Topo", L.tileLayer.wms("https://maps.geogratis.gc.ca/wms/toporama_en", {layers:"WMS-Toporama", format:"image/png", version:"1.1.1", maxZoom:18, maxNativeZoom:16,
+    attribution:'Topo: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'})]
 ];
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
 
-// Save the whole offline map (street map + lot lines) onto the phone
+// Save the whole offline street map onto the phone
 const dlBtn = document.getElementById("dl"), dlText = document.getElementById("dlText");
 async function allSaved(){ for(const k in ARCHIVES) if(!(await offlineBlob(k))) return false; return true; }
 async function showSaved(){
@@ -973,7 +996,32 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
   for(const k in goldLayers) applyLayer(k);
 }).catch(() => {});
 
-// ---------- Wind: animated streaks (Open-Meteo, free) ----------
+// ---------- Weather from Environment and Climate Change Canada (MSC GeoMet, free incl. commercial use, with credit) ----------
+// One request returns a small grid of the HRDPS 2.5 km model for a box, as an ASCII grid (rows from north to south).
+// Returned south-first so index = row * nx + col with row 0 at the south edge.
+async function ecGrid(field, s, w, n, e, nx, ny){
+  const url = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
+    "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
+    ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
+  const r = await fetch(url);
+  if(!r.ok) throw new Error(r.status);
+  const t = await r.text(), at = t.indexOf("ncols");
+  if(at < 0) throw new Error("no grid");
+  let nodata = null; const vals = [];
+  for(const line of t.slice(at).split(/\r?\n/)){
+    if(line.startsWith("--")) break;
+    const parts = line.trim().split(/\s+/);
+    if(!parts[0]) continue;
+    if(/^[a-z_]/i.test(parts[0])){ if(/nodata/i.test(parts[0])) nodata = +parts[1]; continue; }
+    for(const v of parts) vals.push(+v);
+  }
+  if(vals.length < nx * ny) throw new Error("short grid");
+  const out = [];
+  for(let row = ny - 1; row >= 0; row--) for(let col = 0; col < nx; col++){ const v = vals[row * nx + col]; out.push(v === nodata || !isFinite(v) ? null : v); }
+  return out;
+}
+
+// ---------- Wind: animated streaks (Environment Canada HRDPS model) ----------
 // Fetches a grid of current wind over Nova Scotia (hourly at most), keeps the last one on the phone for offline use.
 var windLayer = (() => {
   const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
@@ -992,13 +1040,10 @@ var windLayer = (() => {
     fetching = true;
     try{
       const lat0 = Math.round((c.lat - half) / G.step) * G.step, lng0 = Math.round((c.lng - half) / G.step) * G.step;
-      const la = [], ln = [];
-      for(let i = 0; i < G.nLat; i++) for(let j = 0; j < G.nLng; j++){ la.push((lat0 + i * G.step).toFixed(2)); ln.push((lng0 + j * G.step).toFixed(2)); }
-      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + la.join(",") + "&longitude=" + ln.join(",") + "&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh");
-      if(!r.ok) throw new Error(r.status);
-      let j = await r.json(); if(!Array.isArray(j)) j = [j];
-      const sp = [], dr = [], gu = [];
-      for(const o of j){ const c = o.current || {}; sp.push(+c.wind_speed_10m || 0); dr.push(+c.wind_direction_10m || 0); gu.push(+c.wind_gusts_10m || 0); }
+      // grid cells centred on the 7 x 7 points (speeds come in m/s; shown in km/h)
+      const hs = G.step / 2, box = [lat0 - hs, lng0 - hs, lat0 + (G.nLat - 1) * G.step + hs, lng0 + (G.nLng - 1) * G.step + hs];
+      const [ws, wd, wg] = await Promise.all(["WSPD", "WD", "WGE"].map(f => ecGrid(f, ...box, G.nLng, G.nLat)));
+      const sp = ws.map(v => (v || 0) * 3.6), dr = wd.map(v => v || 0), gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6);
       if(sp.length === G.nLat * G.nLng){
         field = {t:Date.now(), sp, dr, gu, lat0, lng0}; G.lat0 = lat0; G.lng0 = lng0;
         try{ localStorage.setItem("windField2", JSON.stringify(field)); }catch(e){}
@@ -1302,14 +1347,19 @@ var party = (() => {
     }
     if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive();
   }
-  // outdoor temperature where you are (Open-Meteo, free); refreshed every 15 minutes when there's signal
+  // temperature and wind where you are (Environment Canada) and ground elevation (Natural Resources Canada CDEM);
+  // refreshed every 15 minutes when there's signal
   let temp = null, tempAt = 0;
   async function refreshTemp(){
     if(!last || !navigator.onLine || Date.now() - tempAt < 15 * 60000) return;
     try{
-      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + last[0].toFixed(3) + "&longitude=" + last[1].toFixed(3) + "&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh");
-      const j = await r.json();
-      if(j.current){ temp = {c:j.current.temperature_2m, w:j.current.wind_speed_10m, wd:j.current.wind_direction_10m, el:j.elevation}; tempAt = Date.now(); }
+      const la = last[0], ln = last[1], d = 0.02;
+      const [w, el] = await Promise.all([
+        Promise.all(["TT", "WSPD", "WD"].map(f => ecGrid(f, la - d, ln - d, la + d, ln + d, 1, 1))),
+        fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + la.toFixed(5) + "&lon=" + ln.toFixed(5)).then(r => r.json()).catch(() => null)
+      ]);
+      const [tt, ws, wd] = w.map(a => a[0]);
+      if(tt != null){ temp = {c:Math.round(tt * 10) / 10, w:ws != null ? ws * 3.6 : null, wd, el: el && typeof el.altitude === "number" ? el.altitude : null}; tempAt = Date.now(); }
     }catch(e){}
   }
   const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
