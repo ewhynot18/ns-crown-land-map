@@ -72,6 +72,7 @@ button.active{background:var(--ink);color:#fff}
 .sheet ul.plist .gicon{width:40px;height:40px;flex:none;border-radius:10px;background:#f2f4f5;display:flex;align-items:center;justify-content:center;font-size:22px}
 .sheet ul.plist a.gshop{flex:none;padding:9px 14px;border-radius:10px;border:1px solid #c9d1d6;color:#1d2b33;font-weight:600;text-decoration:none}
 .sheet ul.plist small{display:block;font-weight:400;color:#666;font-size:13px}
+input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.15)}
 .credits{font-size:12px;line-height:1.45;color:#555;padding:2px 2px 8px}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
@@ -1477,7 +1478,7 @@ var party = (() => {
   }
   function wireRecent(){
     sheet.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => {
-      const n = sheet.querySelector("#pName"); if(n && n.value.trim()) st.name = n.value.trim();
+      if(!needName()) return;
       b.disabled = true; b.textContent = "Switching…"; switchTo(b.dataset.sw).then(renderSheet);
     });
     sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => { saveRecent(loadRecent().filter(x => x.code !== b.dataset.forget)); renderSheet(); });
@@ -1529,6 +1530,13 @@ var party = (() => {
       if(st.code) send(true);
     });
   }
+  // a name is required to start, join or rejoin a party, so nobody shows up on the map as "Someone"
+  function needName(){
+    const n = sheet.querySelector("#pName"), v = (n ? n.value : st.name || "").trim();
+    if(v){ st.name = v.slice(0, 30); save(); return true; }
+    if(n){ n.classList.add("need"); n.placeholder = "Your name is needed to join"; n.focus(); n.scrollIntoView({block:"center"}); n.oninput = () => n.classList.remove("need"); }
+    return false;
+  }
   function renderSheet(){
     sheet.dataset.mode = "party";
     if(!st.code){
@@ -1541,11 +1549,12 @@ var party = (() => {
         '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
         '<div class="row"><button id="pJoin">Join</button></div>' + recentHtml();
       wirePicker(); wireRecent();
-      sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
+      sheet.querySelector("#pStart").onclick = () => { if(!needName()) return; start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
       sheet.querySelector("#pJoin").onclick = () => {
         const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
         if(c.length < 8) return;
-        st.name = sheet.querySelector("#pName").value.trim(); start(c).then(renderSheet);
+        if(!needName()) return;
+        start(c).then(renderSheet);
       };
     } else {
       sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
@@ -1553,13 +1562,19 @@ var party = (() => {
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
         '<div class="code">' + esc(st.code) + '</div>' +
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
+        (st.name ? '' : '<div class="row" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30" style="flex:1;margin:0"><button class="primary" id="pNameSave">Save</button></div>') +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
+        (st.name ? ' <button class="linkbtn" id="pRename">Change my name</button>' : '') +
 
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
         '<div id="pLive">' + liveHtml() + '</div>' +
         '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
         recentHtml();
       wireLive(); wireRecent();
+      const nameSave = sheet.querySelector("#pNameSave");
+      if(nameSave) nameSave.onclick = () => { if(needName()){ send(true); renderSheet(); } };
+      const rn = sheet.querySelector("#pRename");
+      if(rn) rn.onclick = () => { const v = prompt("Your name in the party:", st.name); if(v && v.trim()){ st.name = v.trim().slice(0, 30); save(); send(true); renderSheet(); } };
       sheet.querySelector("#pRen").onclick = () => {
         const row = sheet.querySelector("#pRenRow");
         row.innerHTML = '<input type="text" id="pRenIn" maxlength="40" value="' + esc(partyName()) + '" style="flex:1;margin:0"><button class="primary" id="pRenSave">Save</button>';

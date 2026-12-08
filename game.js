@@ -64,6 +64,8 @@ const LINES = {
   squatchDeer: ["PUT ME DOWN, YOU BIG CARPET!", "Nobody's gonna believe this!", "Is this a hug? This feels like a hug."],
   truck: ["Road hunting's illegal, but so's my muffler!", "Got 'im! Throw it in the box!", "Hold my double-double!", "Tag? I'll get one later!"],
   truckIn: ["*country music intensifies*", "Slow down, slow down, I see one!", "Brake! BRAKE!"],
+  mib: ["Nothing to see here.", "That was a weather balloon.", "You didn't see anything, bud.", "Swamp gas. Happens all the time.", "We'll take it from here, sir."],
+  mibHit: ["You just shot a federal agent. Bold.", "That's going in your file.", "Sir. SIR. Put it down."],
   truckHit: ["MY TAILGATE!", "That's a brand new rust spot!", "I'm calling the RCMP! …wait, no I'm not."],
   beam: ["Not the probe again!", "Help! I've been chosen!", "Take Gary instead!", "I'm too delicious to go to space!", "Phone home? I don't HAVE a phone!"],
   ufoHit: ["Zorp! Abort mission!", "Glorp! We'll be back!", "Earthling fights back! Retreat!"],
@@ -88,7 +90,7 @@ const LEVELS = [
 ];
 const lvInfo = lv => LEVELS[Math.min(lv, LEVELS.length) - 1];
 const MAX_STRIKES = 3;   // shoot this many things that aren't deer in one run and the conservation officer shows up
-const PENALTY = {truck:400, gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
+const PENALTY = {mib:800, truck:400, gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = {get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -107,7 +109,9 @@ css.textContent = `
 .gm .gm-top .xbtn{margin-left:auto}
 .gm .gm-bot{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:flex-end;gap:10px;pointer-events:none}
 .gm .gm-box{background:rgba(0,0,0,.55);border-radius:12px;padding:6px 10px;font:700 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em}
-.gm .gm-shells span{display:inline-block;width:9px;height:20px;margin-right:4px;border-radius:2px 2px 1px 1px;background:linear-gradient(#c62828 0 65%,#d4a017 65%);vertical-align:middle}
+.gm .gm-shells span{display:inline-block;position:relative;width:7px;height:17px;margin:7px 5px 0 0;border-radius:1px 1px 1.5px 1.5px;background:linear-gradient(90deg,#a87a12,#f2cf5b 45%,#b8860b);vertical-align:middle}
+.gm .gm-shells span::before{content:"";position:absolute;left:.5px;right:.5px;top:-8px;height:9px;border-radius:50% 50% 0 0 / 80% 80% 0 0;background:linear-gradient(90deg,#8a4a24,#d98a4e 45%,#9a5530)}
+.gm .gm-shells span::after{content:"";position:absolute;left:-1px;right:-1px;bottom:1px;height:1.5px;background:#7a5a10}
 .gm .gm-shells span.used{opacity:.18}
 .gm .gm-tally{flex:1;display:flex;flex-wrap:wrap;gap:3px;align-items:center}
 .gm .gm-tally i{width:14px;height:10px;border-radius:5px;background:#e9e2cf;opacity:.35}
@@ -393,6 +397,35 @@ function drawTruck(g, e){
     if(e.flashT > 0){ g.fillStyle = "rgba(255,220,120,.95)"; g.beginPath(); g.moveTo(15.5, -10.8); g.lineTo(18.6, -12.2); g.lineTo(17.8, -10.6); g.lineTo(18.9, -9.2); g.closePath(); g.fill(); } }
   g.restore();
 }
+function drawWreck(g, e){
+  const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
+  g.save(); g.translate(x, y - 1.2 * s); g.scale(s * .8, s * .8); g.rotate(-.35);
+  const sg = g.createLinearGradient(0, -2, 0, 2); sg.addColorStop(0, "#cfd8dc"); sg.addColorStop(1, "#455a64");
+  g.fillStyle = sg; g.beginPath(); g.ellipse(0, 0, 9, 2.4, 0, 0, TAU); g.fill();
+  g.fillStyle = "rgba(160,200,220,.7)"; g.beginPath(); g.ellipse(0, -1.6, 3, 2.6, 0, Math.PI, TAU); g.fill();
+  g.strokeStyle = "#263238"; g.lineWidth = .4; g.beginPath(); g.moveTo(-2, -3.6); g.lineTo(-.6, -2); g.lineTo(-1.6, -1.4); g.stroke();
+  g.restore();
+}
+function drawMib(g, e){
+  const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
+  shadow(g, x, y + .2, 13 * s);
+  g.save(); g.translate(x, y); g.scale(s * e.dir, s);
+  g.fillStyle = "#111"; [-7.5, 7].forEach(wx => { g.beginPath(); g.arc(wx, -2.4, 2.4, 0, TAU); g.fill(); });
+  g.fillStyle = "#16181b"; g.beginPath(); g.moveTo(-12.5, -3.4); g.lineTo(-12.5, -12); g.lineTo(6, -12); g.lineTo(10, -8); g.lineTo(12.6, -7.4); g.lineTo(12.6, -3.4); g.closePath(); g.fill();
+  g.fillStyle = "#2c3e50"; g.fillRect(-11, -11, 5.4, 3.2); g.fillRect(-4.6, -11, 5.4, 3.2); g.beginPath(); g.moveTo(1.8, -11); g.lineTo(5.6, -11); g.lineTo(8.6, -7.8); g.lineTo(1.8, -7.8); g.closePath(); g.fill();
+  g.fillStyle = "#e0e0e0"; g.fillRect(11.6, -7, 1, .9);
+  g.restore();
+  if(e.state === "park"){   // two agents by the wreck, carrying it to the SUV near the end
+    for(const k of [0, 1]){
+      const ax = e.target - e.dir * (2 + k * 4) - (e.t > 60 ? (e.t - 60) / 50 * e.dir * 6 : 0);
+      g.save(); g.translate(Math.max(1, Math.min(W - 1, ax)), y); g.scale(s * -e.dir, s);
+      person(g, {pants:"#111", coat:"#16181b", sleeve:"#16181b", hat:"#16181b", armUp: e.t > 60});
+      g.fillStyle = "#000"; g.fillRect(.2, -19.6, 2.4, .7);   // sunglasses
+      g.fillStyle = "#fff"; g.beginPath(); g.moveTo(-.4, -16.4); g.lineTo(.6, -14.6); g.lineTo(1.4, -16.4); g.closePath(); g.fill();
+      g.restore();
+    }
+  }
+}
 function drawDnr(g, e){
   const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
   shadow(g, x, y + .2, 3.4 * s);
@@ -595,7 +628,13 @@ function Sim(cfg){
         if(e.kind !== "deer" || e.state !== "wait" || true) active += e.kind === "deer" || e.state !== "wait" ? 1 : 0;
         continue;
       }
-      if(e.state === "dead" || e.state === "down"){ e.fallT += DT; if(e.kind === "ufo"){ e.y += 26 * DT; e.x += 8 * DT; if(e.y > horizon()) { e.state = "gone"; smoke(e.x, horizon()); } else active++; } continue; }
+      if(e.state === "dead" || e.state === "down"){ e.fallT += DT; if(e.kind === "ufo"){ e.y += 40 * DT; e.x += 10 * DT;
+        if(e.y > horizon()){ e.state = "gone"; smoke(e.x, horizon());
+          // crashed saucers get collected by special agents in a black SUV
+          const wx = Math.max(12, Math.min(W - 12, e.x)), fromLeft = wx > W / 2;
+          S.ents.push({id:"wreck", kind:"wreck", x:wx, z:.02, dir:1, state:"lie", life:0, talkT:0, talk:"", hop:0});
+          S.ents.push({id:"mib", kind:"mib", x: fromLeft ? -22 : W + 22, z:.05, dir: fromLeft ? 1 : -1, state:"drive", t:0, life:0, target:wx, talkT:0, talk:"", hop:0});
+        } else active++; } continue; }
       if(e.state === "gone") continue;
       active++; e.life++;
       if(e.life > 1500 && e.kind !== "deer"){ e.state = "gone"; continue; }
@@ -635,6 +674,17 @@ function Sim(cfg){
           if(t && t.state === "carried"){ t.x = e.x + e.dir * 1; t.z = e.z; t.hop = 14 * scaleAt(e.z); t.dir = e.dir; }
           if(e.x < -18 || e.x > W + 18){ e.state = "gone"; if(t && t.state === "carried"){ t.state = "gone"; if(S.cfg.mode === "solo") S.tally[t.slot] = "stolen"; } }
         }
+        continue;
+      }
+      if(e.kind === "wreck"){ if(e.life % 12 === 0) S.parts.push({x:e.x + (Math.random() - .5) * 2, y:groundY(e.z) - 2, vx:(Math.random() - .5) * 2, vy:-4, l:80, r:.8, smoke:true}); continue; }
+      if(e.kind === "mib"){
+        // the black SUV: pulls up by the wreck, two agents load it, nothing to see here
+        if(e.state === "drive"){ const stopAt = e.target - e.dir * 12; e.x += e.dir * 36 * DT; if((e.dir > 0 && e.x >= stopAt) || (e.dir < 0 && e.x <= stopAt)){ e.x = stopAt; e.state = "park"; e.t = 0; } }
+        else if(e.state === "park"){ e.t++;
+          if(e.t === 15) say(e, pick(LINES.mib), 130);
+          if(e.t === 110){ const w = S.ents.find(x => x.kind === "wreck" && x.state === "lie"); if(w) w.state = "gone"; }
+          if(e.t > 140){ e.state = "leave"; e.t = 0; e.dir *= -1; } }
+        else if(e.state === "leave" || e.state === "hit"){ e.x += e.dir * 45 * DT; if(e.x < -25 || e.x > W + 25){ e.state = "gone"; const w = S.ents.find(x => x.kind === "wreck" && x.state === "lie"); if(w) w.state = "gone"; } }
         continue;
       }
       if(e.kind === "truck"){
@@ -677,14 +727,14 @@ function Sim(cfg){
           if(!e.target || e.target.state === "dead" || e.target.state === "gone"){ const l = liveDeer(); e.target = l.length ? l[Math.floor(R() * l.length)] : null; }
           if(!e.target){ if(e.life > 400) e.state = "leave"; continue; }
           const t = e.target, hy = Math.max(16, groundY(t.z) - 30 * scaleAt(t.z) - 8);
-          e.x += Math.max(-.6, Math.min(.6, t.x - e.x)) * 1; e.y += (hy - e.y) * .05;
+          e.x += Math.max(-1.3, Math.min(1.3, t.x - e.x)); e.y += (hy - e.y) * .12;
           if(Math.abs(t.x - e.x) < 2 && Math.abs(hy - e.y) < 2){ e.state = "beam"; e.beamOn = true; t.state = "beam"; t.hop = 0; t.hopV = 0; say(t, pick(LINES.beam), 140); }
         } else if(e.state === "beam"){
           const t = e.target;
           if(!t || t.state !== "beam"){ e.beamOn = false; e.state = "leave"; continue; }
-          t.hop += 5 * DT; t.x += (e.x - t.x) * .05;
+          t.hop += 10 * DT; t.x += (e.x - t.x) * .05;
           if(groundY(t.z) - t.hop < e.y + 6){ t.state = "gone"; t.abducted = true; e.beamOn = false; e.state = "leave"; if(cfg.mode === "solo") S.tally[t.slot] = "abducted"; }
-        } else if(e.state === "leave"){ e.y -= 30 * DT; e.x += 10 * DT; if(e.y < -15) e.state = "gone"; }
+        } else if(e.state === "leave"){ e.y -= 60 * DT; e.x += 30 * DT; if(e.y < -15) e.state = "gone"; }
         continue;
       }
       // deer
@@ -777,11 +827,12 @@ function Sim(cfg){
   }
   // where a shot lands: which thing (and which part of a deer) gets hit; force = deer the hunter hit at this tick (for replays)
   function hitTest(x, y){
-    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in", "carried", "charge", "carry", "stop"].includes(e.state)).sort((a, b) => b.z - a.z);
+    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in", "carried", "charge", "carry", "stop", "drive", "park"].includes(e.state)).sort((a, b) => b.z - a.z);
     for(const e of live){
       if(e.kind === "ufo"){ if(((x - e.x) / 9.5) ** 2 + ((y - e.y + 1) / 4.2) ** 2 < 1) return {e}; continue; }
       if(e.kind === "darren"){ const p = darrenPos(e); if(Math.abs(x - p.x) < 3.6 && y > p.y - 23 && y < bushY() - 3) return {e}; continue; }
-      if(e.kind === "truck"){ const s = scaleAt(e.z), gy = groundY(e.z); if(Math.abs(x - e.x) < 13 * s && y < gy + 1 && y > gy - 14 * s) return {e}; continue; }
+      if(e.kind === "truck" || e.kind === "mib"){ const s = scaleAt(e.z), gy = groundY(e.z); if(Math.abs(x - e.x) < 13 * s && y < gy + 1 && y > gy - 14 * s) return {e}; continue; }
+      if(e.kind === "wreck") continue;
       if(inBush(x, y)) continue;
       const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
       if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 8 : 4.4) * s && y < gy + 1 && y > gy - 24 * s) return {e}; continue; }
@@ -813,6 +864,7 @@ function Sim(cfg){
       else if(e.kind === "gary"){ e.state = "stomp"; e.hatOff = true; e.fallT = 0; e.dir = e.x < W / 2 ? -1 : 1; penalty(e, "gary", LINES.garyHit); }
       else if(e.kind === "darren"){ e.state = "hit"; e.hatOff = true; e.t = 1; penalty(e, "darren", LINES.darrenHit); }
       else if(e.kind === "truck"){ e.state = "hit"; e.t = 0; e.dented = true; penalty(e, "truck", LINES.truckHit); }
+      else if(e.kind === "mib"){ e.state = "hit"; e.dented = true; e.dir = e.x < W / 2 ? -1 : 1; penalty(e, "mib", LINES.mibHit); }
       else if(e.kind === "ufo"){
         e.state = "down"; e.fallT = 0; e.beamOn = false; say(e, pick(LINES.ufoHit), 100);
         if(e.target && e.target.state === "beam"){ e.target.state = "run"; e.target.hopV = 0; say(e.target, "I'm free! Thanks… wait, YOU?", 100); }
@@ -856,8 +908,8 @@ function render(S, opts){
   if(!S){ ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fg, 0, 0); return; }
   for(const p of S.pools){ ctx.fillStyle = "rgba(120,0,0,.85)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, TAU); ctx.fill(); }
   const vis = S.ents.filter(e => e.state !== "wait" && e.state !== "gone");
-  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || e.kind === "truck" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
-  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : e.kind === "truck" ? drawTruck(ctx, e) : drawCritter(ctx, e);
+  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || e.kind === "truck" || e.kind === "mib" || e.kind === "wreck" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
+  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : e.kind === "truck" ? drawTruck(ctx, e) : e.kind === "mib" ? drawMib(ctx, e) : e.kind === "wreck" ? drawWreck(ctx, e) : drawCritter(ctx, e);
   for(const p of S.parts){
     if(p.smoke){ ctx.fillStyle = "rgba(90,90,90," + Math.min(.5, p.l / 200) + ")"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - p.l / 150), 0, TAU); ctx.fill(); continue; }
     ctx.fillStyle = p.puff ? p.col : "#b71c1c"; ctx.globalAlpha = p.puff ? p.l / 40 : 1; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
@@ -883,9 +935,9 @@ function render(S, opts){
     if(e.kind === "ufo") top = e.y - 6;
     else if(e.kind === "darren") top = darrenPos(e).y - 25;
     else if(e.kind === "critter" && e.sub === "eagle") top = e.y - 4;
-    else { const s = scaleAt(e.z); top = groundY(e.z) - e.hop - ({gary:24, dnr:24, truck:16, critter: e.sub === "moose" ? 28 : e.sub === "squatch" ? 30 : e.sub === "cow" ? 16 : 8}[e.kind] || 18) * s; }
-    if((e.n && e.state !== "dead") || e.kind === "gary" || e.kind === "darren" || e.kind === "dnr"){
-      const label = e.kind === "gary" ? "Uncle Gary" : e.kind === "darren" ? "Cousin Darren" : e.kind === "dnr" ? "Conservation Officer" : e.n + (opts && opts.me === e.id ? " (you)" : "");
+    else { const s = scaleAt(e.z); top = groundY(e.z) - e.hop - ({gary:24, dnr:24, truck:16, mib:16, wreck:6, critter: e.sub === "moose" ? 28 : e.sub === "squatch" ? 30 : e.sub === "cow" ? 16 : 8}[e.kind] || 18) * s; }
+    if((e.n && e.state !== "dead") || e.kind === "gary" || e.kind === "darren" || e.kind === "dnr" || (e.kind === "mib" && e.state === "park")){
+      const label = e.kind === "gary" ? "Uncle Gary" : e.kind === "darren" ? "Cousin Darren" : e.kind === "dnr" ? "Conservation Officer" : e.kind === "mib" ? "Special Agents" : e.n + (opts && opts.me === e.id ? " (you)" : "");
       ctx.font = "800 2.8px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = .6; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.fillStyle = opts && opts.me === e.id ? "#ffcc80" : "#fff";
       if(e.kind !== "darren" || e.rise > .5){ ctx.strokeText(label, e.x, top - 1); ctx.fillText(label, e.x, top - 1); }
     }
@@ -946,7 +998,7 @@ cv.addEventListener("pointerdown", ev => {
   if(!sim || replay || paused || !(mode === "solo" || mode === "hunt")) return;
   const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / k, y = (ev.clientY - r.top) / k;
   if(sim.done || sim.gap > 0) return;
-  if(sim.shells <= 0){ sim.floats.push({x, y, t:"*click* Out of shells!", l:50, small:true}); return; }
+  if(sim.shells <= 0){ sim.floats.push({x, y, t:"*click* Out of ammo!", l:50, small:true}); return; }
   bang(); sim.shoot(x, y);
 });
 
