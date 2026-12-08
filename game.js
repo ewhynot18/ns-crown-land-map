@@ -60,6 +60,11 @@ const LINES = {
   porcupine: ["Ow! Quills out!", "That's a prickly situation.", "I'm not even edible, man!"],
   eagle: ["That's a federal offence, bud!", "PROTECTED SPECIES!", "Feathers everywhere! Rude!"],
   squatch: ["…Great. Now nobody'll believe you.", "*disappointed squatch noises*", "I'm calling my agent."],
+  squatchGrab: ["*happy squatch noises*", "MINE. *grunt*", "Squatch hungry.", "*grabs deer, vanishes into folklore*"],
+  squatchDeer: ["PUT ME DOWN, YOU BIG CARPET!", "Nobody's gonna believe this!", "Is this a hug? This feels like a hug."],
+  truck: ["Road hunting's illegal, but so's my muffler!", "Got 'im! Throw it in the box!", "Hold my double-double!", "Tag? I'll get one later!"],
+  truckIn: ["*country music intensifies*", "Slow down, slow down, I see one!", "Brake! BRAKE!"],
+  truckHit: ["MY TAILGATE!", "That's a brand new rust spot!", "I'm calling the RCMP! …wait, no I'm not."],
   beam: ["Not the probe again!", "Help! I've been chosen!", "Take Gary instead!", "I'm too delicious to go to space!", "Phone home? I don't HAVE a phone!"],
   ufoHit: ["Zorp! Abort mission!", "Glorp! We'll be back!", "Earthling fights back! Retreat!"],
   dnr: ["Conservation officer. Put it down, bud.", "That's three strikes. You're done for the season.", "Licence and registration. And your judgement.",
@@ -75,15 +80,15 @@ const LEVELS = [
   {name:"Opening Morning", theme:"dawn", tip:"Head shots pay triple, heart shots double."},
   {name:"Uncle Gary's Out", theme:"morning", tip:"Don't shoot Uncle Gary. He's wearing orange for a reason."},
   {name:"Critter Country", theme:"gold", tip:"Skunks, porcupines and the neighbour's cow cost you points."},
-  {name:"Cousin Darren Shows Up", theme:"dusk", tip:"Darren pops out of the bushes to steal your deer. Beat him to it. And no moose tag!"},
-  {name:"Pea Soup Fog", theme:"morning", tip:"Fog rolls in. Bald eagles are protected — leave 'em be."},
+  {name:"Cousin Darren Shows Up", theme:"dusk", tip:"Darren pops out of the bushes and he doesn't miss. Beat him to it. And no moose tag!"},
+  {name:"Pea Soup Fog", theme:"morning", tip:"Fog rolls in, and so do road hunters in pickups. Bald eagles are protected — leave 'em be."},
   {name:"Strange Lights", theme:"night", tip:"Something's beaming up the deer. Shoot the saucer for a bonus."},
-  {name:"Squatch Country", theme:"dusk", tip:"Golden bucks pay ×5. And whatever's in the treeline — leave it alone."},
+  {name:"Squatch Country", theme:"dusk", tip:"Golden bucks pay ×5. Something in the treeline grabs deer. Shoot the deer, not the legend."},
   {name:"Everything, Everywhere", theme:"gold", tip:"All of it. Good luck, bud."}
 ];
 const lvInfo = lv => LEVELS[Math.min(lv, LEVELS.length) - 1];
 const MAX_STRIKES = 3;   // shoot this many things that aren't deer in one run and the conservation officer shows up
-const PENALTY = {gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
+const PENALTY = {truck:400, gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = {get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -280,7 +285,8 @@ function drawDeer(g, e){
   g.save(); g.translate(x, y); g.scale(s * e.dir, s);
   const dead = e.state === "dead";
   if(dead){ const f = Math.min(1, e.fallT * 3); g.translate(0, -f * 1.2); g.rotate(f * Math.PI / 2); }
-  const run = (e.state === "run" || e.state === "bolt") && !e.pausedT && e.hop < 1;
+  const run = ((e.state === "run" || e.state === "bolt") && !e.pausedT && e.hop < 1) || e.state === "carried";
+  if(e.state === "carried") e.phase += .4;
   const ph = e.phase, sw = run ? Math.sin(ph) : 0;
   const gold = e.golden, c1 = gold ? "#d9a520" : "#8b5a2b", c2 = gold ? "#ffe082" : "#b07a46", dark = gold ? "#8d6e1a" : "#5b3a20";
   g.lineCap = "round"; g.lineJoin = "round";
@@ -366,6 +372,25 @@ function drawGary(g, e){
   } else person(g, {sw, pants:"#2b3a55", coat:"#8d3b2a", sleeve:"#a33a2a", vest:"#ff6d00", hat:"#ff6d00", beard:"#9e9e9e", hatOff:e.hatOff});
   if(e.thermos && !e.atv){ g.fillStyle = "#2e7d32"; g.fillRect(4, -11, 1.3, 3); g.fillStyle = "#ccc"; g.fillRect(4, -11.5, 1.3, .6); }
   if(e.hatOff){ g.fillStyle = "#ff6d00"; g.save(); g.translate(1, -24 - e.fallT * 6); g.rotate(e.fallT * 6); g.fillRect(-2.4, -.9, 4.8, 1.8); g.restore(); }
+  g.restore();
+}
+function drawTruck(g, e){
+  const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
+  shadow(g, x, y + .2, 13 * s);
+  g.save(); g.translate(x, y); g.scale(s * e.dir, s);
+  const bounce = e.state === "stop" ? 0 : Math.sin(e.life * .6) * .25;
+  g.translate(0, bounce);
+  g.fillStyle = "#1b1b1b"; [-7.5, 7].forEach(wx => { g.beginPath(); g.arc(wx, -2.4, 2.4, 0, TAU); g.fill(); g.fillStyle = "#9e9e9e"; g.beginPath(); g.arc(wx, -2.4, 1, 0, TAU); g.fill(); g.fillStyle = "#1b1b1b"; });
+  const body = "#8e2a1f";
+  g.fillStyle = body; g.beginPath(); g.moveTo(-12.5, -3.6); g.lineTo(-12.5, -7.6); g.lineTo(1, -7.6); g.lineTo(2.2, -12.4); g.lineTo(8.4, -12.4); g.lineTo(11.4, -7.8); g.lineTo(12.6, -7.4); g.lineTo(12.6, -3.6); g.closePath(); g.fill();
+  g.fillStyle = "rgba(120,60,20,.55)"; [[-9, -5.6, 1.6], [4, -4.6, 1.1], [-3, -6.6, .9]].forEach(c => { g.beginPath(); g.arc(c[0], c[1], c[2], 0, TAU); g.fill(); });   // rust
+  if(e.dented){ g.strokeStyle = "#3a120c"; g.lineWidth = .35; g.beginPath(); g.moveTo(-11, -6.8); g.lineTo(-9.6, -5.4); g.lineTo(-10.6, -4.4); g.stroke(); }
+  g.fillStyle = "#b3d4e8"; g.beginPath(); g.moveTo(2.9, -11.6); g.lineTo(7.8, -11.6); g.lineTo(9.9, -8.2); g.lineTo(2.2, -8.2); g.closePath(); g.fill();
+  g.fillStyle = "#e0ac7e"; g.beginPath(); g.arc(6.2, -9.9, 1.2, 0, TAU); g.fill();   // driver
+  g.fillStyle = "#ff6d00"; g.fillRect(5, -11.3, 2.4, .7);
+  g.fillStyle = "#e0e0e0"; g.fillRect(-12.7, -8.2, 13.6, .6); g.fillStyle = "#ffeb3b"; g.fillRect(11.6, -7.2, 1, 1);
+  if(e.state === "stop" || e.flashT > 0){ g.strokeStyle = "#2b2b2b"; g.lineWidth = .6; g.beginPath(); g.moveTo(8, -9.6); g.lineTo(15.5, -10.8); g.stroke();
+    if(e.flashT > 0){ g.fillStyle = "rgba(255,220,120,.95)"; g.beginPath(); g.moveTo(15.5, -10.8); g.lineTo(18.6, -12.2); g.lineTo(17.8, -10.6); g.lineTo(18.9, -9.2); g.closePath(); g.fill(); } }
   g.restore();
 }
 function drawDnr(g, e){
@@ -495,9 +520,9 @@ function Sim(cfg){
   if(cfg.mode === "solo"){
     S.quota = Math.min(9, 5 + Math.ceil(lv / 2));
     S.waves = []; let n = 0;
-    while(n < 10){ const c = Math.min(10 - n, lv >= 3 && R() < .45 ? 2 : 1); const w = []; for(let i = 0; i < c; i++) w.push(n++); S.waves.push(w); }
+    while(n < 10){ const c = Math.min(10 - n, lv >= 6 && R() < .3 ? 3 : lv >= 3 && R() < .45 ? 2 : 1); const w = []; for(let i = 0; i < c; i++) w.push(n++); S.waves.push(w); }
     S.tally = Array(10).fill(null);
-    S.speed = Math.min(26, 10 + 1.6 * (lv - 1));
+    S.speed = Math.min(46, 11 + 2.9 * (lv - 1));
   } else {
     S.waves = [0, 1, 2]; S.alive = new Set(cfg.deer.map(d => d.id));
     cfg.deer.forEach(d => { S.pts[d.id] = 0; S.dodges[d.id] = 0; });
@@ -528,7 +553,8 @@ function Sim(cfg){
       if(ev(3, .45)){ const sub = ["skunk", "porcupine", "cow"][Math.floor(R() * 3)], [x, d] = side();
         S.ents.push({id:"c" + S.wave, kind:"critter", sub, x, z:.3 + R() * .6, dir:d, delay:20 + Math.round(R() * 120), state:"wait", phase:0, speed: sub === "cow" ? 5 : 7, talkT:0, talk:"", hop:0, life:0}); }
       if(ev(4, .25)){ const [x, d] = side(); S.ents.push({id:"m" + S.wave, kind:"critter", sub:"moose", x, z:.1 + R() * .4, dir:d, delay:30 + Math.round(R() * 100), state:"wait", phase:0, speed:9, talkT:0, talk:"", hop:0, life:0}); }
-      if(ev(4, .35)){ const b = BUSHES[Math.floor(R() * BUSHES.length)]; S.ents.push({id:"darren", kind:"darren", x:b.x, z:2, dir: b.x < 50 ? 1 : -1, delay:90 + Math.round(R() * 120), state:"wait", rise:0, t:0, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(4, .5)){ const b = BUSHES[Math.floor(R() * BUSHES.length)]; S.ents.push({id:"darren", kind:"darren", x:b.x, z:2, dir: b.x < 50 ? 1 : -1, delay:50 + Math.round(R() * 90), state:"wait", rise:0, t:0, shots:0, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(5, .35)){ const [x, d] = side(); S.ents.push({id:"truck", kind:"truck", x: d > 0 ? -22 : W + 22, z:.04, dir:d, delay:30 + Math.round(R() * 120), state:"wait", t:0, phase:0, talkT:0, talk:"", hop:0, life:0}); }
       if(lv >= 5 && (lv === 5 || lv >= 8) && R() < .5) S.fog = 1;
       if(ev(5, .3)){ const [x, d] = side(); S.ents.push({id:"e" + S.wave, kind:"critter", sub:"eagle", x, z:.5, y: 14 + R() * (horizon() - 30), dir:d, delay:20 + Math.round(R() * 150), state:"wait", phase:0, speed:15, talkT:0, talk:"", hop:0, life:0}); }
       if(ev(6, .55)){ S.ents.push({id:"ufo", kind:"ufo", x:R() * W, y:-10, z:3, dir:1, delay:70 + Math.round(R() * 90), state:"wait", talkT:0, talk:"", hop:0, life:0, fallT:0}); S.shells = 4; }
@@ -561,7 +587,7 @@ function Sim(cfg){
       if(e.talkT > 0) e.talkT--;
       if(e.state === "wait"){
         if(--e.delay <= 0){
-          e.state = e.kind === "gary" || e.kind === "critter" ? "walk" : e.kind === "darren" ? "pop" : e.kind === "ufo" ? "in" : "run";
+          e.state = e.kind === "gary" || e.kind === "critter" ? "walk" : e.kind === "darren" ? "pop" : e.kind === "ufo" ? "in" : "run";   // trucks drive in "run" too
           if(e.kind === "gary") say(e, pick(e.atv ? LINES.garyAtv : LINES.gary), 120);
           else if(e.kind === "darren") say(e, pick(LINES.darrenPop), 70);
           else if(e.kind === "deer") say(e, e.line || null, 120);
@@ -588,6 +614,43 @@ function Sim(cfg){
         if(e.x < -16 || e.x > W + 16) e.state = "gone";
         continue;
       }
+      if(e.kind === "critter" && e.sub === "squatch" && e.state !== "flee"){
+        if(e.state === "walk"){
+          e.x += e.dir * e.speed * DT; e.phase += .1;
+          const tg = liveDeer().filter(d => Math.abs(d.x - e.x) < 40)[0];
+          if(tg){ e.state = "charge"; e.target = tg; say(e, pick(LINES.squatchGrab), 90); }
+          if(e.x < -16 || e.x > W + 16) e.state = "gone";
+        } else if(e.state === "charge"){
+          const t = e.target;
+          if(!t || !(t.state === "run" || t.state === "bolt")){ e.state = "walk"; e.target = null; }
+          else {
+            e.dir = t.x > e.x ? 1 : -1; e.x += e.dir * Math.max(26, t.speed * 1.4) * DT; e.z += Math.max(-.012, Math.min(.012, t.z - e.z)); e.phase += .35;
+            if(Math.abs(t.x - e.x) < 4 && Math.abs(t.z - e.z) < .05){
+              t.state = "carried"; t.carrier = e; e.state = "carry"; e.dir = e.x < W / 2 ? -1 : 1;
+              say(t, pick(LINES.squatchDeer), 140); S.floats.push({x:t.x, y:groundY(t.z) + 4, t:"SQUATCHED!", l:80, bad:true});
+            }
+          }
+        } else if(e.state === "carry"){
+          const t = e.target; e.x += e.dir * 22 * DT; e.phase += .35;
+          if(t && t.state === "carried"){ t.x = e.x + e.dir * 1; t.z = e.z; t.hop = 14 * scaleAt(e.z); t.dir = e.dir; }
+          if(e.x < -18 || e.x > W + 18){ e.state = "gone"; if(t && t.state === "carried"){ t.state = "gone"; if(S.cfg.mode === "solo") S.tally[t.slot] = "stolen"; } }
+        }
+        continue;
+      }
+      if(e.kind === "truck"){
+        // a pickup cruising the back road: stops when it spots a deer, someone leans out the window, bang, gone
+        if(e.state === "run"){ e.x += e.dir * 28 * DT;
+          const tg = liveDeer().filter(d => Math.abs(d.x - e.x) < 30)[0];
+          if(tg && e.x > 8 && e.x < W - 8){ e.state = "stop"; e.t = 0; say(e, pick(LINES.truckIn), 80); }
+          if(e.x < -25 || e.x > W + 25) e.state = "gone"; }
+        else if(e.state === "stop"){ e.t++;
+          const tg = liveDeer().sort((a, b) => Math.abs(a.x - e.x) - Math.abs(b.x - e.x))[0];
+          if(!tg && e.t > 40){ e.state = "leave"; }
+          else if(tg && e.t > 45){ e.flashT = 8; steal(tg, "ROAD HUNTED!"); say(e, pick(LINES.truck), 110); e.state = "leave"; e.t = 0; } }
+        else if(e.state === "leave" || e.state === "hit"){ e.t++; if(e.t > 30) e.x += e.dir * 40 * DT; if(e.x < -25 || e.x > W + 25) e.state = "gone"; }
+        if(e.flashT > 0) e.flashT--;
+        continue;
+      }
       if(e.kind === "critter"){
         const deerLeft = S.ents.some(d => d.kind === "deer" && (d.state === "run" || d.state === "bolt" || d.state === "wait" || d.state === "beam"));
         if(!deerLeft && e.state === "walk"){ e.state = "flee"; e.dir = e.x < W / 2 ? -1 : 1; }
@@ -598,11 +661,12 @@ function Sim(cfg){
       }
       if(e.kind === "darren"){
         e.t++;
-        if(e.state === "pop"){ e.rise = Math.min(1, e.rise + .04); if(e.t > 70){ e.state = "aim"; e.t = 0; } }
+        // Darren doesn't miss: up quick, short aim, and he'll take a second deer if there is one
+        if(e.state === "pop"){ e.rise = Math.min(1, e.rise + .07); if(e.t > 30){ e.state = "aim"; e.t = 0; } }
         else if(e.state === "aim"){
           const tg = liveDeer().sort((a, b) => Math.abs(a.x - e.x) - Math.abs(b.x - e.x))[0];
           if(!tg && e.t > 90){ e.state = "duck"; e.t = 0; }
-          else if(tg){ e.dir = tg.x > e.x ? 1 : -1; if(e.t > 75){ e.flashT = 8; steal(tg); say(e, pick(LINES.darren), 110); e.state = "duck"; e.t = -40; } }
+          else if(tg){ e.dir = tg.x > e.x ? 1 : -1; if(e.t > (e.shots ? 28 : 38)){ e.flashT = 8; steal(tg, "DARREN'D!"); e.shots++; say(e, pick(LINES.darren), 100); e.t = 0; if(e.shots >= 2){ e.state = "duck"; e.t = -40; } } }
         }
         else if(e.state === "duck" || e.state === "hit"){ if(e.t > 0) e.rise = Math.max(0, e.rise - .05); if(e.rise <= 0 && e.t > 0) e.state = "gone"; }
         if(e.flashT > 0) e.flashT--;
@@ -624,7 +688,7 @@ function Sim(cfg){
         continue;
       }
       // deer
-      if(e.state === "beam") continue;
+      if(e.state === "beam" || e.state === "carried") continue;
       let v = e.speed;
       if(e.state === "bolt") v *= 1.9;
       if(e.jukeT > 0){ e.jukeT--; v *= 1.8; }
@@ -657,11 +721,12 @@ function Sim(cfg){
     if(S.cfg.mode === "solo"){ if(!S.tally[e.slot]) S.tally[e.slot] = "miss"; }
     else if(S.pts[e.id] != null) S.pts[e.id] += 100;
   }
-  function steal(e){
+  function steal(e, label){
     e.state = "dead"; e.fallT = 0; e.hop = 0; blood(e); say(e, pick(LINES.hit), 110); e.stolen = true;
     if(S.cfg.mode === "solo") S.tally[e.slot] = "stolen";
-    S.floats.push({x:e.x, y:groundY(e.z) + 4, t:"STOLEN!", l:70, bad:true});
+    S.floats.push({x:e.x, y:groundY(e.z) + 4, t:label || "STOLEN!", l:70, bad:true});
   }
+  S.steal = steal;
   function endWave(){
     if(S.cfg.mode !== "solo" && S.waveKills && S.waveKills === S.ents.filter(e => e.kind === "deer").length) S.hpts += 200;
     S.gap = 70;
@@ -712,10 +777,11 @@ function Sim(cfg){
   }
   // where a shot lands: which thing (and which part of a deer) gets hit; force = deer the hunter hit at this tick (for replays)
   function hitTest(x, y){
-    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in"].includes(e.state)).sort((a, b) => b.z - a.z);
+    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in", "carried", "charge", "carry", "stop"].includes(e.state)).sort((a, b) => b.z - a.z);
     for(const e of live){
       if(e.kind === "ufo"){ if(((x - e.x) / 9.5) ** 2 + ((y - e.y + 1) / 4.2) ** 2 < 1) return {e}; continue; }
       if(e.kind === "darren"){ const p = darrenPos(e); if(Math.abs(x - p.x) < 3.6 && y > p.y - 23 && y < bushY() - 3) return {e}; continue; }
+      if(e.kind === "truck"){ const s = scaleAt(e.z), gy = groundY(e.z); if(Math.abs(x - e.x) < 13 * s && y < gy + 1 && y > gy - 14 * s) return {e}; continue; }
       if(inBush(x, y)) continue;
       const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
       if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 8 : 4.4) * s && y < gy + 1 && y > gy - 24 * s) return {e}; continue; }
@@ -746,11 +812,13 @@ function Sim(cfg){
       if(e.kind === "deer"){ S.kill(e, h.zone); S.hits.push([e.id, S.tick]); }
       else if(e.kind === "gary"){ e.state = "stomp"; e.hatOff = true; e.fallT = 0; e.dir = e.x < W / 2 ? -1 : 1; penalty(e, "gary", LINES.garyHit); }
       else if(e.kind === "darren"){ e.state = "hit"; e.hatOff = true; e.t = 1; penalty(e, "darren", LINES.darrenHit); }
+      else if(e.kind === "truck"){ e.state = "hit"; e.t = 0; e.dented = true; penalty(e, "truck", LINES.truckHit); }
       else if(e.kind === "ufo"){
         e.state = "down"; e.fallT = 0; e.beamOn = false; say(e, pick(LINES.ufoHit), 100);
         if(e.target && e.target.state === "beam"){ e.target.state = "run"; e.target.hopV = 0; say(e.target, "I'm free! Thanks… wait, YOU?", 100); }
         const p = 500 * lv; S.score += p; S.floats.push({x:e.x, y:e.y + 6, t:"UFO DOWN! +" + p, l:80, big:true}); smoke(e.x, e.y);
       } else if(e.kind === "critter"){
+        if(e.sub === "squatch" && e.target && e.target.state === "carried"){ const t = e.target; t.state = "run"; t.hopV = 0; t.carrier = null; say(t, "I'm free! …wait, YOU shot at us?", 100); }
         e.state = "flee"; e.puff = 40; e.dir = e.x < W / 2 ? -1 : 1;
         if(e.sub === "skunk") S.stink = 200;
         puff(e.x, e.sub === "eagle" ? e.y : groundY(e.z) - 4 * scaleAt(e.z), e.sub === "eagle" ? "#fafafa" : e.sub === "porcupine" ? "#d7ccc8" : "#fff");
@@ -788,8 +856,8 @@ function render(S, opts){
   if(!S){ ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fg, 0, 0); return; }
   for(const p of S.pools){ ctx.fillStyle = "rgba(120,0,0,.85)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, TAU); ctx.fill(); }
   const vis = S.ents.filter(e => e.state !== "wait" && e.state !== "gone");
-  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
-  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : drawCritter(ctx, e);
+  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || e.kind === "truck" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
+  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : e.kind === "truck" ? drawTruck(ctx, e) : drawCritter(ctx, e);
   for(const p of S.parts){
     if(p.smoke){ ctx.fillStyle = "rgba(90,90,90," + Math.min(.5, p.l / 200) + ")"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - p.l / 150), 0, TAU); ctx.fill(); continue; }
     ctx.fillStyle = p.puff ? p.col : "#b71c1c"; ctx.globalAlpha = p.puff ? p.l / 40 : 1; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
@@ -815,7 +883,7 @@ function render(S, opts){
     if(e.kind === "ufo") top = e.y - 6;
     else if(e.kind === "darren") top = darrenPos(e).y - 25;
     else if(e.kind === "critter" && e.sub === "eagle") top = e.y - 4;
-    else { const s = scaleAt(e.z); top = groundY(e.z) - e.hop - ({gary:24, dnr:24, critter: e.sub === "moose" ? 28 : e.sub === "squatch" ? 30 : e.sub === "cow" ? 16 : 8}[e.kind] || 18) * s; }
+    else { const s = scaleAt(e.z); top = groundY(e.z) - e.hop - ({gary:24, dnr:24, truck:16, critter: e.sub === "moose" ? 28 : e.sub === "squatch" ? 30 : e.sub === "cow" ? 16 : 8}[e.kind] || 18) * s; }
     if((e.n && e.state !== "dead") || e.kind === "gary" || e.kind === "darren" || e.kind === "dnr"){
       const label = e.kind === "gary" ? "Uncle Gary" : e.kind === "darren" ? "Cousin Darren" : e.kind === "dnr" ? "Conservation Officer" : e.n + (opts && opts.me === e.id ? " (you)" : "");
       ctx.font = "800 2.8px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = .6; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.fillStyle = opts && opts.me === e.id ? "#ffcc80" : "#fff";
