@@ -1,7 +1,10 @@
 // "Oh Deer!" — the side game for slow days in the stand.
 // Solo: levels, like the old light-gun duck game but with deer (all original art, drawn on a canvas).
+//   Head shots pay triple, heart shots double. Each level brings something new: Uncle Gary, critters you
+//   shouldn't shoot, Cousin Darren stealing your deer, fog, a UFO after the deer, and something big in the treeline.
 // Party: one hunter, everyone else is a deer; players drop in and out. The best deer of a round becomes the next hunter.
 // Multiplayer messages ride the party's encrypted channel and are kept few (about 2 + 2 per deer per round).
+// Completely silent — no sound, no vibration — so it never spooks real deer.
 (() => {
 "use strict";
 
@@ -9,19 +12,64 @@
 const LINES = {
   enter: ["Oh deer, here we go!", "Doe-n't even think about it.", "I'm too young to be jerky!", "Your scope's crooked, bud.",
     "Buck around and find out.", "Hasta la venison, baby.", "Fawn-tastic morning, eh?", "Can't catch me, I'm the venison man!",
-    "Double-double in the blind? Rookie.", "I've got places to be. Mostly the woods.", "Smells like bait pile and bad decisions."],
+    "Double-double in the blind? Rookie.", "I've got places to be. Mostly the woods.", "Smells like bait pile and bad decisions.",
+    "Is that a deer call or are you just lonely?", "I've seen better camo on a pumpkin.", "Nice tree stand. Did Gary build it?",
+    "My cousin's a reindeer. He's got connections.", "Cardio day, boys!", "Antlers by Sobeys, legs by God.",
+    "You'll never take my apples!", "I was here first. Like, ten thousand years first.", "Running late for the rut, 'scuse me!",
+    "Whose truck's idling? Rude.", "You hunt like you text: slowly.", "I identify as a moose. Read the regs.",
+    "Ever think about a nice tofu?", "Today's forecast: 100% chance of nope.", "Tell your wife I said hi."],
   hit: ["Tell my does I loved them…", "Worth it. That was good corn.", "Not the face!", "I regret nothing!", "Rest in venison.",
-    "Avenge meeee…", "Tell Gary he owes me twenty.", "Ow. Rude.", "I see the light… is it a truck?", "Should've stayed in the cedar."],
+    "Avenge meeee…", "Tell Gary he owes me twenty.", "Ow. Rude.", "I see the light… is it a truck?", "Should've stayed in the cedar.",
+    "Is this… the big bait pile in the sky?", "Delete my browser history!", "I left the stove on…", "Tell Bambi it's on him now.",
+    "Make me into good sausage, at least.", "Clean shot. I'll allow it.", "Not before my morning salt lick…"],
+  head: ["Right in the thinker!", "Didn't see that one coming. Literally.", "My beautiful antlers…", "That's gonna leave a mark."],
+  heart: ["Straight through the ticker…", "You really know the way to my heart.", "My heart… it's not broken. It's GONE."],
   escape: ["Smell ya later!", "Catch me at the bait pile!", "Missed me, missed me!", "Try the next zone over!",
-    "See ya in the freezer… NOT!", "Tag's still in your pocket, bud.", "Back to the swamp!"],
-  dodge: ["Felt the breeze on that one!", "Too slow!", "Antler-ly close!", "Nice try, sharpshooter.", "Whoa! My tail!"],
-  gary: ["Just checkin' the stand, don't mind me!", "Anyone seen my thermos?", "Your mother says supper's at six!"],
-  garyHit: ["HEY! Blaze orange, bud!", "I'M WEARING ORANGE!", "Ow! I'm telling your mother!"],
-  shrub: ["That shrub had it coming.", "Got the bush. Great.", "Shrubbery: 0. You: still 0."],
-  pass: ["Freezer's filling up.", "Venison secured.", "The deer are talking about you."],
-  fail: ["Freezer's still empty.", "The deer are laughing.", "Back to the bait pile, bud."]
+    "See ya in the freezer… NOT!", "Tag's still in your pocket, bud.", "Back to the swamp!", "Peace out, Elmer Fudd-ish!",
+    "I'll send you a postcard from the clear-cut.", "That's what the scope's for, bud.", "Tell the truck I said bye!", "Freedom tastes like apples!"],
+  dodge: ["Felt the breeze on that one!", "Too slow!", "Antler-ly close!", "Nice try, sharpshooter.", "Whoa! My tail!",
+    "Missed by a mile, bud.", "Are you aiming with your eyes closed?", "I felt that in my soul.", "Ha! Matrix deer!"],
+  gary: ["Just checkin' the stand, don't mind me!", "Anyone seen my thermos?", "Your mother says supper's at six!",
+    "Don't mind me, just here for the view!", "Has anyone seen my good socks?", "Saw a big one by the brook! Or a stump.",
+    "Who parked the truck in the ditch? …Oh, me.", "Brought molasses cookies! Don't shoot!", "Back in my day we hunted with a stick!",
+    "Lost my glasses. Is that you, buddy?", "I'm just takin' a shortcut to the outhouse!", "Gonna be a cold one, eh?"],
+  garyMore: ["Lovely morning for it!", "Psst! Deer went that way!", "My knees aren't what they used to be.", "Smells like snow!", "Anyone got a light?"],
+  garyHit: ["HEY! Blaze orange, bud!", "I'M WEARING ORANGE!", "Ow! I'm telling your mother!", "That's it, you're out of the will!",
+    "Ya hit my thermos! That was TEA!", "WHAT is the orange FOR then?!", "Right in the good jacket!", "I'm too old for this!"],
+  garyAtv: ["Comin' through! No brakes!", "Wheee! Fuel light's on!", "Out of the way, I'm late for coffee!"],
+  darren: ["Mine! Get yer own, bud!", "Ha! Too slow, cuz!", "That one's going on MY wall.", "Thanks for the warm-up, cuz!", "Darren strikes again!"],
+  darrenPop: ["Mornin', cuz!", "Don't mind me!", "This is my spot, actually."],
+  darrenHit: ["FRIENDLY FIRE! FRIENDLY FIRE!", "Ow! I'm telling Nan!", "Not the new camo!"],
+  moose: ["No moose tag, bud!", "Do I LOOK like a deer?!", "The moose draw's in August, genius.", "I'm the size of a truck. How?!"],
+  cow: ["Moo-rder!", "Farmer's gonna want a word.", "I'm a DAIRY cow!", "Udderly rude."],
+  skunk: ["Oh, you're gonna regret that.", "Tomato juice is aisle four.", "Smell ya later. Literally."],
+  porcupine: ["Ow! Quills out!", "That's a prickly situation.", "I'm not even edible, man!"],
+  eagle: ["That's a federal offence, bud!", "PROTECTED SPECIES!", "Feathers everywhere! Rude!"],
+  squatch: ["…Great. Now nobody'll believe you.", "*disappointed squatch noises*", "I'm calling my agent."],
+  beam: ["Not the probe again!", "Help! I've been chosen!", "Take Gary instead!", "I'm too delicious to go to space!", "Phone home? I don't HAVE a phone!"],
+  ufoHit: ["Zorp! Abort mission!", "Glorp! We'll be back!", "Earthling fights back! Retreat!"],
+  dnr: ["Conservation officer. Put it down, bud.", "That's three strikes. You're done for the season.", "Licence and registration. And your judgement.",
+    "The Wildlife Act has a few words for you.", "Gary called it in. Of course he did."],
+  strike: ["Strike one. Somebody's watching…", "Strike two. Hear that truck?"],
+  shrub: ["That shrub had it coming.", "Got the bush. Great.", "Shrubbery: 0. You: still 0.", "The alders win again."],
+  pass: ["Freezer's filling up.", "Venison secured.", "The deer are talking about you.", "Nan's making mincemeat."],
+  fail: ["Freezer's still empty.", "The deer are laughing.", "Back to the bait pile, bud.", "Darren's never letting you live this down."]
 };
 const STYLES = {zig:"Zig-zagger", sprint:"Sprinter", sneak:"Sneaky"};
+// each level adds something; from level 8 everything can turn up
+const LEVELS = [
+  {name:"Opening Morning", theme:"dawn", tip:"Head shots pay triple, heart shots double."},
+  {name:"Uncle Gary's Out", theme:"morning", tip:"Don't shoot Uncle Gary. He's wearing orange for a reason."},
+  {name:"Critter Country", theme:"gold", tip:"Skunks, porcupines and the neighbour's cow cost you points."},
+  {name:"Cousin Darren Shows Up", theme:"dusk", tip:"Darren pops out of the bushes to steal your deer. Beat him to it. And no moose tag!"},
+  {name:"Pea Soup Fog", theme:"morning", tip:"Fog rolls in. Bald eagles are protected — leave 'em be."},
+  {name:"Strange Lights", theme:"night", tip:"Something's beaming up the deer. Shoot the saucer for a bonus."},
+  {name:"Squatch Country", theme:"dusk", tip:"Golden bucks pay ×5. And whatever's in the treeline — leave it alone."},
+  {name:"Everything, Everywhere", theme:"gold", tip:"All of it. Good luck, bud."}
+];
+const lvInfo = lv => LEVELS[Math.min(lv, LEVELS.length) - 1];
+const MAX_STRIKES = 3;   // shoot this many things that aren't deer in one run and the conservation officer shows up
+const PENALTY = {gary:300, darren:300, moose:400, cow:300, skunk:200, porcupine:150, eagle:500, squatch:1000};
 const pick = a => a[Math.floor(Math.random() * a.length)];
 const esc = s => String(s == null ? "" : s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const ls = {get(k, d){ try{ const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; }catch(e){ return d; } },
@@ -46,6 +94,8 @@ css.textContent = `
 .gm .gm-tally i{width:14px;height:10px;border-radius:5px;background:#e9e2cf;opacity:.35}
 .gm .gm-tally i.hit{background:#d32f2f;opacity:1}
 .gm .gm-tally i.miss{background:#e9e2cf;opacity:.9}
+.gm .gm-tally i.stolen{background:#42a5f5;opacity:1}
+.gm .gm-tally i.abducted{background:#76ff03;opacity:1}
 .gm .gm-tally i.need{outline:2px solid #ffb300}
 .gm .gm-juke{position:absolute;right:14px;bottom:calc(70px + env(safe-area-inset-bottom,0px));width:92px;height:92px;border-radius:50%;border:4px solid #fff;background:#e65100;color:#fff;font:900 20px system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.4)}
 .gm .gm-juke small{display:block;font:700 12px system-ui,sans-serif}
@@ -70,6 +120,7 @@ css.textContent = `
 .gm .gm-chips button.on{background:#1f2a1c;color:#fff}
 .gm .gm-card select,.gm .gm-card input{width:100%;min-height:44px;border-radius:10px;border:2px solid #1f2a1c;padding:0 10px;font:600 15px system-ui,sans-serif;background:#fff;color:#1f2a1c}
 .gm .gm-toast{position:absolute;left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:#1f2a1c;color:#fff;border-radius:12px;padding:10px 14px;font:700 14px system-ui,sans-serif;max-width:92%;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:2}
+.gm .gm-toast b{color:#ffb74d}
 .gm .gm-toast button{margin-left:8px;border:0;border-radius:8px;background:#e65100;color:#fff;font:800 14px system-ui,sans-serif;padding:8px 10px}
 `;
 document.head.appendChild(css);
@@ -89,63 +140,114 @@ const scr = $("gmScr"), card = $("gmCard"), juke = $("gmJuke");
 
 // ---------- world ----------
 // The world is 100 units wide; its height follows the screen. Depth z: 0 = far edge of the field, 1 = right in front.
-const W = 100, DT = 1 / 60;
-let H = 200, k = 4, dpr = 1, bg = null;
+const W = 100, DT = 1 / 60, TAU = Math.PI * 2;
+let H = 200, k = 4, dpr = 1, bg = null, fg = null, theme = "dawn", clouds = [];
 const horizon = () => H * 0.40, nearY = () => H * 0.80;
 const groundY = z => horizon() + 6 + z * (nearY() - horizon() - 6);
 const scaleAt = z => 0.42 + 0.58 * z;
 const BUSHES = [{x:10, rx:11, ry:8}, {x:52, rx:9, ry:7}, {x:90, rx:12, ry:8.5}];
 const bushY = () => nearY() + 4;
+const THEMES = {
+  dawn:    {sky:["#24375f", "#e98d5a", "#f7cf8a"], sun:"rgba(255,236,190,.95)", sunY:-6, hills:"#5c6b78", trees:["#2f4a3a", "#1f3a2b"], field:["#9b8f4f", "#8a7f3c", "#5d6b2c"], cloud:"rgba(255,214,190,.55)"},
+  morning: {sky:["#3f7fc4", "#8fc1e8", "#d9eef7"], sun:"rgba(255,252,225,.95)", sunY:-30, hills:"#6f8796", trees:["#2f5a40", "#214a32"], field:["#a3a25a", "#8e9445", "#62782f"], cloud:"rgba(255,255,255,.8)"},
+  gold:    {sky:["#4a83b8", "#e8c57a", "#f5dfa0"], sun:"rgba(255,240,190,.95)", sunY:-18, hills:"#76826e", trees:["#3d5a2e", "#2a4422"], field:["#c2a65a", "#a88d3f", "#6f7230"], cloud:"rgba(255,246,220,.7)"},
+  dusk:    {sky:["#1e1b45", "#8a4a7a", "#f08a5d"], sun:"rgba(255,170,120,.95)", sunY:-3, hills:"#4c4766", trees:["#2a2f3a", "#1b2129"], field:["#7c7448", "#666033", "#424a24"], cloud:"rgba(240,150,150,.45)"},
+  night:   {sky:["#03061a", "#0b1640", "#1a2a5a"], moon:true, hills:"#1b2338", trees:["#0f1a1c", "#0a1214"], field:["#2f3b2a", "#263222", "#1a2416"], cloud:"rgba(120,140,190,.25)"}
+};
 
 function resize(){
   const w = root.clientWidth || innerWidth, h = root.clientHeight || innerHeight;
-  dpr = Math.min(2, devicePixelRatio || 1);
+  dpr = Math.min(3, devicePixelRatio || 1);   // sharp on high-res phone screens
   cv.width = Math.round(w * dpr); cv.height = Math.round(h * dpr);
   k = w / W; H = h / k;
-  drawBackground();
+  drawBackground(); drawForeground();
+  if(!clouds.length){ const r = rng(99); for(let i = 0; i < 6; i++) clouds.push({x:r() * 130 - 15, y:8 + r() * 0.22 * 200, w:10 + r() * 16, v:.4 + r() * .8}); }
 }
+function setTheme(t){ if(theme !== t){ theme = t; if(bg) { drawBackground(); drawForeground(); } } }
+function layer(){ const c = document.createElement("canvas"); c.width = cv.width; c.height = cv.height; const g = c.getContext("2d"); g.setTransform(dpr * k, 0, 0, dpr * k, 0, 0); return [c, g]; }
 function drawBackground(){
-  bg = document.createElement("canvas"); bg.width = cv.width; bg.height = cv.height;
-  const g = bg.getContext("2d"); g.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  const T = THEMES[theme]; let g; [bg, g] = layer();
   const hz = horizon();
   let gr = g.createLinearGradient(0, 0, 0, hz);
-  gr.addColorStop(0, "#2b3f6b"); gr.addColorStop(.55, "#e98d5a"); gr.addColorStop(1, "#f7cf8a");
+  gr.addColorStop(0, T.sky[0]); gr.addColorStop(.6, T.sky[1]); gr.addColorStop(1, T.sky[2]);
   g.fillStyle = gr; g.fillRect(0, 0, W, hz + 1);
-  g.fillStyle = "rgba(255,240,200,.9)"; g.beginPath(); g.arc(72, hz - 6, 7, 0, Math.PI * 2); g.fill();
-  // far hills
-  g.fillStyle = "#5c6b78"; g.beginPath(); g.moveTo(0, hz);
-  for(let x = 0; x <= W; x += 5) g.lineTo(x, hz - 9 - 5 * Math.sin(x / 13) - 3 * Math.sin(x / 5.3));
-  g.lineTo(W, hz); g.fill();
-  // spruce line
   const r = rng(7);
-  for(let row = 0; row < 2; row++){
-    g.fillStyle = row ? "#1f3a2b" : "#2f4a3a";
-    for(let x = -3; x < W + 4; x += 2.2 + r() * 2){
-      const h = 7 + r() * 9 + row * 3, b = hz + 1 + row;
-      g.beginPath(); g.moveTo(x, b - h); g.lineTo(x - 2.4 - row, b); g.lineTo(x + 2.4 + row, b); g.fill();
+  if(T.moon){
+    for(let i = 0; i < 90; i++){ g.fillStyle = "rgba(255,255,255," + (.3 + r() * .7) + ")"; g.beginPath(); g.arc(r() * W, r() * hz * .85, .12 + r() * .25, 0, TAU); g.fill(); }
+    const mg = g.createRadialGradient(74, hz * .3, 1, 74, hz * .3, 14); mg.addColorStop(0, "rgba(220,230,255,.35)"); mg.addColorStop(1, "rgba(220,230,255,0)");
+    g.fillStyle = mg; g.beginPath(); g.arc(74, hz * .3, 14, 0, TAU); g.fill();
+    g.fillStyle = "#eef1ff"; g.beginPath(); g.arc(74, hz * .3, 4.5, 0, TAU); g.fill();
+    g.fillStyle = "rgba(160,170,200,.45)"; [[72.5, hz * .3 - 1, 1], [75.6, hz * .3 + 1.4, .7], [73.4, hz * .3 + 2, .5]].forEach(c => { g.beginPath(); g.arc(c[0], c[1], c[2], 0, TAU); g.fill(); });
+  } else {
+    const sy = hz + T.sunY, sg = g.createRadialGradient(72, sy, 1, 72, sy, 26);
+    sg.addColorStop(0, T.sun); sg.addColorStop(.25, T.sun.replace(/[\d.]+\)$/, ".35)")); sg.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = sg; g.fillRect(40, sy - 30, 64, 60);
+    g.fillStyle = T.sun; g.beginPath(); g.arc(72, sy, 6.5, 0, TAU); g.fill();
+  }
+  // far hills, two layers
+  [[T.hills, 9, 5, .55], [T.hills, 5, 3, 1]].forEach(([c, a, b, op], i) => {
+    g.globalAlpha = op; g.fillStyle = c; g.beginPath(); g.moveTo(0, hz);
+    for(let x = 0; x <= W; x += 2) g.lineTo(x, hz - a - b * Math.sin(x / (13 - i * 4) + i) - 2.5 * Math.sin(x / 5.3 + i * 2));
+    g.lineTo(W, hz); g.fill(); g.globalAlpha = 1;
+  });
+  // spruce line with a few birches
+  for(let row = 0; row < 3; row++){
+    g.fillStyle = T.trees[row ? 1 : 0];
+    for(let x = -3; x < W + 4; x += 1.6 + r() * 1.8){
+      const h = 6 + r() * 9 + row * 2.5, b = hz + 1 + row * .8, w = 2 + row * .5 + r() * .6;
+      g.beginPath(); g.moveTo(x, b - h);
+      for(let t = 1; t <= 4; t++){ const yy = b - h + h * t / 4; g.lineTo(x - w * t / 4 - .5, yy - .6); g.lineTo(x - w * t / 4 * .6, yy - .6); }
+      g.lineTo(x, b);
+      for(let t = 4; t >= 1; t--){ const yy = b - h + h * t / 4; g.lineTo(x + w * t / 4 * .6, yy - .6); g.lineTo(x + w * t / 4 + .5, yy - .6); }
+      g.closePath(); g.fill();
     }
   }
+  for(const bx of [6, 31, 63, 95]){
+    g.strokeStyle = theme === "night" ? "#8a8f99" : "#efece2"; g.lineWidth = .7; g.beginPath(); g.moveTo(bx, hz + 2); g.lineTo(bx + .5, hz - 13); g.stroke();
+    g.strokeStyle = "#333"; g.lineWidth = .25; for(let y = hz - 11; y < hz + 1; y += 2.3){ g.beginPath(); g.moveTo(bx - .3, y); g.lineTo(bx + .3, y + .2); g.stroke(); }
+    g.fillStyle = theme === "gold" ? "rgba(224,160,40,.9)" : theme === "night" ? "rgba(40,60,40,.8)" : "rgba(110,160,60,.85)";
+    for(let i = 0; i < 7; i++){ g.beginPath(); g.arc(bx + (r() - .5) * 5, hz - 13 + (r() - .3) * 5, 1.4 + r(), 0, TAU); g.fill(); }
+  }
+  // treeline mist
+  gr = g.createLinearGradient(0, hz - 4, 0, hz + 6); gr.addColorStop(0, "rgba(255,255,255,0)"); gr.addColorStop(.6, theme === "night" ? "rgba(120,140,180,.12)" : "rgba(255,255,255,.22)"); gr.addColorStop(1, "rgba(255,255,255,0)");
+  g.fillStyle = gr; g.fillRect(0, hz - 4, W, 10);
   // field
   gr = g.createLinearGradient(0, hz, 0, H);
-  gr.addColorStop(0, "#9b8f4f"); gr.addColorStop(.4, "#8a7f3c"); gr.addColorStop(1, "#5d6b2c");
+  gr.addColorStop(0, T.field[0]); gr.addColorStop(.4, T.field[1]); gr.addColorStop(1, T.field[2]);
   g.fillStyle = gr; g.fillRect(0, hz, W, H - hz);
-  g.strokeStyle = "rgba(60,60,20,.35)"; g.lineWidth = .25;
-  for(let i = 0; i < 260; i++){
+  // mown rows and grass texture
+  g.strokeStyle = "rgba(0,0,0,.06)"; g.lineWidth = .6;
+  for(let i = 0; i < 12; i++){ const z = i / 12, y = groundY(z); g.beginPath(); g.moveTo(0, y); g.lineTo(W, y + .4); g.stroke(); }
+  for(let i = 0; i < 700; i++){
     const z = r(), x = r() * W, y = groundY(z) + r() * 3, s = scaleAt(z);
-    g.beginPath(); g.moveTo(x, y); g.lineTo(x - .6 * s, y - 2 * s); g.moveTo(x, y); g.lineTo(x + .5 * s, y - 2.2 * s); g.stroke();
+    g.strokeStyle = r() < .5 ? "rgba(50,55,15,.35)" : "rgba(220,210,140,.22)"; g.lineWidth = .18 * s + .05;
+    g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x - .2 * s, y - 1.2 * s, x - .7 * s, y - 2.2 * s); g.moveTo(x, y); g.quadraticCurveTo(x + .2 * s, y - 1.3 * s, x + .5 * s, y - 2.4 * s); g.stroke();
   }
-  // a hunting stand at the treeline, for flavour
+  // apple tree and a hunting stand at the treeline, for flavour
   g.strokeStyle = "#3b2a1a"; g.lineWidth = .5;
-  g.beginPath(); g.moveTo(18, hz + 4); g.lineTo(19.5, hz - 6); g.moveTo(23, hz + 4); g.lineTo(21.5, hz - 6); g.stroke();
-  g.fillStyle = "#4a3520"; g.fillRect(18.6, hz - 8.5, 3.8, 2.6);
+  g.beginPath(); g.moveTo(18, hz + 4); g.lineTo(19.5, hz - 6); g.moveTo(23, hz + 4); g.lineTo(21.5, hz - 6); g.moveTo(18.6, hz); g.lineTo(22.6, hz - 3); g.stroke();
+  g.fillStyle = "#4a3520"; g.fillRect(18.4, hz - 8.6, 4.2, 2.8); g.fillStyle = "#2d2013"; g.fillRect(18.9, hz - 8, 3.2, 1.2);
+  g.fillStyle = "#4a3520"; g.fillRect(84.6, hz - 1, .9, 6);
+  g.fillStyle = theme === "night" ? "#1d2b1a" : "#4f7a34"; g.beginPath(); g.arc(85, hz - 3, 4.4, 0, TAU); g.fill();
+  g.fillStyle = "#c62828"; for(let i = 0; i < 9; i++){ g.beginPath(); g.arc(85 + (r() - .5) * 7, hz - 3 + (r() - .5) * 6, .35, 0, TAU); g.fill(); }
 }
-function drawBushes(g){
-  const y = bushY();
+// bushes and long grass along the bottom, drawn over everything on the field
+function drawForeground(){
+  let g; [fg, g] = layer();
+  const y = bushY(), r = rng(31), night = theme === "night";
   for(const b of BUSHES){
-    g.fillStyle = "#2c4a24";
-    for(let i = -2; i <= 2; i++){ g.beginPath(); g.ellipse(b.x + i * b.rx * .38, y - Math.abs(i) * -1.2, b.rx * .5, b.ry * (1 - Math.abs(i) * .12), 0, 0, Math.PI * 2); g.fill(); }
-    g.fillStyle = "#3d6330";
-    for(let i = -1; i <= 1; i++){ g.beginPath(); g.ellipse(b.x + i * b.rx * .4, y - b.ry * .45, b.rx * .32, b.ry * .45, 0, 0, Math.PI * 2); g.fill(); }
+    for(let i = 0; i < 34; i++){
+      const a = r() * Math.PI, d = Math.sqrt(r()), lx = b.x + Math.cos(a) * b.rx * d * (r() < .5 ? -1 : 1), ly = y - Math.sin(a) * b.ry * d * 1.1 + b.ry * .25;
+      const shade = .55 + (1 - (ly - (y - b.ry)) / (b.ry * 1.4)) * .45;
+      g.fillStyle = night ? `rgb(${18 * shade},${40 * shade},${20 * shade})` : `rgb(${44 * shade + 6},${92 * shade + 8},${36 * shade + 4})`;
+      g.beginPath(); g.ellipse(lx, ly, 2.4 + r() * 1.6, 1.8 + r() * 1.2, r() * 3, 0, TAU); g.fill();
+    }
+    if(!night){ g.fillStyle = "rgba(180,40,40,.9)"; for(let i = 0; i < 5; i++){ g.beginPath(); g.arc(b.x + (r() - .5) * b.rx * 1.4, y - r() * b.ry * .8, .4, 0, TAU); g.fill(); } }
+  }
+  for(let i = 0; i < 160; i++){
+    const x = r() * W, by = H - r() * 7, h = 3 + r() * 6;
+    g.strokeStyle = night ? "rgba(20,35,20,.9)" : r() < .5 ? "rgba(70,90,30,.9)" : "rgba(120,130,50,.85)"; g.lineWidth = .35 + r() * .3;
+    g.beginPath(); g.moveTo(x, by); g.quadraticCurveTo(x + (r() - .5) * 2, by - h * .6, x + (r() - .5) * 4, by - h); g.stroke();
   }
 }
 function inBush(x, y){
@@ -153,59 +255,206 @@ function inBush(x, y){
   return BUSHES.some(b => ((x - b.x) / (b.rx * 1.05)) ** 2 + ((y - by) / b.ry) ** 2 < 1);
 }
 
-// ---------- drawing the critters ----------
-function drawDeer(g, e, t){
-  const s = scaleAt(e.z), x = e.x, y = groundY(e.z) - e.hop;
+// ---------- drawing the critters (vector art, sharp at any screen resolution) ----------
+const shadow = (g, x, y, rx, a) => { g.fillStyle = "rgba(0,0,0," + (a == null ? .22 : a) + ")"; g.beginPath(); g.ellipse(x, y, rx, rx * .18, 0, 0, TAU); g.fill(); };
+function drawDeer(g, e){
+  const s = scaleAt(e.z), x = e.x, gy = groundY(e.z), y = gy - e.hop;
+  if(e.state !== "dead") shadow(g, x, gy + .2, 6.5 * s, Math.max(.05, .24 - e.hop * .01));
   g.save(); g.translate(x, y); g.scale(s * e.dir, s);
-  if(e.state === "dead"){ const f = Math.min(1, e.fallT * 3); g.translate(0, -f * 1.2); g.rotate(f * Math.PI / 2); }
-  const run = (e.state === "run" || e.state === "bolt") && !e.pausedT;
-  const ph = e.phase, sw = run ? Math.sin(ph) * .6 : 0;
-  g.lineCap = "round"; g.strokeStyle = "#5b3a20"; g.lineWidth = 1.1;
-  const leg = (hx, a) => { g.beginPath(); g.moveTo(hx, -6.5); g.lineTo(hx + Math.sin(a) * 4.5, -6.5 + Math.cos(a) * 6.3); g.stroke(); };
-  leg(-4.6, sw); leg(-3.2, -sw); leg(3.4, -sw * .9); leg(4.8, sw * .9);
+  const dead = e.state === "dead";
+  if(dead){ const f = Math.min(1, e.fallT * 3); g.translate(0, -f * 1.2); g.rotate(f * Math.PI / 2); }
+  const run = (e.state === "run" || e.state === "bolt") && !e.pausedT && e.hop < 1;
+  const ph = e.phase, sw = run ? Math.sin(ph) : 0;
+  const gold = e.golden, c1 = gold ? "#d9a520" : "#8b5a2b", c2 = gold ? "#ffe082" : "#b07a46", dark = gold ? "#8d6e1a" : "#5b3a20";
+  g.lineCap = "round"; g.lineJoin = "round";
+  const leg = (hx, a, back, far) => {
+    const kx = hx + Math.sin(a) * 2.2 + (back ? -.8 : .4), ky = -3.4 + Math.abs(Math.sin(a)) * .3;
+    const fx = kx + Math.sin(a * .7) * 2.2 + (back ? .4 : 0), fy = e.hop > 1 ? -1.4 : -.3;
+    g.strokeStyle = far ? dark : c1; g.lineWidth = back ? 1.35 : 1.1; g.beginPath(); g.moveTo(hx, -7); g.lineTo(kx, ky); g.stroke();
+    g.lineWidth = .7; g.beginPath(); g.moveTo(kx, ky); g.lineTo(fx, fy); g.stroke();
+    g.fillStyle = "#222"; g.beginPath(); g.ellipse(fx + .15, fy + .15, .45, .3, 0, 0, TAU); g.fill();
+  };
+  const hopLeg = e.hop > 1 ? 1.2 : 0;
+  leg(-4.4, sw * .65 + hopLeg, true, true); leg(4.3, -sw * .6 - hopLeg, false, true);
   // tail: the white flag goes up when they run
-  g.fillStyle = "#fff"; g.beginPath(); g.ellipse(-6.6, run ? -10.4 : -8.6, 1.1, run ? 2 : 1.3, run ? -.5 : .2, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#8b5a2b"; g.beginPath(); g.ellipse(0, -8.2, 6.6, 3.3, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#c79c6c"; g.beginPath(); g.ellipse(.5, -6.6, 4.6, 1.4, 0, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#8b5a2b"; g.beginPath(); g.moveTo(3.6, -10.4); g.lineTo(7, -15); g.lineTo(9.3, -13.8); g.lineTo(6.4, -7.4); g.fill();
-  g.fillStyle = "#fff"; g.beginPath(); g.ellipse(7.7, -12.6, .9, 1.6, .6, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#93603a"; g.beginPath(); g.ellipse(8.8, -15, 2.7, 1.55, .25, 0, Math.PI * 2); g.fill();
-  g.beginPath(); g.ellipse(10.9, -14.1, 1.2, .9, .25, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#111"; g.beginPath(); g.arc(11.9, -14, .45, 0, Math.PI * 2); g.fill();
-  g.fillStyle = "#7a4e26"; g.beginPath(); g.ellipse(7.3, -17, .8, 1.7, -.5, 0, Math.PI * 2); g.fill();
-  if(e.buck){
-    g.strokeStyle = "#efe4c4"; g.lineWidth = .65;
-    g.beginPath(); g.moveTo(8.2, -16.2); g.quadraticCurveTo(7.2, -20.5, 10.8, -21.4);
-    g.moveTo(7.9, -18.2); g.lineTo(7, -20.2); g.moveTo(8.4, -19.6); g.lineTo(8.6, -21.6); g.moveTo(9.6, -20.9); g.lineTo(10.4, -22.6); g.stroke();
+  g.fillStyle = "#fff"; g.beginPath(); g.ellipse(-6.7, run || e.hop > 1 ? -10.6 : -8.8, 1.05, run || e.hop > 1 ? 2.1 : 1.3, run ? -.5 : .2, 0, TAU); g.fill();
+  if(!run){ g.fillStyle = c1; g.beginPath(); g.ellipse(-6.5, -9.3, .6, 1, .2, 0, TAU); g.fill(); }
+  // body with shading
+  const bgr = g.createLinearGradient(0, -11.6, 0, -5); bgr.addColorStop(0, dark); bgr.addColorStop(.35, c1); bgr.addColorStop(.85, c2); bgr.addColorStop(1, "#efe3cf");
+  g.fillStyle = bgr; g.beginPath();
+  g.moveTo(-6.6, -9.6); g.bezierCurveTo(-6.2, -12, -1, -11.8, 3, -11.2); g.bezierCurveTo(5.4, -10.8, 6.6, -9.6, 6.3, -7.6);
+  g.bezierCurveTo(6, -5.6, 3, -5.3, 0, -5.4); g.bezierCurveTo(-4, -5.4, -6.9, -6.2, -6.6, -9.6); g.fill();
+  g.fillStyle = "rgba(255,255,255,.85)"; g.beginPath(); g.ellipse(-5.6, -8.4, 1.2, 1.7, 0, 0, TAU); g.fill();   // rump patch
+  leg(-3.2, -sw * .65 - hopLeg, true, false); leg(5.1, sw * .6 + hopLeg, false, false);
+  // neck and head
+  g.fillStyle = c1; g.beginPath(); g.moveTo(3.4, -10.6); g.quadraticCurveTo(5.6, -14, 7.2, -15.4); g.lineTo(9.4, -14.2); g.quadraticCurveTo(7.6, -11, 6.4, -7.6); g.fill();
+  g.fillStyle = "#fff"; g.beginPath(); g.ellipse(7.9, -12.9, .8, 1.5, .55, 0, TAU); g.fill();   // throat patch
+  const hgr = g.createLinearGradient(7, -16.5, 12, -13); hgr.addColorStop(0, c1); hgr.addColorStop(1, dark);
+  g.fillStyle = hgr; g.beginPath(); g.moveTo(7, -15.9); g.quadraticCurveTo(8.6, -17, 10.2, -15.6); g.quadraticCurveTo(11.6, -14.9, 12.3, -14.2);
+  g.quadraticCurveTo(12.2, -13.3, 11.2, -13.3); g.quadraticCurveTo(9, -13.1, 7.6, -13.9); g.closePath(); g.fill();
+  g.fillStyle = "#1a1a1a"; g.beginPath(); g.ellipse(12.1, -14, .5, .42, 0, 0, TAU); g.fill();
+  g.fillStyle = "#f3efe6"; g.beginPath(); g.ellipse(11, -13.45, .7, .25, 0, 0, TAU); g.fill();   // white muzzle band
+  // ears
+  g.fillStyle = c1; g.beginPath(); g.ellipse(7.3, -17.2, .75, 1.85, -.55, 0, TAU); g.fill();
+  g.fillStyle = "#e7c9b0"; g.beginPath(); g.ellipse(7.4, -17.1, .35, 1.2, -.55, 0, TAU); g.fill();
+  if(e.buck || gold){
+    const beam = (dx, col, w) => {
+      g.strokeStyle = col; g.lineWidth = w; g.beginPath();
+      g.moveTo(8.1 + dx, -16.4); g.bezierCurveTo(7.2 + dx, -19.4, 9 + dx, -21.6, 12 + dx, -21.4);
+      g.moveTo(8.3 + dx, -18.4); g.lineTo(7.3 + dx, -20.4); g.moveTo(9 + dx, -20.2); g.lineTo(9.3 + dx, -22.4);
+      g.moveTo(10.3 + dx, -21.1); g.lineTo(11.1 + dx, -23); g.stroke();
+    };
+    beam(-.7, gold ? "#b8860b" : "#bfb08a", .55); beam(0, gold ? "#fff3b0" : "#efe4c4", .7);
   }
-  if(e.state === "dead"){
+  if(dead){
     g.strokeStyle = "#111"; g.lineWidth = .35;
-    g.beginPath(); g.moveTo(8.5, -15.9); g.lineTo(9.7, -14.7); g.moveTo(9.7, -15.9); g.lineTo(8.5, -14.7); g.stroke();
-    g.fillStyle = "#e57373"; g.beginPath(); g.ellipse(11.3, -13.1, .5, .9, .3, 0, Math.PI * 2); g.fill();   // tongue out
-  } else { g.fillStyle = "#111"; g.beginPath(); g.arc(9.1, -15.3, .42, 0, Math.PI * 2); g.fill(); }
+    g.beginPath(); g.moveTo(8.6, -15.8); g.lineTo(9.7, -14.7); g.moveTo(9.7, -15.8); g.lineTo(8.6, -14.7); g.stroke();
+    g.fillStyle = "#e57373"; g.beginPath(); g.ellipse(11.5, -13, .5, .9, .3, 0, TAU); g.fill();   // tongue out
+  } else {
+    g.fillStyle = "#f1e4d0"; g.beginPath(); g.ellipse(9.2, -15.25, .75, .6, 0, 0, TAU); g.fill();
+    g.fillStyle = "#111"; g.beginPath(); g.arc(9.3, -15.25, .42, 0, TAU); g.fill();
+    g.fillStyle = "#fff"; g.beginPath(); g.arc(9.45, -15.4, .13, 0, TAU); g.fill();
+  }
   if(e.jukeT > 0){ g.strokeStyle = "rgba(255,255,255,.8)"; g.lineWidth = .4; for(let i = 0; i < 3; i++){ g.beginPath(); g.moveTo(-8 - i * 1.6, -9 + i * 1.5); g.lineTo(-11 - i * 1.6, -9 + i * 1.5); g.stroke(); } }
   g.restore();
+  if(gold && !dead && (e.life % 20) < 10){ g.fillStyle = "rgba(255,250,200,.95)"; for(let i = 0; i < 3; i++){ const a = e.life * .1 + i * 2.1; g.beginPath(); g.arc(x + Math.cos(a) * 7 * s, y - 10 * s + Math.sin(a) * 5 * s, .5, 0, TAU); g.fill(); } }
+}
+function person(g, o){   // a person standing at the origin, ~22 units tall, facing right
+  const sw = o.sw || 0;
+  g.lineCap = "round"; g.lineJoin = "round";
+  g.strokeStyle = o.pants; g.lineWidth = 1.9;
+  g.beginPath(); g.moveTo(0, -9); g.lineTo(Math.sin(sw) * 2.6, -4.2); g.lineTo(Math.sin(sw) * 3.2, -.8); g.moveTo(0, -9); g.lineTo(-Math.sin(sw) * 2.6, -4.2); g.lineTo(-Math.sin(sw) * 3.2, -.8); g.stroke();
+  g.fillStyle = "#3e2723"; [Math.sin(sw) * 3.2, -Math.sin(sw) * 3.2].forEach(fx => { g.beginPath(); g.ellipse(fx + .5, -.5, 1.3, .6, 0, 0, TAU); g.fill(); });
+  g.fillStyle = o.coat; g.beginPath(); g.moveTo(-2.8, -16.4); g.quadraticCurveTo(0, -17.6, 2.9, -16.4); g.lineTo(3.1, -8.6); g.lineTo(-3.1, -8.6); g.closePath(); g.fill();
+  if(o.camo){ g.fillStyle = "#3e4a2a"; [[-1.6, -14, 1], [1.2, -12, .9], [-.4, -10, .8], [1.8, -15, .6]].forEach(c => { g.beginPath(); g.arc(c[0], c[1], c[2], 0, TAU); g.fill(); }); }
+  if(o.vest){ g.fillStyle = o.vest; g.fillRect(-3, -16.2, 6.1, 6.6); g.fillStyle = "rgba(255,255,255,.75)"; g.fillRect(-3, -12.6, 6.1, .5); g.fillStyle = "#333"; g.fillRect(-.25, -16.2, .5, 6.6); }
+  g.strokeStyle = o.sleeve || o.coat; g.lineWidth = 1.5; g.beginPath(); g.moveTo(2, -15.4); g.lineTo(3.6 + Math.sin(-sw) * .6, -12); g.lineTo(o.armUp ? 6.5 : 4.4, o.armUp ? -14 : -9.6); g.stroke();
+  g.fillStyle = "#e0ac7e"; g.beginPath(); g.arc(.5, -18.8, 2.1, 0, TAU); g.fill();
+  if(o.beard){ g.fillStyle = o.beard; g.beginPath(); g.ellipse(1.1, -17.4, 1.6, 1.1, 0, 0, Math.PI); g.fill(); }
+  g.fillStyle = "#111"; g.beginPath(); g.arc(1.6, -19.2, .25, 0, TAU); g.fill();
+  if(!o.hatOff){ g.fillStyle = o.hat; g.beginPath(); g.ellipse(.4, -20.4, 2.3, 1.4, 0, Math.PI, TAU); g.fill(); g.fillRect(.4, -20.6, 3.6, .6); }
 }
 function drawGary(g, e){
   const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
+  shadow(g, x, y + .2, (e.atv ? 7 : 3.4) * s);
   g.save(); g.translate(x, y); g.scale(s * e.dir, s);
-  const sw = e.state === "dead" ? 0 : Math.sin(e.phase) * .5;
-  g.lineCap = "round"; g.strokeStyle = "#3a3f2a"; g.lineWidth = 1.5;
-  g.beginPath(); g.moveTo(0, -7); g.lineTo(Math.sin(sw) * 3, 0); g.moveTo(0, -7); g.lineTo(-Math.sin(sw) * 3, 0); g.stroke();
-  g.fillStyle = "#ff6d00"; g.fillRect(-2.6, -15, 5.2, 8.5);
-  g.fillStyle = "#3a3f2a"; g.fillRect(-.4, -15, .8, 8.5);
-  g.strokeStyle = "#ff6d00"; g.lineWidth = 1.3; g.beginPath(); g.moveTo(1.6, -13.5); g.lineTo(4, -10 + sw * 2); g.stroke();
-  g.fillStyle = "#e0ac7e"; g.beginPath(); g.arc(.4, -17.4, 2.1, 0, Math.PI * 2); g.fill();
-  if(!e.hatOff){ g.fillStyle = "#ff6d00"; g.fillRect(-2.2, -20.2, 4.8, 1.8); g.fillRect(-.2, -19, 4, .7); }
-  else { g.fillStyle = "#ff6d00"; g.save(); g.translate(1, -24 - e.fallT * 6); g.rotate(e.fallT * 6); g.fillRect(-2.4, -.9, 4.8, 1.8); g.restore(); }
-  g.fillStyle = "#6d4c41"; g.fillRect(-1.6, -16.4, 3.6, .9);   // moustache
+  const sw = e.state === "stomp" ? Math.sin(e.phase) * .9 : e.atv ? 0 : Math.sin(e.phase) * .55;
+  if(e.atv){
+    g.translate(0, Math.sin(e.life * .5) * .15);
+    g.fillStyle = "#222"; [-4.4, 4.4].forEach(wx => { g.beginPath(); g.arc(wx, -2, 2.1, 0, TAU); g.fill(); g.fillStyle = "#777"; g.beginPath(); g.arc(wx, -2, .8, 0, TAU); g.fill(); g.fillStyle = "#222"; });
+    g.fillStyle = "#b71c1c"; g.beginPath(); g.moveTo(-6.5, -4); g.lineTo(-5, -6.6); g.lineTo(5.6, -6.6); g.lineTo(7, -4); g.closePath(); g.fill();
+    g.strokeStyle = "#555"; g.lineWidth = .4; g.strokeRect(-6, -7.6, 3, 1); g.strokeRect(4, -7.6, 3, 1);
+    g.translate(-.6, -5.2); g.scale(.85, .85);
+    person(g, {pants:"#2b3a55", coat:"#6d4c41", vest:"#ff6d00", hat:"#ff6d00", beard:"#9e9e9e", armUp:true, hatOff:e.hatOff});
+  } else person(g, {sw, pants:"#2b3a55", coat:"#8d3b2a", sleeve:"#a33a2a", vest:"#ff6d00", hat:"#ff6d00", beard:"#9e9e9e", hatOff:e.hatOff});
+  if(e.thermos && !e.atv){ g.fillStyle = "#2e7d32"; g.fillRect(4, -11, 1.3, 3); g.fillStyle = "#ccc"; g.fillRect(4, -11.5, 1.3, .6); }
+  if(e.hatOff){ g.fillStyle = "#ff6d00"; g.save(); g.translate(1, -24 - e.fallT * 6); g.rotate(e.fallT * 6); g.fillRect(-2.4, -.9, 4.8, 1.8); g.restore(); }
+  g.restore();
+}
+function drawDnr(g, e){
+  const s = scaleAt(e.z), x = e.x, y = groundY(e.z);
+  shadow(g, x, y + .2, 3.4 * s);
+  g.save(); g.translate(x, y); g.scale(s * e.dir, s);
+  person(g, {sw: e.state === "walk" ? Math.sin(e.phase) * .55 : 0, pants:"#3e4a2a", coat:"#6b7a4a", sleeve:"#5e6c40", hat:"#4e5a32"});
+  g.fillStyle = "#ffd54f"; g.beginPath(); g.arc(1.6, -14.6, .6, 0, TAU); g.fill();   // badge
+  g.fillStyle = "#4e5a32"; g.fillRect(-2.6, -20.9, 5.6, .6);   // wide brim
+  g.fillStyle = "#fff"; g.fillRect(-2.9, -13.2, 1.4, .8); g.fillStyle = "#2e7d32"; g.fillRect(-2.9, -12.4, 1.4, .3);
+  g.restore();
+}
+function darrenPos(e){ const r = e.rise, base = bushY() + 4 + (1 - r) * 18; return {x:e.x, y:base}; }
+function drawDarren(g, e){
+  const p = darrenPos(e);
+  g.save(); g.translate(p.x, p.y); g.scale(1.05 * e.dir, 1.05);
+  person(g, {pants:"#4b5320", coat:"#5d6b3a", camo:true, hat:"#ff6d00", beard:"#5d4037", armUp:true, hatOff:e.hatOff});
+  g.strokeStyle = "#2b2b2b"; g.lineWidth = .7; g.beginPath(); g.moveTo(2.5, -14); g.lineTo(10, -15.5 + (e.aimT || 0) * 0); g.stroke();
+  g.fillStyle = "#5d4037"; g.fillRect(1.4, -14.6, 2.6, 1.3);
+  if(e.flashT > 0){ g.fillStyle = "rgba(255,220,120,.95)"; g.beginPath(); g.moveTo(10, -15.5); g.lineTo(13.5, -17); g.lineTo(12.6, -15.4); g.lineTo(13.8, -13.8); g.closePath(); g.fill(); }
+  g.restore();
+}
+function drawCritter(g, e){
+  const s = scaleAt(e.z), x = e.x, y = groundY(e.z), sp = e.sub, ph = e.phase;
+  if(sp !== "eagle") shadow(g, x, y + .2, (sp === "moose" ? 9 : sp === "cow" ? 8 : 3.6) * s);
+  g.save(); g.translate(x, sp === "eagle" ? e.y : y); g.scale(s * e.dir, s); g.lineCap = "round"; g.lineJoin = "round";
+  const sw = Math.sin(ph) * .6;
+  const legs = (xs, top, len, col, w) => { g.strokeStyle = col; g.lineWidth = w; xs.forEach((lx, i) => { const a = (i % 2 ? sw : -sw); g.beginPath(); g.moveTo(lx, top); g.lineTo(lx + Math.sin(a) * len * .4, top + len); g.stroke(); }); };
+  if(sp === "moose"){
+    g.scale(1.25, 1.25);
+    legs([-5, -3.4, 4, 5.6], -8, 8, "#2b1d14", 1.4);
+    g.fillStyle = "#3e2a1c"; g.beginPath(); g.moveTo(-7, -9); g.bezierCurveTo(-7, -15, 2, -16.5, 5, -15); g.bezierCurveTo(7.5, -13.5, 7.5, -9.5, 6, -8); g.bezierCurveTo(2, -7, -5, -7, -7, -9); g.fill();
+    g.beginPath(); g.moveTo(4.5, -14); g.quadraticCurveTo(8, -17, 10.5, -14.5); g.lineTo(13.2, -11.6); g.quadraticCurveTo(12.6, -10.4, 11, -10.8); g.lineTo(8, -11); g.closePath(); g.fill();
+    g.fillStyle = "#2b1d14"; g.beginPath(); g.ellipse(9.4, -9.4, .8, 1.6, 0, 0, TAU); g.fill();   // the bell
+    g.fillStyle = "#c9b48a"; g.beginPath(); g.moveTo(8.5, -15.6); g.quadraticCurveTo(6, -20, 3.5, -19); g.lineTo(4.3, -20.4); g.lineTo(5.6, -19.6); g.lineTo(6.2, -21.2); g.lineTo(7.4, -19.8); g.lineTo(8.6, -21.4); g.lineTo(9.2, -17); g.closePath(); g.fill();
+    g.fillStyle = "#111"; g.beginPath(); g.arc(10.6, -13.8, .35, 0, TAU); g.fill();
+  } else if(sp === "cow"){
+    legs([-5, -3.6, 3.6, 5], -6, 6, "#ddd", 1.2);
+    g.fillStyle = "#f5f5f5"; g.beginPath(); g.roundRect ? g.roundRect(-7, -12, 13.5, 6.6, 2.4) : g.rect(-7, -12, 13.5, 6.6); g.fill();
+    g.fillStyle = "#222"; [[-4, -10, 2.2, 1.6], [1.5, -8, 1.8, 1.3], [4, -11, 1.4, 1]].forEach(c => { g.beginPath(); g.ellipse(c[0], c[1], c[2], c[3], .4, 0, TAU); g.fill(); });
+    g.fillStyle = "#f8bbd0"; g.beginPath(); g.ellipse(1, -5.2, 1.4, .8, 0, 0, TAU); g.fill();
+    g.fillStyle = "#f5f5f5"; g.beginPath(); g.ellipse(8, -11.5, 2.2, 1.9, .3, 0, TAU); g.fill();
+    g.fillStyle = "#f8bbd0"; g.beginPath(); g.ellipse(9.6, -10.6, 1.1, .9, 0, 0, TAU); g.fill();
+    g.strokeStyle = "#e0d6b0"; g.lineWidth = .4; g.beginPath(); g.moveTo(7.2, -13.2); g.lineTo(6.6, -14.4); g.moveTo(8.4, -13.3); g.lineTo(8.8, -14.5); g.stroke();
+    g.fillStyle = "#111"; g.beginPath(); g.arc(8.4, -12, .3, 0, TAU); g.fill();
+    g.strokeStyle = "#222"; g.lineWidth = .4; g.beginPath(); g.moveTo(-7, -11); g.quadraticCurveTo(-8.5, -8, -7.8, -6); g.stroke();
+  } else if(sp === "skunk"){
+    g.scale(.9, .9);
+    legs([-1.6, 1.6], -1.8, 1.8, "#111", .6);
+    g.fillStyle = "#151515"; g.beginPath(); g.ellipse(0, -2.8, 3.2, 1.9, 0, 0, TAU); g.fill();
+    g.beginPath(); g.ellipse(-4, -5.6 + Math.sin(ph * .5) * .3, 2.2, 3.6, -.5, 0, TAU); g.fill();
+    g.fillStyle = "#fff"; g.beginPath(); g.ellipse(-.6, -4.2, 3, .45, 0, 0, TAU); g.fill(); g.beginPath(); g.ellipse(-4.2, -6.4, .5, 2.6, -.5, 0, TAU); g.fill();
+    g.fillStyle = "#151515"; g.beginPath(); g.ellipse(3.4, -2.8, 1.4, 1.1, 0, 0, TAU); g.fill();
+    g.fillStyle = "#fff"; g.fillRect(3.2, -3.9, .3, 1); g.fillStyle = "#f48fb1"; g.beginPath(); g.arc(4.7, -2.6, .3, 0, TAU); g.fill();
+  } else if(sp === "porcupine"){
+    legs([-1.5, 1.5], -1.4, 1.4, "#3e2723", .6);
+    g.fillStyle = "#4e342e"; g.beginPath(); g.ellipse(0, -2.6, 3.6, 2.4, 0, Math.PI, TAU); g.lineTo(3.6, -1.6); g.lineTo(-3.6, -1.6); g.fill();
+    g.strokeStyle = "#d7ccc8"; g.lineWidth = .18;
+    for(let i = 0; i < 22; i++){ const a = Math.PI + (i / 21) * Math.PI, r = 2.5; g.beginPath(); g.moveTo(Math.cos(a) * r, -2.6 + Math.sin(a) * r * .9); g.lineTo(Math.cos(a) * (r + 1.6), -2.6 + Math.sin(a) * (r + 1.6) * .9); g.stroke(); }
+    g.fillStyle = "#6d4c41"; g.beginPath(); g.ellipse(3.6, -2, 1.1, .9, 0, 0, TAU); g.fill();
+    g.fillStyle = "#111"; g.beginPath(); g.arc(4.1, -2.3, .2, 0, TAU); g.fill();
+  } else if(sp === "eagle"){
+    const f = Math.sin(e.life * .3);
+    g.scale(1 / s * .9, 1 / s * .9);
+    g.fillStyle = "#4e342e"; g.beginPath(); g.moveTo(-2, 0); g.quadraticCurveTo(-6, -4 * f - 2, -10, -5 * f); g.quadraticCurveTo(-6, 0, -2, 1); g.fill();
+    g.beginPath(); g.moveTo(2, 0); g.quadraticCurveTo(-1, -4 * f - 2, -4, -6 * f); g.quadraticCurveTo(0, 0, 2, 1); g.fill();
+    g.fillStyle = "#3e2723"; g.beginPath(); g.ellipse(0, 0, 4, 1.4, 0, 0, TAU); g.fill();
+    g.fillStyle = "#fafafa"; g.beginPath(); g.ellipse(-4.6, .3, 1.4, .8, 0, 0, TAU); g.fill(); g.beginPath(); g.arc(4.2, -.4, 1.3, 0, TAU); g.fill();
+    g.fillStyle = "#ffb300"; g.beginPath(); g.moveTo(5.3, -.6); g.lineTo(6.6, 0); g.lineTo(5.3, .3); g.fill();
+    g.fillStyle = "#111"; g.beginPath(); g.arc(4.6, -.8, .2, 0, TAU); g.fill();
+  } else if(sp === "squatch"){
+    g.scale(1.1, 1.1);
+    g.strokeStyle = "#3b2a20"; g.lineWidth = 2.6;
+    g.beginPath(); g.moveTo(0, -10); g.lineTo(Math.sin(sw) * 3.4, -.6); g.moveTo(0, -10); g.lineTo(-Math.sin(sw) * 3.4, -.6); g.stroke();
+    g.fillStyle = "#4a3426"; g.beginPath(); g.ellipse(0, -15, 3.8, 6, 0, 0, TAU); g.fill();
+    g.strokeStyle = "#4a3426"; g.lineWidth = 1.8; g.beginPath(); g.moveTo(2.4, -18); g.lineTo(4.6 - sw * 2, -9.6); g.moveTo(-2.2, -18); g.lineTo(-4.2 + sw * 2, -10); g.stroke();
+    g.fillStyle = "#4a3426"; g.beginPath(); g.arc(.6, -22.4, 2.6, 0, TAU); g.fill();
+    g.fillStyle = "#2a1d16"; g.beginPath(); g.ellipse(1.6, -22, 1.4, 1.2, 0, 0, TAU); g.fill();
+    g.fillStyle = "#ffeb3b"; g.beginPath(); g.arc(2.3, -22.4, .25, 0, TAU); g.fill();
+  }
+  if(e.state === "flee" && e.puff > 0){ g.fillStyle = "rgba(255,255,255," + e.puff / 40 + ")"; for(let i = 0; i < 5; i++){ g.beginPath(); g.arc(Math.cos(i * 1.3) * 5, -8 + Math.sin(i * 1.3) * 4, 1.2, 0, TAU); g.fill(); } }
+  g.restore();
+}
+function drawUfo(g, e){
+  if(e.beamOn && e.target){
+    const t = e.target, ty = groundY(t.z) + .5;
+    const bgr = g.createLinearGradient(0, e.y, 0, ty); bgr.addColorStop(0, "rgba(180,255,120,.55)"); bgr.addColorStop(1, "rgba(180,255,120,.12)");
+    g.fillStyle = bgr; g.beginPath(); g.moveTo(e.x - 3, e.y + 1); g.lineTo(e.x + 3, e.y + 1); g.lineTo(e.x + 9, ty); g.lineTo(e.x - 9, ty); g.closePath(); g.fill();
+    g.strokeStyle = "rgba(220,255,180,.5)"; g.lineWidth = .3;
+    for(let i = 0; i < 4; i++){ const yy = e.y + ((e.life * .6 + i * 9) % (ty - e.y)); const w = 3 + (yy - e.y) / (ty - e.y) * 6; g.beginPath(); g.ellipse(e.x, yy, w, w * .18, 0, 0, TAU); g.stroke(); }
+  }
+  g.save(); g.translate(e.x, e.y); if(e.state === "down") g.rotate(e.fallT * 4);
+  const dg = g.createLinearGradient(0, -5, 0, 0); dg.addColorStop(0, "rgba(200,240,255,.9)"); dg.addColorStop(1, "rgba(120,180,220,.7)");
+  g.fillStyle = "#7cb342"; g.beginPath(); g.arc(0, -2.6, 1.1, 0, TAU); g.fill();   // the little pilot
+  g.fillStyle = "#111"; g.beginPath(); g.ellipse(-.4, -2.8, .3, .45, -.4, 0, TAU); g.ellipse(.4, -2.8, .3, .45, .4, 0, TAU); g.fill();
+  g.fillStyle = dg; g.beginPath(); g.ellipse(0, -1.6, 3, 2.8, 0, Math.PI, TAU); g.fill();
+  const sg = g.createLinearGradient(0, -2, 0, 2); sg.addColorStop(0, "#eceff1"); sg.addColorStop(.5, "#90a4ae"); sg.addColorStop(1, "#455a64");
+  g.fillStyle = sg; g.beginPath(); g.ellipse(0, 0, 9, 2.4, 0, 0, TAU); g.fill();
+  for(let i = 0; i < 6; i++){ const on = ((e.life >> 3) + i) % 3 === 0; g.fillStyle = on ? "#ffeb3b" : "#ff7043"; g.beginPath(); g.arc(-6.5 + i * 2.6, .5, .45, 0, TAU); g.fill(); }
   g.restore();
 }
 function bubble(g, x, y, text){
   g.save(); g.font = "700 3.3px system-ui,sans-serif";
-  const w = Math.min(64, g.measureText(text).width + 4), h = 6;
+  const w = Math.min(70, g.measureText(text).width + 4), h = 6;
   let bx = Math.max(1, Math.min(W - w - 1, x - w / 2)), by = Math.max(14, y - h - 3);
-  g.fillStyle = "rgba(255,255,255,.95)"; g.strokeStyle = "#1f2a1c"; g.lineWidth = .3;
+  g.fillStyle = "rgba(255,255,255,.96)"; g.strokeStyle = "#1f2a1c"; g.lineWidth = .3;
   g.beginPath(); g.roundRect ? g.roundRect(bx, by, w, h, 2) : g.rect(bx, by, w, h); g.fill(); g.stroke();
   g.beginPath(); g.moveTo(Math.max(bx + 2, Math.min(bx + w - 2, x)) - 1.2, by + h); g.lineTo(x, by + h + 2.4); g.lineTo(Math.max(bx + 2, Math.min(bx + w - 2, x)) + 1.2, by + h); g.fill();
   g.fillStyle = "#1f2a1c"; g.textAlign = "center"; g.textBaseline = "middle";
@@ -213,46 +462,57 @@ function bubble(g, x, y, text){
   g.restore();
 }
 
-// ---------- the simulation (fixed 60 Hz steps so a round replays the same on every phone) ----------
-// cfg: {mode:"solo"|"party"|"watch", seed, level, deer:[{id,n,style,line}], replay:{shots,jukes,hits}}
+// ---------- the simulation (fixed 60 Hz steps so a party round replays the same on every phone) ----------
+// cfg: {mode:"solo"|"party", seed, level, deer:[{id,n,style,line}]}
 function Sim(cfg){
   const R = rng(cfg.seed), S = this;
   S.cfg = cfg; S.tick = 0; S.ents = []; S.parts = []; S.pools = []; S.floats = []; S.shots = []; S.jukes = []; S.hits = [];
-  S.wave = -1; S.shells = 0; S.gap = 60; S.done = false; S.score = 0; S.flash = 0; S.log = [];
-  S.tally = [];   // solo: one entry per deer: null / "hit" / "miss"
-  S.pts = {}; S.dodges = {}; S.waveKills = 0;
-  const speedLv = lv => Math.min(26, 10 + 1.6 * (lv - 1));
+  S.wave = -1; S.shells = 0; S.gap = 60; S.done = false; S.score = 0; S.flash = 0; S.stink = 0; S.fog = 0;
+  S.tally = [];   // solo: one entry per deer: null / "hit" / "miss" / "stolen" / "abducted"
+  S.pts = {}; S.dodges = {}; S.waveKills = 0; S.hpts = 0; S.strikes = cfg.strikes || 0; S.busted = false;
+  const lv = cfg.level || 1;
+  const chance = (from, p) => lv >= 8 ? p * .8 + .15 : lv >= from ? p : 0;
   if(cfg.mode === "solo"){
-    const lv = cfg.level;
     S.quota = Math.min(9, 5 + Math.ceil(lv / 2));
     S.waves = []; let n = 0;
     while(n < 10){ const c = Math.min(10 - n, lv >= 3 && R() < .45 ? 2 : 1); const w = []; for(let i = 0; i < c; i++) w.push(n++); S.waves.push(w); }
-    S.garyWaves = new Set(); if(lv >= 2) S.waves.forEach((w, i) => { if(i > 0 && R() < .22) S.garyWaves.add(i); });
     S.tally = Array(10).fill(null);
-    S.speed = speedLv(lv);
+    S.speed = Math.min(26, 10 + 1.6 * (lv - 1));
   } else {
     S.waves = [0, 1, 2]; S.alive = new Set(cfg.deer.map(d => d.id));
     cfg.deer.forEach(d => { S.pts[d.id] = 0; S.dodges[d.id] = 0; });
-    S.hpts = 0;
   }
+  const make = (id, n, style, line, i) => {
+    const fromLeft = R() < .5, z = .08 + R() * .84;
+    return {id, n, kind:"deer", style, line, buck: R() < .4, x: fromLeft ? -12 : W + 12, z, tz: z, dir: fromLeft ? 1 : -1,
+      delay: Math.round(i * (25 + R() * 45)), phase: R() * 6, hop: 0, hopV: 0, state:"wait", fallT:0, jukeT:0, pausedT:0, nextTurn: 40 + R() * 60,
+      speed: 0, talkT: 0, talk: "", jukesLeft: 3, life: 0};
+  };
+  const side = () => R() < .5 ? [-12, 1] : [W + 12, -1];
   S.startWave = () => {
-    S.wave++; S.ents = [];
-    S.pools = []; S.waveKills = 0; S.waveT = 0;
+    S.wave++; S.ents = []; S.pools = []; S.waveKills = 0; S.waveT = 0; S.fog = 0;
     if(S.wave >= S.waves.length){ S.done = true; return; }
-    const make = (id, n, style, line, i) => {
-      const fromLeft = R() < .5, z = .08 + R() * .84;
-      return {id, n, kind:"deer", style, line, buck: R() < .4, x: fromLeft ? -12 : W + 12, z, tz: z, dir: fromLeft ? 1 : -1,
-        delay: Math.round(i * (25 + R() * 45)), phase: R() * 6, hop: 0, hopV: 0, state:"wait", fallT:0, jukeT:0, pausedT:0, nextTurn: 40 + R() * 60,
-        speed: 0, talkT: 0, talk: "", jukesLeft: 3, life: 0};
-    };
     if(cfg.mode === "solo"){
       const idx = S.waves[S.wave];
-      idx.forEach((n, i) => { const st = ["zig", "sprint", "sneak"][Math.floor(R() * 3)]; const e = make("d" + n, "", st, null, i); e.slot = n; e.speed = S.speed * (st === "sprint" ? 1.25 : st === "sneak" ? .8 : 1) * (.9 + R() * .2); S.ents.push(e); });
+      idx.forEach((n, i) => {
+        const st = ["zig", "sprint", "sneak"][Math.floor(R() * 3)]; const e = make("d" + n, "", st, null, i); e.slot = n;
+        e.speed = S.speed * (st === "sprint" ? 1.25 : st === "sneak" ? .8 : 1) * (.9 + R() * .2);
+        if(R() < chance(7, .12)){ e.golden = true; e.speed *= 1.25; }
+        if(R() < .35) e.line = pick(LINES.enter);
+        S.ents.push(e);
+      });
       S.shells = 3;
-      if(S.garyWaves.has(S.wave)){
-        const fromLeft = R() < .5;
-        S.ents.push({id:"gary", kind:"gary", x: fromLeft ? -8 : W + 8, z: .25 + R() * .4, dir: fromLeft ? 1 : -1, delay: 40 + Math.round(R() * 80), state:"wait", phase:0, speed:6, fallT:0, talkT:0, talk:"", hop:0, life:0});
-      }
+      const ev = (from, p) => S.wave > 0 && R() < chance(from, p);
+      if(ev(2, .3)){ const [x, d] = side(), v = R(); S.ents.push({id:"gary", kind:"gary", x, z:.2 + R() * .45, dir:d, delay:40 + Math.round(R() * 80), state:"wait", phase:0,
+        atv: v < .25 && lv >= 3, thermos: v > .7, speed: v < .25 && lv >= 3 ? 16 : 6, fallT:0, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(3, .45)){ const sub = ["skunk", "porcupine", "cow"][Math.floor(R() * 3)], [x, d] = side();
+        S.ents.push({id:"c" + S.wave, kind:"critter", sub, x, z:.3 + R() * .6, dir:d, delay:20 + Math.round(R() * 120), state:"wait", phase:0, speed: sub === "cow" ? 4 : 5, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(4, .25)){ const [x, d] = side(); S.ents.push({id:"m" + S.wave, kind:"critter", sub:"moose", x, z:.1 + R() * .4, dir:d, delay:30 + Math.round(R() * 100), state:"wait", phase:0, speed:7, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(4, .35)){ const b = BUSHES[Math.floor(R() * BUSHES.length)]; S.ents.push({id:"darren", kind:"darren", x:b.x, z:2, dir: b.x < 50 ? 1 : -1, delay:90 + Math.round(R() * 120), state:"wait", rise:0, t:0, talkT:0, talk:"", hop:0, life:0}); }
+      if(lv >= 5 && (lv === 5 || lv >= 8) && R() < .5) S.fog = 1;
+      if(ev(5, .3)){ const [x, d] = side(); S.ents.push({id:"e" + S.wave, kind:"critter", sub:"eagle", x, z:.5, y: 14 + R() * (horizon() - 30), dir:d, delay:20 + Math.round(R() * 150), state:"wait", phase:0, speed:15, talkT:0, talk:"", hop:0, life:0}); }
+      if(ev(6, .55)){ S.ents.push({id:"ufo", kind:"ufo", x:R() * W, y:-10, z:3, dir:1, delay:70 + Math.round(R() * 90), state:"wait", talkT:0, talk:"", hop:0, life:0, fallT:0}); S.shells = 4; }
+      if(ev(7, .3)){ const [x, d] = side(); S.ents.push({id:"sq", kind:"critter", sub:"squatch", x, z:.01, dir:d, delay:30 + Math.round(R() * 150), state:"wait", phase:0, speed:3.5, talkT:0, talk:"", hop:0, life:0}); }
     } else {
       let i = 0;
       for(const d of cfg.deer){
@@ -268,26 +528,77 @@ function Sim(cfg){
   };
   const say = (e, text, ticks) => { if(text){ e.talk = text; e.talkT = ticks || 110; } };
   S.say = say;
+  const liveDeer = () => S.ents.filter(e => e.kind === "deer" && (e.state === "run" || e.state === "bolt"));
   S.step = () => {
     S.tick++;
     if(S.flash > 0) S.flash--;
-    if(S.done){ stepFx(); for(const e of S.ents) if(e.state === "dead") e.fallT += DT; return; }
+    if(S.stink > 0) S.stink--;
+    if(S.done){ stepFx(); for(const e of S.ents) if(e.state === "dead" || e.state === "down") e.fallT += DT; return; }
     if(S.gap > 0){ if(--S.gap === 0) S.startWave(); stepFx(); return; }
     S.waveT++;
     let active = 0;
     for(const e of S.ents){
       if(e.talkT > 0) e.talkT--;
-      if(e.state === "wait"){ if(--e.delay <= 0){ e.state = e.kind === "gary" ? "walk" : "run"; say(e, e.kind === "gary" ? pick(LINES.gary) : (e.line || null), 120); } active++; continue; }
-      if(e.state === "dead"){ e.fallT += DT; continue; }
+      if(e.state === "wait"){
+        if(--e.delay <= 0){
+          e.state = e.kind === "gary" || e.kind === "critter" ? "walk" : e.kind === "darren" ? "pop" : e.kind === "ufo" ? "in" : "run";
+          if(e.kind === "gary") say(e, pick(e.atv ? LINES.garyAtv : LINES.gary), 120);
+          else if(e.kind === "darren") say(e, pick(LINES.darrenPop), 70);
+          else if(e.kind === "deer") say(e, e.line || null, 120);
+        }
+        if(e.kind !== "deer" || e.state !== "wait" || true) active += e.kind === "deer" || e.state !== "wait" ? 1 : 0;
+        continue;
+      }
+      if(e.state === "dead" || e.state === "down"){ e.fallT += DT; if(e.kind === "ufo"){ e.y += 26 * DT; e.x += 8 * DT; if(e.y > horizon()) { e.state = "gone"; smoke(e.x, horizon()); } else active++; } continue; }
       if(e.state === "gone") continue;
       active++; e.life++;
+      if(e.life > 1500 && e.kind !== "deer"){ e.state = "gone"; continue; }
+      if(e.kind === "dnr"){
+        if(e.state === "walk"){ e.x += e.dir * 9 * DT; e.phase += .18; if(Math.abs(e.x - W / 2) < 2){ e.state = "stand"; e.t = 0; say(e, pick(LINES.dnr), 400); } }
+        else if(++e.t > 210){ S.done = true; return; }
+        continue;
+      }
       if(e.kind === "gary"){
-        if(e.state === "stomp"){ e.fallT += DT; e.x += e.dir * 14 * DT; e.phase += .5; }
-        else { e.x += e.dir * e.speed * DT; e.phase += .18; }
-        if(e.x < -14 || e.x > W + 14) e.state = "gone";
+        if(e.state === "stomp"){ e.fallT += DT; e.x += e.dir * (e.atv ? 24 : 14) * DT; e.phase += .5; }
+        else { e.x += e.dir * e.speed * DT; e.phase += .18; if(e.life === 170 && !e.atv && R() < .7) say(e, pick(LINES.garyMore), 100); }
+        if(e.x < -16 || e.x > W + 16) e.state = "gone";
+        continue;
+      }
+      if(e.kind === "critter"){
+        const v = e.state === "flee" ? e.speed * 3 : e.speed; e.x += e.dir * v * DT; e.phase += .12 + v * .01; if(e.puff > 0) e.puff--;
+        if(e.x < -16 || e.x > W + 16 || (e.sub === "eagle" && e.y < -10)) e.state = "gone";
+        if(e.sub === "eagle" && e.state === "flee") e.y -= 12 * DT;
+        continue;
+      }
+      if(e.kind === "darren"){
+        e.t++;
+        if(e.state === "pop"){ e.rise = Math.min(1, e.rise + .04); if(e.t > 70){ e.state = "aim"; e.t = 0; } }
+        else if(e.state === "aim"){
+          const tg = liveDeer().sort((a, b) => Math.abs(a.x - e.x) - Math.abs(b.x - e.x))[0];
+          if(!tg && e.t > 90){ e.state = "duck"; e.t = 0; }
+          else if(tg){ e.dir = tg.x > e.x ? 1 : -1; if(e.t > 75){ e.flashT = 8; steal(tg); say(e, pick(LINES.darren), 110); e.state = "duck"; e.t = -40; } }
+        }
+        else if(e.state === "duck" || e.state === "hit"){ if(e.t > 0) e.rise = Math.max(0, e.rise - .05); if(e.rise <= 0 && e.t > 0) e.state = "gone"; }
+        if(e.flashT > 0) e.flashT--;
+        continue;
+      }
+      if(e.kind === "ufo"){
+        if(e.state === "in"){
+          if(!e.target || e.target.state === "dead" || e.target.state === "gone"){ const l = liveDeer(); e.target = l.length ? l[Math.floor(R() * l.length)] : null; }
+          if(!e.target){ if(e.life > 400) e.state = "leave"; continue; }
+          const t = e.target, hy = Math.max(16, groundY(t.z) - 30 * scaleAt(t.z) - 8);
+          e.x += Math.max(-.6, Math.min(.6, t.x - e.x)) * 1; e.y += (hy - e.y) * .05;
+          if(Math.abs(t.x - e.x) < 2 && Math.abs(hy - e.y) < 2){ e.state = "beam"; e.beamOn = true; t.state = "beam"; t.hop = 0; t.hopV = 0; say(t, pick(LINES.beam), 140); }
+        } else if(e.state === "beam"){
+          const t = e.target;
+          if(!t || t.state !== "beam"){ e.beamOn = false; e.state = "leave"; continue; }
+          t.hop += 5 * DT; t.x += (e.x - t.x) * .05;
+          if(groundY(t.z) - t.hop < e.y + 6){ t.state = "gone"; t.abducted = true; e.beamOn = false; e.state = "leave"; if(cfg.mode === "solo") S.tally[t.slot] = "abducted"; }
+        } else if(e.state === "leave"){ e.y -= 30 * DT; e.x += 10 * DT; if(e.y < -15) e.state = "gone"; }
         continue;
       }
       // deer
+      if(e.state === "beam") continue;
       let v = e.speed;
       if(e.state === "bolt") v *= 1.9;
       if(e.jukeT > 0){ e.jukeT--; v *= 1.8; }
@@ -302,14 +613,13 @@ function Sim(cfg){
       if(e.style === "sprint" && e.hop <= 0 && R() < .03) e.hopV = 14 + R() * 8;
       if(e.hopV || e.hop > 0){ e.hop += e.hopV * DT; e.hopV -= 60 * DT; if(e.hop <= 0){ e.hop = 0; e.hopV = 0; } }
       e.x += e.dir * v * DT; e.phase += v ? .12 + v * .012 : 0;
-      // bounce off an edge once they've been on the field a while, unless they're bolting
       if(e.state === "run" && e.life > 60 && (e.x < 4 && e.dir < 0 || e.x > W - 4 && e.dir > 0) && e.life < 260) e.dir *= -1;
       if(e.state === "run" && e.life > 600) bolt(e);
       if(e.x < -14 || e.x > W + 14){ e.state = "gone"; escaped(e); }
     }
     if(S.shells <= 0) for(const e of S.ents) if(e.kind === "deer" && (e.state === "run" || e.state === "wait")) bolt(e, true);
     stepFx();
-    if(!active) endWave();
+    if(!active && !S.busted) endWave();
   };
   function bolt(e, laugh){
     if(e.state === "wait"){ e.state = "gone"; escaped(e); return; }
@@ -318,8 +628,13 @@ function Sim(cfg){
   }
   function escaped(e){
     if(e.kind !== "deer") return;
-    if(S.cfg.mode === "solo"){ S.tally[e.slot] = "miss"; }
+    if(S.cfg.mode === "solo"){ if(!S.tally[e.slot]) S.tally[e.slot] = "miss"; }
     else if(S.pts[e.id] != null) S.pts[e.id] += 100;
+  }
+  function steal(e){
+    e.state = "dead"; e.fallT = 0; e.hop = 0; blood(e); say(e, pick(LINES.hit), 110); e.stolen = true;
+    if(S.cfg.mode === "solo") S.tally[e.slot] = "stolen";
+    S.floats.push({x:e.x, y:groundY(e.z) + 4, t:"STOLEN!", l:70, bad:true});
   }
   function endWave(){
     if(S.cfg.mode !== "solo" && S.waveKills && S.waveKills === S.ents.filter(e => e.kind === "deer").length) S.hpts += 200;
@@ -327,57 +642,103 @@ function Sim(cfg){
     if(S.wave + 1 >= S.waves.length){ S.done = true; S.gap = 0; }
   }
   function stepFx(){
-    for(const p of S.parts){ p.x += p.vx * DT; p.y += p.vy * DT; p.vy += 70 * DT; p.l--; if(p.y > p.gy){ p.l = 0; S.pools.push({x:p.x, y:p.gy, r:.5 + Math.random() * .8}); } }
+    for(const p of S.parts){ p.x += p.vx * DT; p.y += p.vy * DT; p.vy += (p.smoke ? -6 : 70) * DT; p.l--; if(!p.smoke && !p.puff && p.y > p.gy){ p.l = 0; S.pools.push({x:p.x, y:p.gy, r:.5 + Math.random() * .8}); } }
     S.parts = S.parts.filter(p => p.l > 0);
     for(const f of S.floats){ f.y -= 6 * DT; f.l--; }
     S.floats = S.floats.filter(f => f.l > 0);
     if(S.pools.length > 160) S.pools.splice(0, S.pools.length - 160);
   }
-  function blood(e){
+  function blood(e, big){
     const s = scaleAt(e.z), cx = e.x, cy = groundY(e.z) - 8 * s - e.hop, gy = groundY(e.z) + .5;
-    for(let i = 0; i < 26; i++){
-      const a = Math.random() * Math.PI * 2, sp = 6 + Math.random() * 22;
-      S.parts.push({x:cx, y:cy, vx:Math.cos(a) * sp, vy:Math.sin(a) * sp - 12, l:50 + Math.random() * 30, gy: gy + Math.random() * 2, r:.35 + Math.random() * .5 * s});
+    for(let i = 0; i < (big ? 44 : 28); i++){
+      const a = Math.random() * TAU, sp = 6 + Math.random() * (big ? 30 : 22);
+      S.parts.push({x:cx, y:cy, vx:Math.cos(a) * sp, vy:Math.sin(a) * sp - 12, l:50 + Math.random() * 30, gy: gy + Math.random() * 2, r:.3 + Math.random() * .55 * s});
     }
   }
-  S.kill = (e) => {
-    e.state = "dead"; e.fallT = 0; e.hop = 0; e.hopV = 0; blood(e); say(e, pick(LINES.hit), 130); S.waveKills++;
+  function puff(x, y, col){ for(let i = 0; i < 16; i++){ const a = Math.random() * TAU, sp = 4 + Math.random() * 10; S.parts.push({x, y, vx:Math.cos(a) * sp, vy:Math.sin(a) * sp, l:40, r:.5 + Math.random() * .6, puff:true, col}); } }
+  function smoke(x, y){ for(let i = 0; i < 24; i++) S.parts.push({x: x + (Math.random() - .5) * 4, y, vx:(Math.random() - .5) * 4, vy:-4 - Math.random() * 6, l:90 + Math.random() * 60, r:1 + Math.random() * 1.5, smoke:true}); }
+  S.kill = (e, zone) => {
+    e.state = "dead"; e.fallT = 0; e.hop = 0; e.hopV = 0; blood(e, zone === "head"); S.waveKills++;
+    say(e, pick(zone === "head" ? LINES.head : zone === "heart" ? LINES.heart : LINES.hit), 130);
+    const mult = zone === "head" ? 3 : zone === "heart" ? 2 : 1, label = zone === "head" ? "HEADSHOT! " : zone === "heart" ? "HEART SHOT! " : "";
     if(S.cfg.mode === "solo"){
-      S.tally[e.slot] = "hit"; const p = 100 * S.cfg.level + (e.buck ? 50 * S.cfg.level : 0); S.score += p;
-      S.floats.push({x:e.x, y:groundY(e.z) - 16, t:"+" + p, l:60});
-    } else { S.alive.delete(e.id); S.hpts += 100; S.floats.push({x:e.x, y:groundY(e.z) - 16, t:"+100", l:60}); }
+      S.tally[e.slot] = "hit";
+      const p = Math.round((100 + (e.buck ? 50 : 0)) * lv * mult * (e.golden ? 5 : 1)); S.score += p;
+      S.floats.push({x:e.x, y:groundY(e.z) + 4, t:(e.golden ? "GOLDEN! " : "") + label + "+" + p, l:75, big: mult > 1 || e.golden});
+    } else {
+      S.alive.delete(e.id); S.hpts += 100 * mult;
+      S.floats.push({x:e.x, y:groundY(e.z) + 4, t:label + "+" + 100 * mult, l:75, big: mult > 1});
+    }
   };
-  // where a shot lands; force = the list of deer the hunter hit at this tick (for replays)
+  function penalty(e, key, lines){
+    const p = (PENALTY[key] || 200) * lv;
+    S.score = Math.max(0, S.score - p);
+    S.floats.push({x:e.x, y:(e.kind === "critter" && e.sub === "eagle" ? e.y + 5 : e.kind === "darren" ? bushY() - 4 : groundY(Math.min(1, e.z)) + 3), t:"−" + p, l:75, bad:true});
+    say(e, pick(lines), 140);
+    if(S.cfg.mode !== "solo") return;
+    S.strikes++;
+    if(S.strikes >= MAX_STRIKES && !S.busted){
+      S.busted = true;
+      const fromLeft = e.x > W / 2;
+      S.ents.push({id:"dnr", kind:"dnr", x: fromLeft ? -10 : W + 10, z:.75, dir: fromLeft ? 1 : -1, state:"walk", phase:0, t:0, talkT:0, talk:"", hop:0, life:0});
+      for(const d of S.ents) if(d.kind === "deer" && (d.state === "run" || d.state === "wait")) bolt(d, true);
+    } else S.floats.push({x:W / 2, y:horizon() - 14, t:"⚠ " + (LINES.strike[S.strikes - 1] || "Careful…"), l:110, small:true});
+  }
+  // where a shot lands: which thing (and which part of a deer) gets hit; force = deer the hunter hit at this tick (for replays)
+  function hitTest(x, y){
+    const live = S.ents.filter(e => ["run", "bolt", "walk", "beam", "pop", "aim", "in"].includes(e.state)).sort((a, b) => b.z - a.z);
+    for(const e of live){
+      if(e.kind === "ufo"){ if(((x - e.x) / 9.5) ** 2 + ((y - e.y + 1) / 4.2) ** 2 < 1) return {e}; continue; }
+      if(e.kind === "darren"){ const p = darrenPos(e); if(Math.abs(x - p.x) < 3.6 && y > p.y - 23 && y < bushY() - 3) return {e}; continue; }
+      if(inBush(x, y)) continue;
+      const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
+      if(e.kind === "gary"){ if(Math.abs(x - e.x) < (e.atv ? 7 : 3.4) * s && y < gy + 1 && y > gy - 22 * s) return {e}; continue; }
+      if(e.kind === "critter"){
+        if(e.sub === "eagle"){ if(((x - e.x) / 7) ** 2 + ((y - e.y) / 4) ** 2 < 1) return {e}; continue; }
+        const box = {moose:[0, -14, 11, 7.5], cow:[1, -9, 9, 5], skunk:[-1, -3.5, 5, 3.4], porcupine:[0, -3, 4.6, 3.2], squatch:[0, -14, 4.6, 13]}[e.sub];
+        const cx = e.x + e.dir * box[0] * s, cy = gy + box[1] * s;
+        if(((x - cx) / (box[2] * s)) ** 2 + ((y - cy) / (box[3] * s)) ** 2 < 1) return {e};
+        continue;
+      }
+      // deer: head, then heart (just behind the front leg), then the rest of the body
+      const hx = e.x + e.dir * 9.8 * s, hy = gy - 14.8 * s;
+      if(Math.hypot(x - hx, y - hy) < 2.9 * s) return {e, zone:"head"};
+      const kx = e.x + e.dir * 3.9 * s, ky = gy - 7.6 * s;
+      if(Math.hypot(x - kx, y - ky) < 2.1 * s) return {e, zone:"heart"};
+      if(((x - e.x) / (7.6 * s)) ** 2 + ((y - (gy - 8.4 * s)) / (4.3 * s)) ** 2 < 1 || Math.hypot(x - (e.x + e.dir * 6.5 * s), y - (gy - 11.5 * s)) < 2.2 * s) return {e, zone:"body"};
+    }
+    return null;
+  }
   S.shoot = (x, y, force) => {
-    if(S.done || S.gap > 0 || S.shells <= 0) return null;
+    if(S.done || S.gap > 0 || S.shells <= 0 || S.busted) return null;
     S.shells--; S.flash = 4; S.shots.push([S.tick, +x.toFixed(1), +y.toFixed(1)]);
     S.floats.push({x, y, t:"✕", l:16, mark:true});
-    const live = S.ents.filter(e => e.state === "run" || e.state === "bolt" || e.state === "walk").sort((a, b) => b.z - a.z);
-    let target = null;
-    if(force){ target = live.find(e => force.includes(e.id)) || null; }
-    else if(!inBush(x, y)){
-      for(const e of live){
-        const s = scaleAt(e.z), gy = groundY(e.z) - e.hop;
-        if(e.kind === "gary"){ if(Math.abs(x - e.x) < 3.4 * s && y < gy + 1 && y > gy - 21 * s) { target = e; break; } continue; }
-        const bx = e.x, by = gy - 8.2 * s, hx = e.x + e.dir * 9.5 * s, hy = gy - 14.6 * s;
-        if(((x - bx) / (7.6 * s)) ** 2 + ((y - by) / (4.4 * s)) ** 2 < 1 || Math.hypot(x - hx, y - hy) < 3.4 * s){ target = e; break; }
+    let h = hitTest(x, y);
+    if(force){ const t = S.ents.find(e => force.includes(e.id) && e.kind === "deer" && (e.state === "run" || e.state === "bolt" || e.state === "beam")); h = t ? {e:t, zone: h && h.e === t ? h.zone : "body"} : null; }
+    const e = h && h.e;
+    if(e){
+      if(e.kind === "deer"){ S.kill(e, h.zone); S.hits.push([e.id, S.tick]); }
+      else if(e.kind === "gary"){ e.state = "stomp"; e.hatOff = true; e.fallT = 0; e.dir = e.x < W / 2 ? -1 : 1; penalty(e, "gary", LINES.garyHit); }
+      else if(e.kind === "darren"){ e.state = "hit"; e.hatOff = true; e.t = 1; penalty(e, "darren", LINES.darrenHit); }
+      else if(e.kind === "ufo"){
+        e.state = "down"; e.fallT = 0; e.beamOn = false; say(e, pick(LINES.ufoHit), 100);
+        if(e.target && e.target.state === "beam"){ e.target.state = "run"; e.target.hopV = 0; say(e.target, "I'm free! Thanks… wait, YOU?", 100); }
+        const p = 500 * lv; S.score += p; S.floats.push({x:e.x, y:e.y + 6, t:"UFO DOWN! +" + p, l:80, big:true}); smoke(e.x, e.y);
+      } else if(e.kind === "critter"){
+        e.state = "flee"; e.puff = 40; e.dir = e.x < W / 2 ? -1 : 1;
+        if(e.sub === "skunk") S.stink = 200;
+        puff(e.x, e.sub === "eagle" ? e.y : groundY(e.z) - 4 * scaleAt(e.z), e.sub === "eagle" ? "#fafafa" : e.sub === "porcupine" ? "#d7ccc8" : "#fff");
+        penalty(e, e.sub, LINES[e.sub]);
       }
-    }
-    if(target){
-      if(target.kind === "gary"){
-        target.state = "stomp"; target.hatOff = true; target.fallT = 0; target.dir = target.x < W / 2 ? -1 : 1; say(target, pick(LINES.garyHit), 140);
-        const p = 300 * S.cfg.level; S.score = Math.max(0, S.score - p); S.floats.push({x:target.x, y:groundY(target.z) + 3, t:"−" + p, l:70, bad:true});
-      } else { S.kill(target); S.hits.push([target.id, S.tick]); }
     } else {
       if(inBush(x, y)) S.floats.push({x, y: y - 4, t: pick(LINES.shrub), l:70, small:true});
-      // near misses: deer that dodge get points (party) and something to say
-      for(const e of live){
-        if(e.kind !== "deer") continue;
-        const s = scaleAt(e.z), d = Math.hypot(x - e.x, y - (groundY(e.z) - 9 * s - e.hop));
-        if(d < 14 * s){ if(S.dodges[e.id] != null){ S.dodges[e.id]++; S.pts[e.id] += 25; } if(!(e.talkT > 40)) say(e, pick(LINES.dodge), 70); }
+      for(const d of S.ents){
+        if(d.kind !== "deer" || !(d.state === "run" || d.state === "bolt")) continue;
+        const s = scaleAt(d.z), dd = Math.hypot(x - d.x, y - (groundY(d.z) - 9 * s - d.hop));
+        if(dd < 14 * s){ if(S.dodges[d.id] != null){ S.dodges[d.id]++; S.pts[d.id] += 25; } if(!(d.talkT > 40)) say(d, pick(LINES.dodge), 70); }
       }
     }
-    return target;
+    return e;
   };
   S.juke = (id) => {
     const e = S.ents.find(x => x.id === id && (x.state === "run" || x.state === "bolt"));
@@ -390,28 +751,63 @@ function render(S, opts){
   ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.drawImage(bg, 0, 0);
   ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
-  if(!S) { drawBushes(ctx); return; }
-  for(const p of S.pools){ ctx.fillStyle = "rgba(120,0,0,.85)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, Math.PI * 2); ctx.fill(); }
-  const order = S.ents.filter(e => e.state !== "wait" && e.state !== "gone").sort((a, b) => a.z - b.z);
-  for(const e of order) e.kind === "gary" ? drawGary(ctx, e) : drawDeer(ctx, e, S.tick);
-  for(const p of S.parts){ ctx.fillStyle = "#b71c1c"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2); ctx.fill(); }
-  drawBushes(ctx);
+  // drifting clouds
+  const T = THEMES[theme];
+  for(const c of clouds){
+    c.x += c.v * DT; if(c.x > W + 30) c.x = -30;
+    const cy = Math.min(c.y, horizon() - 22);
+    ctx.fillStyle = T.cloud;
+    for(let i = 0; i < 5; i++){ ctx.beginPath(); ctx.ellipse(c.x + (i - 2) * c.w * .22, cy - Math.sin(i * 1.3) * c.w * .08, c.w * .24, c.w * .14, 0, 0, TAU); ctx.fill(); }
+  }
+  if(!S){ ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fg, 0, 0); return; }
+  for(const p of S.pools){ ctx.fillStyle = "rgba(120,0,0,.85)"; ctx.beginPath(); ctx.ellipse(p.x, p.y, p.r * 1.6, p.r * .6, 0, 0, TAU); ctx.fill(); }
+  const vis = S.ents.filter(e => e.state !== "wait" && e.state !== "gone");
+  const ground = vis.filter(e => e.kind === "deer" || e.kind === "gary" || e.kind === "dnr" || (e.kind === "critter" && e.sub !== "eagle")).sort((a, b) => a.z - b.z);
+  for(const e of ground) e.kind === "deer" ? drawDeer(ctx, e) : e.kind === "gary" ? drawGary(ctx, e) : e.kind === "dnr" ? drawDnr(ctx, e) : drawCritter(ctx, e);
+  for(const p of S.parts){
+    if(p.smoke){ ctx.fillStyle = "rgba(90,90,90," + Math.min(.5, p.l / 200) + ")"; ctx.beginPath(); ctx.arc(p.x, p.y, p.r * (2 - p.l / 150), 0, TAU); ctx.fill(); continue; }
+    ctx.fillStyle = p.puff ? p.col : "#b71c1c"; ctx.globalAlpha = p.puff ? p.l / 40 : 1; ctx.beginPath(); ctx.arc(p.x, p.y, p.r, 0, TAU); ctx.fill(); ctx.globalAlpha = 1;
+  }
+  for(const e of vis) if(e.kind === "darren") drawDarren(ctx, e);
+  ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.drawImage(fg, 0, 0); ctx.setTransform(dpr * k, 0, 0, dpr * k, 0, 0);
+  if(S.fog){
+    ctx.save(); ctx.beginPath(); ctx.rect(0, horizon() - 8, W, nearY() - horizon() + 20); ctx.clip();
+    for(let i = 0; i < 6; i++){
+      const fx = ((S.tick * (.05 + i * .02) + i * 37) % 160) - 30, fy = horizon() + 4 + i * (nearY() - horizon()) / 6;
+      const fgr = ctx.createRadialGradient(fx, fy, 2, fx, fy, 40); fgr.addColorStop(0, "rgba(235,238,240,.6)"); fgr.addColorStop(1, "rgba(235,238,240,0)");
+      ctx.fillStyle = fgr; ctx.fillRect(fx - 40, fy - 40, 80, 80);
+    }
+    ctx.fillStyle = "rgba(225,230,232,.25)"; ctx.fillRect(0, horizon() - 10, W, nearY() - horizon() + 20);
+    ctx.restore();
+  }
+  for(const e of vis) if(e.kind === "dnr" && S.fog) drawDnr(ctx, e);
+  if(theme === "night"){ ctx.fillStyle = "rgba(4,8,30,.35)"; ctx.fillRect(0, 0, W, H); }
+  for(const e of vis){ if(e.kind === "ufo") drawUfo(ctx, e); else if(e.kind === "critter" && e.sub === "eagle") drawCritter(ctx, e); }
   // names (party) and speech
-  for(const e of order){
-    const s = scaleAt(e.z), top = groundY(e.z) - e.hop - (e.kind === "gary" ? 23 : 18) * s;
-    if(e.n && e.state !== "dead" || e.kind === "gary"){
-      const label = e.kind === "gary" ? "Uncle Gary" : e.n + (opts && opts.me === e.id ? " (you)" : "");
+  for(const e of vis){
+    let top;
+    if(e.kind === "ufo") top = e.y - 6;
+    else if(e.kind === "darren") top = darrenPos(e).y - 25;
+    else if(e.kind === "critter" && e.sub === "eagle") top = e.y - 4;
+    else { const s = scaleAt(e.z); top = groundY(e.z) - e.hop - ({gary:24, dnr:24, critter: e.sub === "moose" ? 28 : e.sub === "squatch" ? 30 : e.sub === "cow" ? 16 : 8}[e.kind] || 18) * s; }
+    if((e.n && e.state !== "dead") || e.kind === "gary" || e.kind === "darren" || e.kind === "dnr"){
+      const label = e.kind === "gary" ? "Uncle Gary" : e.kind === "darren" ? "Cousin Darren" : e.kind === "dnr" ? "Conservation Officer" : e.n + (opts && opts.me === e.id ? " (you)" : "");
       ctx.font = "800 2.8px system-ui,sans-serif"; ctx.textAlign = "center"; ctx.lineWidth = .6; ctx.strokeStyle = "rgba(0,0,0,.6)"; ctx.fillStyle = opts && opts.me === e.id ? "#ffcc80" : "#fff";
-      ctx.strokeText(label, e.x, top - 1); ctx.fillText(label, e.x, top - 1);
+      if(e.kind !== "darren" || e.rise > .5){ ctx.strokeText(label, e.x, top - 1); ctx.fillText(label, e.x, top - 1); }
     }
     if(e.talkT > 0 && e.talk) bubble(ctx, e.x, top - 3.5, e.talk);
   }
   for(const f of S.floats){
     ctx.textAlign = "center"; ctx.textBaseline = "middle";
-    if(f.mark){ ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = .5; ctx.beginPath(); ctx.arc(f.x, f.y, 2.5 + (16 - f.l) * .15, 0, Math.PI * 2); ctx.stroke(); continue; }
-    ctx.font = (f.small ? "700 3px " : "900 4.4px ") + "system-ui,sans-serif"; ctx.lineWidth = .7; ctx.strokeStyle = "rgba(0,0,0,.7)";
-    ctx.fillStyle = f.bad ? "#ff8a65" : f.small ? "#fff" : "#ffd54f"; ctx.strokeText(f.t, f.x, f.y); ctx.fillText(f.t, f.x, f.y);
+    if(f.mark){ ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = .5; ctx.beginPath(); ctx.arc(f.x, f.y, 2.5 + (16 - f.l) * .15, 0, TAU); ctx.stroke(); continue; }
+    ctx.font = (f.small ? "700 3px " : f.big ? "900 5.2px " : "900 4.4px ") + "system-ui,sans-serif"; ctx.lineWidth = .7; ctx.strokeStyle = "rgba(0,0,0,.7)";
+    ctx.fillStyle = f.bad ? "#ff8a65" : f.small ? "#fff" : f.big ? "#fff176" : "#ffd54f";
+    const hw = ctx.measureText(f.t).width / 2 + 1, fx = Math.max(hw, Math.min(W - hw, f.x)); ctx.strokeText(f.t, fx, f.y); ctx.fillText(f.t, fx, f.y);
   }
+  if(S.stink > 0){ ctx.fillStyle = "rgba(120,170,40," + Math.min(.4, S.stink / 300) + ")"; ctx.fillRect(0, 0, W, H);
+    ctx.strokeStyle = "rgba(90,140,30," + Math.min(.6, S.stink / 200) + ")"; ctx.lineWidth = .6;
+    for(let i = 0; i < 5; i++){ const x = 12 + i * 19, y = H * .55 + Math.sin(S.tick * .05 + i) * 4; ctx.beginPath(); for(let j = 0; j < 12; j++) ctx.lineTo(x + Math.sin(j + S.tick * .1) * 1.5, y - j * 2); ctx.stroke(); } }
+  if(S.busted){ const on = (S.tick >> 4) % 2; ctx.fillStyle = on ? "rgba(255,40,40,.16)" : "rgba(40,90,255,.16)"; ctx.fillRect(0, 0, W, H); }
   if(S.flash > 0){ ctx.fillStyle = "rgba(255,255,240," + S.flash * .09 + ")"; ctx.fillRect(0, 0, W, H); }
 }
 
@@ -419,11 +815,11 @@ function render(S, opts){
 function bang(){}
 
 // ---------- running state ----------
-let sim = null, mode = "menu", loopOn = false, acc = 0, lastT = 0, level = 1, total = 0, onDone = null, replay = null, myDeer = null;
+let sim = null, mode = "menu", loopOn = false, acc = 0, lastT = 0, level = 1, total = 0, strikes = 0, onDone = null, replay = null, myDeer = null, paused = false;
 function hud(){
   const S = sim;
   $("gmScore").innerHTML = "<small>Score</small>" + (mode === "solo" ? total + (S ? S.score : 0) : mode === "hunt" && S ? S.hpts : party_.myPts());
-  $("gmLevel").textContent = mode === "solo" ? "Level " + level : mode === "hunt" ? "You're the hunter" : mode === "deer" ? "You're a deer" : mode === "watch" ? "Replay" : "";
+  $("gmLevel").textContent = mode === "solo" ? "Level " + level + (S && S.strikes ? " · ⚠ " + S.strikes + "/" + MAX_STRIKES : "") : mode === "hunt" ? "You're the hunter" : mode === "deer" ? "You're a deer" : mode === "watch" ? "Replay" : "";
   $("gmLevel").hidden = !$("gmLevel").textContent;
   const sh = $("gmShells"), ta = $("gmTally");
   const showSh = S && (mode === "solo" || mode === "hunt" || mode === "watch");
@@ -434,6 +830,7 @@ function hud(){
 function frame(t){
   if(!loopOn) return;
   const dt = Math.min(.25, (t - (lastT || t)) / 1000); lastT = t; acc += dt;
+  if(paused) acc = 0;
   while(acc >= DT){
     acc -= DT;
     if(sim && sim.done){ sim.step(); continue; }
@@ -452,7 +849,7 @@ function frame(t){
 function startLoop(){ if(loopOn) return; loopOn = true; lastT = 0; requestAnimationFrame(frame); }
 
 cv.addEventListener("pointerdown", ev => {
-  if(!sim || replay || !(mode === "solo" || mode === "hunt")) return;
+  if(!sim || replay || paused || !(mode === "solo" || mode === "hunt")) return;
   const r = cv.getBoundingClientRect(), x = (ev.clientX - r.left) / k, y = (ev.clientY - r.top) / k;
   if(sim.done || sim.gap > 0 || sim.shells <= 0) return;
   bang(); sim.shoot(x, y);
@@ -466,33 +863,44 @@ function toast(html, ms){
 }
 
 // ---------- solo ----------
-function soloStart(lv){
-  mode = "solo"; level = lv; replay = null; myDeer = null; juke.hidden = true;
-  if(lv === 1) total = 0;
-  sim = new Sim({mode:"solo", seed: (Math.random() * 4294967296) >>> 0, level: lv});
-  hideScr();
-  const q = sim.quota;
-  const t = toast("Level " + lv + " — bag " + q + " of 10 · watch out for Uncle Gary" + (lv >= 2 ? "" : "… eventually"), 2600);
+// a checkpoint at the start of every level, so a run can be picked up again after closing the game or the app
+const saveRun = () => ls.set("deerRun", {level, total, strikes, t: Date.now()});
+const clearRun = () => { try{ localStorage.removeItem("deerRun"); }catch(e){} };
+function soloStart(lv, carry){
+  mode = "solo"; level = lv; replay = null; myDeer = null; juke.hidden = true; paused = false;
+  if(carry){ total = carry.total || 0; strikes = carry.strikes || 0; }
+  else if(lv === 1){ total = 0; strikes = 0; }
+  const info = lvInfo(lv); setTheme(info.theme);
+  sim = new Sim({mode:"solo", seed: (Math.random() * 4294967296) >>> 0, level: lv, strikes});
+  saveRun(); hideScr();
+  toast("<b>Level " + lv + " · " + esc(lv > LEVELS.length ? info.name + " " + (lv - LEVELS.length + 1) : info.name) + "</b><br>Bag " + sim.quota + " of 10. " + esc(info.tip), 3800);
   onDone = () => soloEnd();
 }
 function soloEnd(){
-  const S = sim, hits = S.tally.filter(x => x === "hit").length;
-  if(hits >= S.quota){
+  const S = sim, hits = S.tally.filter(x => x === "hit").length, lost = S.tally.filter(x => x === "stolen" || x === "abducted").length;
+  const need = Math.max(3, S.quota - Math.floor(lost / 2));
+  strikes = S.strikes;
+  if(S.busted){ total += S.score; S.score = 0; gameOver("busted"); return; }
+  if(hits >= need){
     let bonus = hits === 10 ? 1000 * level : 0;
     total += S.score + bonus; S.score = 0;
-    show(`<h2>Level ${level} cleared</h2><p>${hits} of 10 bagged.${bonus ? " <b>Perfect! +" + bonus + "</b>" : ""}</p>
-      <p class="sub">${esc(pick(LINES.pass))}</p><p><b>Score: ${total}</b></p>
+    level++; saveRun(); level--;   // if they close now, Continue starts the next level
+    show(`<h2>Level ${level} cleared</h2><p>${hits} of 10 bagged.${bonus ? " <b>Perfect! +" + bonus + "</b>" : ""}${lost ? ` ${lost} lost to ${S.tally.includes("abducted") ? "Darren and the aliens" : "Darren"}.` : ""}</p>
+      <p class="sub">${esc(pick(LINES.pass))}</p><p><b>Score: ${total}</b>${strikes ? ` · ⚠ ${strikes} of ${MAX_STRIKES} strikes` : ""}</p>
+      <p class="sub">Next up: ${esc(lvInfo(level + 1).name)}</p>
       <button class="gb go" id="gNext">Level ${level + 1}</button><button class="gb alt" id="gQuit">Back to camp</button>`);
     $("gNext").onclick = () => soloStart(level + 1);
-    $("gQuit").onclick = () => gameOver(true);
-  } else { total += S.score; S.score = 0; gameOver(false, hits, S.quota); }
+    $("gQuit").onclick = () => { level++; menu(); };
+  } else { total += S.score; S.score = 0; gameOver("fail", hits, need); }
 }
-function gameOver(quit, hits, quota){
+function gameOver(why, hits, quota){
+  clearRun(); const quit = why === "quit";
   const list = ls.get("deerHi", []);
   const name = ls.get("deerName", "") || (party_.me().n || "");
   const qualifies = total > 0 && (list.length < 10 || total > list[list.length - 1].s);
-  show(`<h2>${quit ? "Packed it in" : "Season's over"}</h2>
-    ${quit ? "" : `<p>Only ${hits} of 10 — you needed ${quota}. ${esc(pick(LINES.fail))}</p>`}
+  show(`<h2>${why === "busted" ? "Busted by the conservation officer" : quit ? "Packed it in" : "Season's over"}</h2>
+    ${why === "busted" ? `<p>${MAX_STRIKES} things that weren't deer. Your licence is suspended, your gun's in the truck, and Gary's telling everyone.</p>`
+      : quit ? "" : `<p>Only ${hits} of 10 — you needed ${quota}. ${esc(pick(LINES.fail))}</p>`}
     <p><b>Final score: ${total}</b> · reached level ${level}</p>
     ${qualifies ? `<h3>New high score — your name</h3><input id="gName" maxlength="16" value="${esc(name)}" placeholder="Your name">` : ""}
     <button class="gb go" id="gAgain">Play again</button><button class="gb alt" id="gHome">Main menu</button>`);
@@ -515,15 +923,18 @@ function highScores(){
 // ---------- menu ----------
 function menu(){
   mode = "menu"; sim = null; replay = null; myDeer = null; juke.hidden = true; onDone = null;
+  paused = false;
   if(mp.inLobby) mpBye();
-  const inParty = !!party_.me().code;
+  const inParty = !!party_.me().code, run = ls.get("deerRun", null);
   show(`<h1>OH DEER!</h1>
-    <p class="sub">For when the real ones won't show up. Tap to shoot. Don't shoot Uncle Gary.</p>
-    <button class="gb go" id="gSolo">Hunt solo</button>
+    <p class="sub">For when the real ones won't show up. Tap to shoot. Head and heart shots pay extra. Shoot ${MAX_STRIKES} things that aren't deer and the conservation officer shows up.</p>
+    ${run ? `<button class="gb go" id="gCont">Continue — level ${run.level} · score ${run.total}</button>` : ""}
+    <button class="gb ${run ? "alt" : "go"}" id="gSolo">${run ? "New hunt" : "Hunt solo"}</button>
     <button class="gb" id="gParty">${inParty ? "Play with the party" : "Play with the party (join one first)"}</button>
     <button class="gb alt" id="gHi">Trophy wall</button>
     <p class="sub" style="margin-top:12px">Party play: one hunter, everyone else is a deer. Drop in or out any time — the best deer each round becomes the next hunter.</p>`);
   $("gSolo").onclick = () => soloStart(1);
+  if(run) $("gCont").onclick = () => soloStart(run.level, run);
   $("gParty").onclick = () => inParty ? mpEnter() : (closeGame(), document.getElementById("party").click());
   $("gHi").onclick = highScores;
 }
@@ -611,6 +1022,7 @@ function countdown(ms, label, then){
   clearTimeout(mp.timer); tick();
 }
 function runHunter(wait){
+  setTheme("dawn");
   mode = "hunt"; myDeer = null; replay = null; juke.hidden = true; sim = null;
   countdown(wait, {mode:"hunt", title:"Get ready, hunter", sub:"Three waves. Every deer is a real person. They can juke. Don't hit Gary."}, () => {
     const R = mp.round;
@@ -657,6 +1069,7 @@ function resultScreen(){
   $("gLobby").onclick = () => lobby();
 }
 function watchReplay(res){
+  setTheme("dawn");
   mode = "watch"; hideScr();
   const deer = res.deer.map(d => ({id:d[0], n:d[1], style:d[2], line:d[3]}));
   replay = {shots: res.shots || [], jukes: res.jukes || [], hits: res.hits || []};
@@ -666,6 +1079,7 @@ function watchReplay(res){
 }
 // a deer's own view: their deer runs live and they get three jukes; the hunter's shots show up in the replay afterwards
 function runDeer(m, delay){
+  setTheme("dawn");
   const me = party_.me();
   mode = "deer"; replay = null; sim = null; myDeer = me.id;
   const plan = myPlan();
@@ -741,17 +1155,33 @@ function onGame(m){
 }
 function applyResultQuiet(res, hid, hn){ const keep = mode; applyResult(res, hid, hn); if(keep === "solo"){ mode = "solo"; hideScr(); } }
 
+// ---------- pause / resume (solo) ----------
+function pause(){
+  if(mode !== "solo" || !sim || sim.done || paused) return;
+  paused = true;
+  show(`<h2>Paused</h2><p>Level ${level} · score ${total + sim.score}${sim.strikes ? ` · ⚠ ${sim.strikes} of ${MAX_STRIKES} strikes` : ""}</p>
+    <p class="sub">The deer are waiting. Suspiciously.</p>
+    <button class="gb go" id="gResume">Resume</button><button class="gb alt" id="gMenu">Main menu</button>`);
+  $("gResume").onclick = () => { paused = false; lastT = 0; hideScr(); };
+  $("gMenu").onclick = menu;   // the level checkpoint is kept, so Continue picks it back up
+}
+document.addEventListener("visibilitychange", () => { if(document.visibilityState === "hidden" && !root.hidden) pause(); });
+
 // ---------- open / close ----------
 function openGame(){
   if(typeof setPanel === "function") setPanel("");
   const sh = document.getElementById("sheet"); if(sh) sh.hidden = true;
   const aim = document.getElementById("aimCancel"); if(aim && !document.getElementById("aimCard").hidden) aim.click();
-  root.hidden = false; resize(); startLoop(); menu();
+  root.hidden = false; resize(); startLoop();
+  if(mode === "solo" && sim && !sim.done){ paused = false; pause(); }   // back from the map: pick up right where you left off
+  else menu();
 }
 function closeGame(){
   if(mp.inLobby) mpBye();
   clearTimeout(mp.timer); clearTimeout(mp.wait);
-  root.hidden = true; loopOn = false; sim = null; mode = "menu"; replay = null;
+  root.hidden = true; loopOn = false;
+  if(mode === "solo" && sim && !sim.done){ paused = true; }   // keep the level as it is for when they come back
+  else { sim = null; mode = "menu"; replay = null; }
   root.querySelectorAll(".gm-toast").forEach(t => t.remove());
 }
 $("gmX").onclick = closeGame;
