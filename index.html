@@ -1442,16 +1442,27 @@ var party = (() => {
   if(st.code) start(st.code);
   setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive(); }, 30000);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
-  addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); storeSync(); } });
+  addEventListener("online", async () => {
+    if(!st.code) return;
+    if(st.leavePending){ try{ await post({id:st.id, leave:true, t:Date.now()}); st.leavePending = false; save(); }catch(e){} }
+    listen(); send(true); flush(); storeSync();
+  });
   return {
     inParty: () => !!st.code,
-    postNow(){ if(st.code){ st.share = true; save(); return send(true).then(() => pending); } return Promise.resolve(null); },
+    isShown: () => !!(st.share && st.saved),
+    postNow(){ if(st.code){ st.share = true; st.leavePending = false; save(); return send(true).then(() => pending); } return Promise.resolve(null); },
     sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del).map(x => Object.assign({shared:true}, x)) : [],
     addMarker(m){ const x = Object.assign({}, m, {by: st.name || "Someone", t: Date.now()}); mergeMarker(x); outbox.push(pm[x.id]); savePm(); flush(); },
     delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
     getDir: () => st.dir,
     setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
     setDirLocal(d){ st.dir = d; save(); draw(); },
+    // take yourself off the map: no direction, no saved location, stop sharing, and tell the party
+    async clearMe(){
+      st.dir = null; st.saved = null; st.share = false; preview = null; save(); draw();
+      if(st.code && key){ try{ await post({id:st.id, leave:true, t:Date.now()}); st.leavePending = false; save(); return true; }catch(e){ st.leavePending = true; save(); return false; } }
+      return null;
+    },
     preview(d, sp, locked){ preview = d; if(sp) previewSpread = sp; previewLocked = !!locked; draw(); },
     getSpread: () => st.spread || 15,
     setSpread(sp){ st.spread = sp; save(); },
@@ -1473,7 +1484,7 @@ function aimRender(){
   aimWidthVal.textContent = (+aimWidth.value * 2) + "°";
   aimSet.textContent = matches ? "Direction set ✓" : set != null ? "Update direction" : "Set direction";
   aimSet.classList.toggle("done", matches);
-  aimClear.disabled = set == null;
+  aimClear.disabled = set == null && !(party.inParty() && party.isShown());
   aimSave.textContent = set != null ? "Save location + direction (" + compassName(set) + ")" : "Save location (no direction)";
   party.preview(aimDraft, +aimWidth.value, matches);   // solid once set, dashed while you're still adjusting
 }
@@ -1533,7 +1544,14 @@ aimSet.onclick = () => {
   showAimBtn(); aimRender();
   aimNote.textContent = "Direction set. Save to share it, or move the slider to change it.";
 };
-aimClear.onclick = () => { party.setDirLocal(null); showAimBtn(); aimRender(); };
+aimClear.onclick = async () => {
+  const sent = await party.clearMe();
+  closeAim(); showAimBtn();
+  if(sent === null) setStatus("ok", "Cleared", "Your shooting direction is removed from the map.");
+  else setStatus("ok", "Removed from the map", sent
+    ? "Your icon and shooting direction are gone for you and your party. Save your location again to reappear."
+    : "Your icon and shooting direction are gone. Your party will see the change when you get signal. Save your location again to reappear.");
+};
 document.getElementById("aimCancel").onclick = closeAim;
 aimSave.onclick = async () => {
   const d = party.getDir();
