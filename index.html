@@ -51,8 +51,10 @@ button.active{background:var(--ink);color:#fff}
 .lgrow .sw{width:28px;height:14px;flex:none}
 .tabs{position:sticky;top:0;background:var(--panel);z-index:1}
 .deerlab{cursor:pointer;background:#b91c1c;color:#fff;font:700 13px system-ui,sans-serif;padding:2px 6px;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
-.pmember{width:30px;height:30px;border-radius:50%;border:3px solid #fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:grid;place-items:center}
-.pmember svg{width:18px;height:18px;fill:#fff}
+.pmember{width:36px;height:36px;border-radius:50%;border:3px solid #16a34a;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:grid;place-items:center;overflow:hidden}
+.avpick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
+.avpick button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;padding:4px;box-shadow:none;border:2px solid #e3e7ea;font-size:11px;background:#fff}
+.avpick button.sel{border-color:var(--ink);background:#e9eef1}
 .mlabel{background:#fff;color:#13242e;font:600 12px system-ui,sans-serif;padding:1px 6px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-230%);display:inline-block}
 .mlabel.stale{color:#6b6b6b}
 .leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
@@ -238,6 +240,7 @@ button.active{background:var(--ink);color:#fff}
   <input type="range" id="aimRange" min="0" max="359" step="1" value="0" aria-label="Direction in degrees">
   <p class="aimnote" id="aimNote">Drag to aim. The dashed wedge on the map shows it live.</p>
   <div class="aimrow"><button id="aimSet" class="primary">Set direction</button><button id="aimClear">Clear</button><button id="aimCancel">Cancel</button></div>
+  <div class="aimrow" style="margin-top:6px"><button id="aimLoc">Save my location only (no direction)</button></div>
 </div>
 <button id="follow" class="fab active" aria-label="Find me"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/><circle cx="12" cy="12" r="8" fill="none"/></svg></button>
   <div class="install" id="install" hidden>
@@ -1023,8 +1026,21 @@ var windLayer = (() => {
 // so the relay (or anyone else) can't read positions. Needs cell signal to send or receive.
 var party = (() => {
   const RELAY = "https://ntfy.sh/";
+  // fun map icons people pick for themselves (drawn in a 32x32 box)
+  const AVATARS = [
+    {n:"Blaze cap", svg:'<circle cx="16" cy="13" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#ea580c"/><path d="M10 11.4c0-4 2.7-6.2 6-6.2s6 2.2 6 6.2z" fill="#f97316"/><path d="M20.5 11h5.5c0 1-1 1.6-2 1.6h-3.5z" fill="#c2410c"/>'},
+    {n:"Antlers", svg:'<path d="M12 9 9 3M9.8 6 6.5 5.2M20 9l3-6M22.2 6l3.3-.8M11 7.6l-1.6-1.2M21 7.6l1.6-1.2" stroke="#7c4a1e" stroke-width="1.6" stroke-linecap="round" fill="none"/><circle cx="16" cy="13.5" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#4d7c0f"/>'},
+    {n:"Toque", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#1d4ed8"/><path d="M10.2 12.4c0-4.4 2.6-6.6 5.8-6.6s5.8 2.2 5.8 6.6z" fill="#dc2626"/><rect x="10" y="11" width="12" height="2.4" rx="1" fill="#fff"/><circle cx="16" cy="4.6" r="2" fill="#fff"/>'},
+    {n:"Cowboy hat", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#92400e"/><path d="M5 11.2c3 1.4 19 1.4 22 0-1 1.8-3 2.4-6 2.4h-10c-3 0-5-.6-6-2.4z" fill="#78350f"/><path d="M11.4 11.4c0-3.6 1-5.6 2.4-5.6 1 0 1.4.8 2.2.8s1.2-.8 2.2-.8c1.4 0 2.4 2 2.4 5.6z" fill="#92400e"/>'},
+    {n:"Camo bucket", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#3f6212"/><path d="M8.6 12.6h14.8l-2-6.4h-10.8z" fill="#65a30d"/><circle cx="12.6" cy="9" r="1.3" fill="#3f6212"/><circle cx="18.6" cy="8.2" r="1.1" fill="#854d0e"/><circle cx="16.2" cy="10.8" r="1" fill="#1a2e05"/>'},
+    {n:"Bearded", svg:'<circle cx="16" cy="13" r="5.5" fill="#f1c7a3"/><path d="M10.6 14c.4 4 2.6 6 5.4 6s5-2 5.4-6c-1.2 1.2-3 1.6-5.4 1.6s-4.2-.4-5.4-1.6z" fill="#7c2d12"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#b91c1c"/><path d="M8 29h16v-2H8z" fill="#111" opacity=".25"/><path d="M10.4 11c0-3.8 2.5-5.8 5.6-5.8s5.6 2 5.6 5.8z" fill="#374151"/>'},
+    {n:"Headlamp", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#0f766e"/><rect x="10.4" y="10" width="11.2" height="2" rx="1" fill="#111827"/><circle cx="16" cy="11" r="2" fill="#fde047" stroke="#111827" stroke-width=".8"/><path d="M18 9.6 24 7M18 12.4l6 2.6" stroke="#fde047" stroke-width="1.1" opacity=".9"/>'},
+    {n:"Ball cap", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#6b7280"/><path d="M10.4 12c0-4 2.5-6.2 5.6-6.2s5.6 2.2 5.6 6.2z" fill="#16a34a"/><path d="M10 11.6h-5c0 1 .8 1.6 2 1.6h3z" fill="#15803d"/>'}
+  ];
+  const avatarSvg = (i, size) => '<svg viewBox="0 0 32 32" width="' + (size || 26) + '" height="' + (size || 26) + '">' + (AVATARS[i] || AVATARS[0]).svg + '</svg>';
+
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
-  let st = {code:"", name:"", share:true, dir:null, id:""};
+  let st = {code:"", name:"", share:true, dir:null, id:"", av:0};
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
@@ -1140,8 +1156,8 @@ var party = (() => {
       const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
       if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale ? 0.12 : 0.3}).addTo(layer);
       if(m.me) continue;
-      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[30,30], iconAnchor:[15,15], popupAnchor:[0,-14],
-        html:'<div class="pmember" style="background:' + col + '"><svg viewBox="0 0 24 24"><circle cx="12" cy="7.5" r="4"/><path d="M4 21c0-4.4 3.6-7.5 8-7.5s8 3.1 8 7.5z"/></svg></div>'})})
+      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[36,36], iconAnchor:[18,18], popupAnchor:[0,-16],
+        html:'<div class="pmember" style="border-color:' + col + '">' + avatarSvg(m.av, 28) + '</div>'})})
         .bindPopup(() => infoHtml(m, false))
         .addTo(layer);
       L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
@@ -1187,7 +1203,7 @@ var party = (() => {
         if(prev && prev.t > m.t) return;
         const num = v => typeof v === "number" && isFinite(v) ? v : null;
         members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
-          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd)};
+          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0};
         saveMembers(); draw();
       }catch(e){}
     };
@@ -1201,7 +1217,7 @@ var party = (() => {
     try{
       await refreshTemp();
       const f = lastFix || {};
-      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
+      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
         acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
         tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null})});
       if(!r.ok) throw new Error(r.status);
@@ -1225,15 +1241,26 @@ var party = (() => {
   }
   const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
 
+  const pickerHtml = () => '<div class="grp" style="padding:0 0 4px">Your map icon</div><div class="avpick">' + AVATARS.map((a, i) =>
+    '<button data-av="' + i + '"' + (i === st.av ? ' class="sel"' : '') + '>' + avatarSvg(i, 30) + esc(a.n) + '</button>').join("") + '</div>';
+  function wirePicker(){
+    sheet.querySelectorAll("[data-av]").forEach(b => b.onclick = () => {
+      st.av = +b.dataset.av; save();
+      sheet.querySelectorAll("[data-av]").forEach(x => x.classList.toggle("sel", x === b));
+      if(st.code) send(true);
+    });
+  }
   function renderSheet(){
     sheet.dataset.mode = "party";
     if(!st.code){
       sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
         '<p class="note">See each other on the map, with which way each person is shooting. Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
+        pickerHtml() +
         '<div class="row"><button class="primary" id="pStart">Start a party</button></div>' +
         '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
         '<div class="row"><button id="pJoin">Join party</button></div>';
+      wirePicker();
       sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode()).then(renderSheet); };
       sheet.querySelector("#pJoin").onclick = () => {
         const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
@@ -1252,6 +1279,8 @@ var party = (() => {
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave">Leave party</button></div>' +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
         '<div class="row" style="align-items:center"><span style="flex:1 1 auto;font-size:16px">My shooting direction: <b>' + esc(dirTxt) + '</b></span><button id="pAim">Change</button></div>' +
+        '<div class="row"><button class="primary" id="pPost">Save my location now</button></div>' +
+        '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 22) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
         (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your position sends as soon as you get service.</p>' : '') +
         (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>') +
         '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>';
@@ -1265,6 +1294,12 @@ var party = (() => {
       };
       sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
       sheet.querySelector("#pAim").onclick = () => { sheet.hidden = true; openAim(); };
+      wirePicker();
+      sheet.querySelector("#pPost").onclick = async ev => {
+        if(!last){ ev.target.textContent = "No GPS fix yet"; return; }
+        st.share = true; save(); await send(true);
+        ev.target.textContent = pending ? "Saved: will send when you get signal" : "Location sent to your party";
+      };
       sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
         const m = members[b.dataset.show]; if(!m) return;
         setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true;
@@ -1280,6 +1315,7 @@ var party = (() => {
   addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); } });
   return {
     inParty: () => !!st.code,
+    postNow(){ if(st.code){ st.share = true; save(); return send(true).then(() => pending); } return Promise.resolve(null); },
     sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del).map(x => Object.assign({shared:true}, x)) : [],
     addMarker(m){ const x = Object.assign({}, m, {by: st.name || "Someone", t: Date.now()}); mergeMarker(x); outbox.push(pm[x.id]); savePm(); flush(); },
     delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
@@ -1349,6 +1385,12 @@ document.getElementById("aimSlide").onclick = () => aimSetMode("slide");
 document.getElementById("aimSet").onclick = () => { party.setDir(aimDraft); closeAim(); showAimBtn(); };
 document.getElementById("aimClear").onclick = () => { party.setDir(null); closeAim(); showAimBtn(); };
 document.getElementById("aimCancel").onclick = closeAim;
+document.getElementById("aimLoc").onclick = async () => {
+  party.setDir(null); closeAim(); showAimBtn();
+  if(!party.inParty()){ setStatus(false, "Location saved on your map", "Join a party (Party tab) to share it with others."); return; }
+  const pend = await party.postNow();
+  setStatus(true, pend ? "Location saved" : "Location sent to your party", pend ? "No signal right now: it sends as soon as you get service." : "Your party sees you here, with no shooting direction.");
+};
 aimBtn.onclick = () => aimCard.hidden ? openAim() : closeAim();
 showAimBtn();
 
