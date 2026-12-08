@@ -10,3 +10,4 @@ Protected areas (wilderness areas, nature reserves, provincial and national park
 
 Property lot lines: Province of Nova Scotia property records (NSPRD) map service, cut into z14 vector tiles in `lots/lots.pmtiles.0`.
 Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `canoe.geojson`.
+Deer management zones: Province of Nova Scotia Provincial Landscape Viewer map service (Deer Zones layer), in `deer.geojson`.

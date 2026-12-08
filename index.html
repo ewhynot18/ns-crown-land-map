@@ -50,6 +50,7 @@ button.active{background:var(--ink);color:#fff}
 .lg{width:28px;height:14px;flex:none}
 .lgrow .sw{width:28px;height:14px;flex:none}
 .tabs{position:sticky;top:0;background:var(--panel);z-index:1}
+.deerlab{background:#b91c1c;color:#fff;font:700 13px system-ui,sans-serif;padding:2px 6px;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
 .lgpin{width:28px;text-align:center;font-size:16px;flex:none}
 .layers .grp{font-size:12px;color:var(--no);padding:6px 10px 0}
 .layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
@@ -118,6 +119,7 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span><span>Crown land</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.55);border-color:#ffea00"></span><span>Crown parcel you’re on (highlighted)</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#475569" stroke-width="1.5"/></svg><span>Property lines (zoom in close)</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="6"/><line x1="2" y1="7" x2="26" y2="7" stroke="#b91c1c" stroke-width="3" stroke-dasharray="9 4"/></svg><span>Deer management zone borders (with zone number)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span><span>Wilderness areas &amp; nature reserves</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span><span>Provincial &amp; national parks</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(234,88,12,.25);border-color:#ea580c;border-style:dashed"></span><span>Wildlife areas &amp; sanctuaries</span></div>
@@ -137,6 +139,7 @@ button.active{background:var(--ink);color:#fff}
   <div id="layBody">
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
+  <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer management zones</label>
   <div class="grp">Protected (Province of NS)</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
@@ -316,6 +319,7 @@ segBtns.forEach(b => b.onclick = () => setBase(+b.dataset.i));
 
 const statusEl = document.getElementById("status");
 function setStatus(on, title, sub){
+  if(typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
   statusEl.className = "status" + (on === "prot" ? " prot" : on ? " on" : "");
   statusEl.innerHTML = "";
   const b = document.createElement("b"); b.textContent = title;
@@ -327,10 +331,10 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, lots:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+let layerOn = {crown:true, lots:true, deer:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 function applyLayer(k){
-  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : (overlays[k] || protLayers[k]);
+  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
 }
@@ -359,6 +363,43 @@ function setPanel(p){ panel = panel === p ? "" : p; showLay(); try{ localStorage
 layToggle.onclick = () => setPanel("layers");
 legToggle.onclick = () => setPanel("legend");
 showLay();
+
+// Deer management zones (Province of NS), stored on the phone
+const deerLayer = L.layerGroup(), deerAreas = [];
+fetch("deer.geojson").then(r => r.json()).then(data => {
+  const casing = L.geoJSON(data, {interactive:false, style:{color:"#ffffff", weight:6, opacity:0.8, fill:false}});
+  const border = L.geoJSON(data, {interactive:false, style:{color:"#b91c1c", weight:3, dashArray:"10 5", fill:false}});
+  casing.addTo(deerLayer); border.addTo(deerLayer);
+  const best = {};
+  for(const f of data.features){
+    const bb = bboxOf(f.geometry);
+    deerAreas.push({f, bb});
+    const area = (bb[2]-bb[0]) * (bb[3]-bb[1]);
+    if(!best[f.properties.z] || area > best[f.properties.z].area) best[f.properties.z] = {f, bb, area};
+  }
+  for(const z in best){
+    const {f, bb} = best[z];
+    // find a label spot inside the zone: try a grid of points across its box, nearest the middle first
+    let spot = null;
+    const cx = (bb[0]+bb[2])/2, cy = (bb[1]+bb[3])/2, cand = [];
+    for(let i = 1; i < 10; i++) for(let j = 1; j < 10; j++) cand.push([bb[0]+(bb[2]-bb[0])*i/10, bb[1]+(bb[3]-bb[1])*j/10]);
+    cand.sort((a, b) => Math.hypot(a[0]-cx, a[1]-cy) - Math.hypot(b[0]-cx, b[1]-cy));
+    for(const c of cand) if(inGeom(c[0], c[1], f.geometry)){ spot = c; break; }
+    if(!spot) continue;
+    L.marker([spot[1], spot[0]], {interactive:false, keyboard:false,
+      icon: L.divIcon({className:"", html:'<span class="deerlab">Zone ' + Number(z) + '</span>', iconSize:[0,0]})}).addTo(deerLayer);
+  }
+  applyLayer("deer");
+  if(last) check(last[0], last[1], "You're");
+}).catch(() => {});
+function deerZoneAt(lat, lng){
+  for(const a of deerAreas){
+    const b = a.bb;
+    if(lng<b[0]||lng>b[2]||lat<b[1]||lat>b[3]) continue;
+    if(inGeom(lng, lat, a.f.geometry)) return a.f.properties.z;
+  }
+  return null;
+}
 
 // Protected areas and reserves from the Province of Nova Scotia (stored on the phone)
 const PROT = {
@@ -441,7 +482,9 @@ function nearestEdgeKm(lat,lng){
   return best;
 }
 
+var statusPoint = null;
 function check(lat,lng,who){
+  statusPoint = [lat, lng];
   if(!parcels.length) return;
   const q = findParcel(lat,lng);
   if(hi){ q && hi===q.layer ? 0 : crownLayer.resetStyle(hi); hi=null; }
