@@ -38,7 +38,6 @@ css.textContent = `
 .gm .gm-pill{background:rgba(0,0,0,.45);border-radius:999px;padding:6px 12px;font:800 15px system-ui,sans-serif;letter-spacing:.02em}
 .gm .gm-pill small{font-weight:600;opacity:.8;margin-right:4px}
 .gm .gm-top .xbtn{margin-left:auto}
-.gm .gm-snd{width:40px;height:40px;border-radius:50%;border:0;background:rgba(0,0,0,.45);color:#fff;font-size:18px;padding:0}
 .gm .gm-bot{position:absolute;left:0;right:0;bottom:0;padding:0 12px calc(10px + env(safe-area-inset-bottom,0px));display:flex;align-items:flex-end;gap:10px;pointer-events:none}
 .gm .gm-box{background:rgba(0,0,0,.55);border-radius:12px;padding:6px 10px;font:700 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em}
 .gm .gm-shells span{display:inline-block;width:9px;height:20px;margin-right:4px;border-radius:2px 2px 1px 1px;background:linear-gradient(#c62828 0 65%,#d4a017 65%);vertical-align:middle}
@@ -79,7 +78,7 @@ const root = document.createElement("div");
 root.className = "gm"; root.hidden = true;
 root.innerHTML = `<canvas></canvas>
 <div class="gm-top"><span class="gm-pill" id="gmScore"><small>Score</small>0</span><span class="gm-pill" id="gmLevel"></span>
-<button class="gm-snd" id="gmSnd" aria-label="Sound on or off">🔊</button><button class="xbtn" id="gmX" aria-label="Close">×</button></div>
+<button class="xbtn" id="gmX" aria-label="Close">×</button></div>
 <div class="gm-bot"><div class="gm-box gm-shells" id="gmShells"></div><div class="gm-box gm-tally" id="gmTally"></div></div>
 <button class="gm-juke" id="gmJuke" hidden>JUKE!<small>3 left</small></button>
 <div class="gm-scr" id="gmScr"><div class="gm-card" id="gmCard"></div></div>`;
@@ -416,23 +415,8 @@ function render(S, opts){
   if(S.flash > 0){ ctx.fillStyle = "rgba(255,255,240," + S.flash * .09 + ")"; ctx.fillRect(0, 0, W, H); }
 }
 
-// ---------- sound (made on the fly, nothing to download) ----------
-let actx = null, muted = ls.get("deerMute", false);
-function bang(){
-  if(muted) return;
-  try{
-    actx = actx || new (window.AudioContext || window.webkitAudioContext)();
-    if(actx.state === "suspended") actx.resume();
-    const n = actx.sampleRate * .5, buf = actx.createBuffer(1, n, actx.sampleRate), d = buf.getChannelData(0);
-    for(let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, 3.5);
-    const src = actx.createBufferSource(), f = actx.createBiquadFilter(), gn = actx.createGain();
-    f.type = "lowpass"; f.frequency.value = 1400; gn.gain.value = .9;
-    src.buffer = buf; src.connect(f); f.connect(gn); gn.connect(actx.destination); src.start();
-  }catch(e){}
-  try{ navigator.vibrate && navigator.vibrate(30); }catch(e){}
-}
-$("gmSnd").textContent = muted ? "🔇" : "🔊";
-$("gmSnd").onclick = () => { muted = !muted; ls.set("deerMute", muted); $("gmSnd").textContent = muted ? "🔇" : "🔊"; };
+// ---------- silent on purpose: no sound and no vibration, so the game never spooks real deer ----------
+function bang(){}
 
 // ---------- running state ----------
 let sim = null, mode = "menu", loopOn = false, acc = 0, lastT = 0, level = 1, total = 0, onDone = null, replay = null, myDeer = null;
