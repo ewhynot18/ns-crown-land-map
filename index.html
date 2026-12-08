@@ -284,7 +284,7 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
-  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button> · <button id="moveData" class="linkbtn">Bring over data from the old app</button></div>
+  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button> · <button id="addHome" class="linkbtn">Add to home screen</button> · <button id="moveData" class="linkbtn">Bring over data from the old app</button></div>
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>
@@ -1719,29 +1719,23 @@ showAimBtn();
   const box = document.getElementById("install"), txt = document.getElementById("installText"), go = document.getElementById("installGo");
   const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
   const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // closing the banner only snoozes it for 3 days: deleting the home-screen icon doesn't clear Safari's memory of it,
+  // so a "forever" would hide it for good on a phone that removed the app. Also always reachable from Layers.
   let dismissed = false, prompted = null;
-  try{ dismissed = localStorage.getItem("installDismissed") === "1"; }catch(e){}
-  const hide = (forever) => { box.hidden = true; if(forever){ try{ localStorage.setItem("installDismissed","1"); }catch(e){} } };
-  if(standalone()){ try{ localStorage.setItem("installed","1"); }catch(e){} }
-  else if(!dismissed){
-    if(isIOS){
-      box.hidden = false;
-      go.onclick = () => {
-        txt.innerHTML = "<b>Two taps</b>Tap Share in the toolbar, then “Add to Home Screen”.";
-        go.hidden = true;
-      };
-    }
-    addEventListener("beforeinstallprompt", e => {
-      e.preventDefault(); prompted = e; box.hidden = false;
-      go.onclick = async () => {
-        prompted.prompt();
-        const r = await prompted.userChoice.catch(() => null);
-        if(r && r.outcome === "accepted") hide(true);
-      };
-    });
+  try{ dismissed = Date.now() - (+localStorage.getItem("installSnooze") || 0) < 3 * 86400000; localStorage.removeItem("installDismissed"); }catch(e){}
+  const hide = (snooze) => { box.hidden = true; if(snooze){ try{ localStorage.setItem("installSnooze", String(Date.now())); }catch(e){} } };
+  const iosSteps = () => { txt.innerHTML = "<b>Two taps</b>Tap Share in the toolbar, then “Add to Home Screen”."; go.hidden = true; };
+  const showBanner = () => { txt.innerHTML = "<b>Crown Land app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
+    go.onclick = prompted ? async () => { prompted.prompt(); const r = await prompted.userChoice.catch(() => null); if(r && r.outcome === "accepted") hide(false); } : iosSteps; };
+  const addLink = document.getElementById("addHome");
+  if(standalone()){ if(addLink) addLink.hidden = true; }
+  else {
+    if(addLink) addLink.onclick = () => { if(typeof setPanel === "function") setPanel(""); showBanner(); if(isIOS && !prompted) iosSteps(); };
+    if(isIOS && !dismissed) showBanner();
+    addEventListener("beforeinstallprompt", e => { e.preventDefault(); prompted = e; if(!dismissed) showBanner(); });
   }
-  addEventListener("appinstalled", () => hide(true));
-  matchMedia("(display-mode: standalone)").addEventListener?.("change", ev => { if(ev.matches) hide(true); });
+  addEventListener("appinstalled", () => hide(false));
+  matchMedia("(display-mode: standalone)").addEventListener?.("change", ev => { if(ev.matches) hide(false); });
   document.getElementById("installX").onclick = () => hide(true);
 }
 
