@@ -1,0 +1,9 @@
+name = "ns-crown-markers"
+main = "src/index.js"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+# The KV namespace id is filled in by the deploy workflow (it creates the namespace on first run).
+[[kv_namespaces]]
+binding = "MARKERS"
+id = "KV_ID_PLACEHOLDER"

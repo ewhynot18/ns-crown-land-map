@@ -1066,9 +1066,43 @@ var party = (() => {
     const r = await fetch(RELAY + topic, {method:"POST", body: await seal(obj)});
     if(!r.ok) throw new Error(r.status);
   }
+  // permanent storage (free Cloudflare Worker); its address comes from config.json once deployed
+  let STORE = "";
+  const storeReady = fetch("config.json", {cache:"no-cache"}).then(r => r.json()).then(c => { STORE = (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""; }).catch(() => {});
+  async function storePut(list){
+    await storeReady;
+    if(!STORE || !list.length) return;
+    const e = [];
+    for(const x of list) e.push({id:x.id, t:x.t, b: await seal(x)});
+    const r = await fetch(STORE + "/m/" + topic, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({e})});
+    if(!r.ok) throw new Error(r.status);
+  }
+  async function storeSync(){
+    await storeReady;
+    if(!STORE || !key || !navigator.onLine) return;
+    try{
+      const r = await fetch(STORE + "/m/" + topic, {cache:"no-store"});
+      if(!r.ok) return;
+      const j = await r.json(), server = j.e || {};
+      let ch = false;
+      for(const id in server){
+        const cur = pm[id];
+        if(cur && cur.t >= server[id].t) continue;
+        try{ ch = mergeMarker(await open(server[id].b)) || ch; }catch(e){}
+      }
+      if(ch){ savePm(); drawMarkers(); }
+      // anything this phone has that the store is missing (or has older): upload it
+      const missing = Object.values(pm).filter(x => !server[x.id] || server[x.id].t < x.t);
+      for(let i = 0; i < missing.length; i += 100) await storePut(missing.slice(i, i + 100));
+    }catch(e){}
+  }
   async function flush(){
     while(outbox.length){
-      try{ await post({mk: outbox[0], id: st.id, t: Date.now()}); outbox.shift(); savePm(); }catch(e){ return; }
+      try{
+        await post({mk: outbox[0], id: st.id, t: Date.now()});
+        await storePut([outbox[0]]);
+        outbox.shift(); savePm();
+      }catch(e){ return; }
     }
   }
   async function sendSnap(){
@@ -1227,6 +1261,7 @@ var party = (() => {
   async function start(code){
     st.code = code; save(); loadPm(); await setup(); listen(); send(true); draw(); drawMarkers();
     try{ await post({hello:true, id:st.id, t:Date.now()}); }catch(e){}
+    await storeSync();
     flush();
     clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
   }
@@ -1311,8 +1346,8 @@ var party = (() => {
   const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
   if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
   if(st.code) start(st.code);
-  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); } });
-  addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); } });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
+  addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); storeSync(); } });
   return {
     inParty: () => !!st.code,
     postNow(){ if(st.code){ st.share = true; save(); return send(true).then(() => pending); } return Promise.resolve(null); },

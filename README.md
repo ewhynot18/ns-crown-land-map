@@ -14,3 +14,9 @@ Deer management zones: Province of Nova Scotia Provincial Landscape Viewer map s
 Gold districts (NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mineral Occurrence Database), gold tailings (NS Energy and Mines tailings areas) and abandoned mine openings (NS AMO database), in `gold.geojson`.
 Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through ntfy.sh; temperature and terrain elevation from Open-Meteo.
 Wind layer: current wind on a 0.5° grid over Nova Scotia from Open-Meteo, refreshed every 5 minutes on a 7x7 grid around the view and kept on the phone for offline use.
+
+## Party marker storage (Cloudflare Worker, free plan)
+
+`worker/` holds a tiny Cloudflare Worker that keeps every party's shared markers permanently, so a party's map survives even if everyone leaves. Markers are encrypted on the phones with the party code; the worker only stores opaque blobs.
+
+It deploys from `.github/workflows/deploy-worker.yml` and needs two repository secrets: `CLOUDFLARE_API_TOKEN` (template "Edit Cloudflare Workers") and `CLOUDFLARE_ACCOUNT_ID`. The workflow creates the KV namespace if needed, deploys, and writes the worker address into `config.json`. On the free plan (no card on file) going over the daily limits makes requests fail until midnight UTC; it never bills.
