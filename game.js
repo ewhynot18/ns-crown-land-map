@@ -920,6 +920,33 @@ function highScores(){
   $("gBack").onclick = menu;
 }
 
+// ---------- hunting gear (affiliate links: no ad code runs in the app, it's just links) ----------
+const AMAZON_TAG = "";   // Amazon.ca Associates tracking ID (e.g. "yourname-20"); links still work without one
+const GEAR = [
+  ["🦺", "Blaze orange", "blaze orange hunting vest", "So Uncle Gary can't claim he didn't see you."],
+  ["📷", "Trail cameras", "trail camera cellular", "Find out what's actually eating the bait pile at 3 a.m."],
+  ["🔭", "Binoculars", "hunting binoculars 10x42", "Tell a buck from a stump before you're the story at camp."],
+  ["📏", "Rangefinders", "hunting rangefinder", "\"It's about 100 yards\" — it was not about 100 yards."],
+  ["🦌", "Deer calls", "deer grunt call", "Speak fluent buck. Results may vary."],
+  ["🧴", "Scent control", "scent eliminator spray hunting", "Because the deer can smell Gary's cologne from the road."],
+  ["🔥", "Hand warmers", "hand warmers", "For when the rut is hot and the stand is not."],
+  ["🪢", "Tree stand harness", "tree stand safety harness", "Gravity: still undefeated."],
+  ["🔦", "Headlamps", "headlamp rechargeable", "For the 5 a.m. walk in and the 'where did it go' walk out."],
+  ["🔪", "Field dressing", "field dressing kit hunting", "The part the game skips."],
+  ["🎒", "Packs & game bags", "hunting backpack game bags", "Getting it out is the real workout."],
+  ["🧦", "Wool socks", "merino wool socks", "Cold feet end more hunts than bad shots."]
+];
+const gearUrl = q => "https://www.amazon.ca/s?k=" + encodeURIComponent(q) + (AMAZON_TAG ? "&tag=" + encodeURIComponent(AMAZON_TAG) : "");
+function gear(){
+  show(`<h2>Hunting gear</h2>
+    <p class="sub">Since the deer aren't showing up anyway. Opens Amazon.ca — check that an item ships from Canada before you buy.</p>
+    <table>${GEAR.map(g => `<tr><td style="font-size:22px;width:34px">${g[0]}</td><td><b>${esc(g[1])}</b><br><span class="sub">${esc(g[3])}</span></td>
+      <td class="n"><a href="${esc(gearUrl(g[2]))}" target="_blank" rel="noopener sponsored" style="color:#e65100;font-weight:800;text-decoration:none;white-space:nowrap">Browse ›</a></td></tr>`).join("")}</table>
+    ${AMAZON_TAG ? `<p class="sub" style="margin-top:10px">As an Amazon Associate, the app earns from qualifying purchases.</p>` : ""}
+    <button class="gb alt" id="gBack">Back</button>`);
+  $("gBack").onclick = menu;
+}
+
 // ---------- menu ----------
 function menu(){
   mode = "menu"; sim = null; replay = null; myDeer = null; juke.hidden = true; onDone = null;
@@ -932,11 +959,13 @@ function menu(){
     <button class="gb ${run ? "alt" : "go"}" id="gSolo">${run ? "New hunt" : "Hunt solo"}</button>
     <button class="gb" id="gParty">${inParty ? "Play with the party" : "Play with the party (join one first)"}</button>
     <button class="gb alt" id="gHi">Trophy wall</button>
+    <button class="gb alt" id="gGear">Browse hunting gear</button>
     <p class="sub" style="margin-top:12px">Party play: one hunter, everyone else is a deer. Drop in or out any time — the best deer each round becomes the next hunter.</p>`);
   $("gSolo").onclick = () => soloStart(1);
   if(run) $("gCont").onclick = () => soloStart(run.level, run);
   $("gParty").onclick = () => inParty ? mpEnter() : (closeGame(), document.getElementById("party").click());
   $("gHi").onclick = highScores;
+  $("gGear").onclick = gear;
 }
 
 // ---------- party play ----------
