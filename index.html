@@ -299,6 +299,7 @@ button.active{background:var(--ink);color:#fff}
   <button id="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Markers</span></button>
   <button id="party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16.5 11a3 3 0 1 0 0-6M18 14c2.4.5 4 2.5 4 5"/></svg><span>Party</span></button>
   <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Offline</span></button>
+  <button id="gameBtn" aria-label="No deer? Play Oh Deer!"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-1.9 0-3.3-3-3.3-5.8 0-2 1.4-3.4 3.3-3.4s3.3 1.4 3.3 3.4C15.3 18 13.9 21 12 21zM9.3 12.6 5.5 11.8M14.7 12.6l3.8-.8M9.6 11.4 6.8 7.6M6.8 7.6 4.3 8.2M6.8 7.6 6.6 4.4M14.4 11.4l2.8-3.8M17.2 7.6l2.5.6M17.2 7.6l.2-3.2"/><path d="M10.8 15.4h.01M13.2 15.4h.01" stroke-width="2.4"/></svg><span>No deer?</span></button>
 </nav>
 
 
@@ -1107,6 +1108,7 @@ var party = (() => {
 
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
   let st = {code:"", name:"", share:true, dir:null, id:"", av:0, spread:15, saved:null};
+  let gameHook = null;
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
@@ -1298,6 +1300,7 @@ var party = (() => {
         lastRecv = Date.now();
         const m = await open(msg.message);
         if(!m) return;
+        if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
         if(m.id === st.id && !m.snap) return;
         if(m.leave){ delete members[m.id]; saveMembers(); draw(); return; }
         if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); } return; }
@@ -1466,6 +1469,12 @@ var party = (() => {
     preview(d, sp, locked){ preview = d; if(sp) previewSpread = sp; previewLocked = !!locked; draw(); },
     getSpread: () => st.spread || 15,
     setSpread(sp){ st.spread = sp; save(); },
+    // the side game talks over the same encrypted party channel
+    game: {
+      send(o){ return post(Object.assign({}, o, {id:st.id, n:st.name || "Someone", t:Date.now()})); },
+      me: () => ({id:st.id, n:st.name || "", code:st.code}),
+      hook(fn){ gameHook = fn; }
+    },
     open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
 })();
 function shareTick(){ party.tick(); }
@@ -1599,7 +1608,7 @@ if("serviceWorker" in navigator){
   // pick up new versions right away: check on open, reload once when a new version takes over
   const hadController = !!navigator.serviceWorker.controller;
   let reloaded = false;
-  const busy = () => !document.getElementById("sheet").hidden || !document.getElementById("layers").hidden || !document.getElementById("aimCard").hidden;
+  const busy = () => !document.getElementById("sheet").hidden || !document.getElementById("layers").hidden || !document.getElementById("aimCard").hidden || !!document.querySelector(".gm:not([hidden])");
   const reloadWhenIdle = () => { if(reloaded) return; if(document.visibilityState === "hidden" || !busy()){ reloaded = true; location.reload(); } else setTimeout(reloadWhenIdle, 2000); };
   navigator.serviceWorker.addEventListener("controllerchange", () => { if(hadController) reloadWhenIdle(); });
   navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).then(reg => {
@@ -1609,5 +1618,6 @@ if("serviceWorker" in navigator){
 }
 }
 </script>
+<script src="game.js"></script>
 </body>
 </html>
