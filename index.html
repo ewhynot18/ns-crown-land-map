@@ -69,6 +69,8 @@ button.active{background:var(--ink);color:#fff}
 .sheet ul.plist{list-style:none;margin:0 0 8px;padding:0}
 .sheet ul.plist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e5e9ec}
 .sheet ul.plist .nm{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.sheet ul.plist .gicon{width:40px;height:40px;flex:none;border-radius:10px;background:#f2f4f5;display:flex;align-items:center;justify-content:center;font-size:22px}
+.sheet ul.plist a.gshop{flex:none;padding:9px 14px;border-radius:10px;border:1px solid #c9d1d6;color:#1d2b33;font-weight:600;text-decoration:none}
 .sheet ul.plist small{display:block;font-weight:400;color:#666;font-size:13px}
 .credits{font-size:12px;line-height:1.45;color:#555;padding:2px 2px 8px}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
@@ -408,12 +410,12 @@ const LotTiles = L.TileLayer.extend({
   getTileUrl(c){
     const n = 20037508.342789244, w = 2 * n / Math.pow(2, c.z);
     const x0 = -n + c.x * w, y1 = n - c.y * w;
-    // drawn at double size so lines stay sharp on phone screens, in the app's own line style
+    // in the app's own line style
     return "https://nsgiwa2.novascotia.ca/arcgis/rest/services/PLAN/PLAN_NSPRD_NoLabels_WM84/MapServer/export?bbox=" +
-      [x0, y1 - w, x0 + w, y1].map(v => v.toFixed(1)).join(",") + "&bboxSR=3857&imageSR=3857&size=512,512&format=png32&transparent=true&dynamicLayers=" + LOT_STYLE + "&f=image";
+      [x0, y1 - w, x0 + w, y1].map(v => v.toFixed(1)).join(",") + "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dynamicLayers=" + LOT_STYLE + "&f=image";
   }
 });
-const lots = new LotTiles("", {minZoom:14, maxZoom:20, zIndex:4, attribution:"Property lines: Service Nova Scotia (NSPRD)"});
+const lots = new LotTiles("", {minZoom:14, maxZoom:20, zIndex:4, keepBuffer:1, updateWhenZooming:false, attribution:"Property lines: Service Nova Scotia (NSPRD)"});
 
 // Canoe routes, portages and put-ins (OpenStreetMap), always on
 const canoeLayer = L.geoJSON(null, {interactive:false,
@@ -436,7 +438,7 @@ const bases = [
     L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom:19})
   ])],
   // Natural Resources Canada topographic maps (Toporama, from CanVec): Open Government Licence – Canada
-  ["Topo", L.tileLayer.wms("https://maps.geogratis.gc.ca/wms/toporama_en", {layers:"WMS-Toporama", format:"image/png", version:"1.1.1", maxZoom:18, maxNativeZoom:16,
+  ["Topo", L.tileLayer.wms("https://maps.geogratis.gc.ca/wms/toporama_en", {layers:"WMS-Toporama", format:"image/png", version:"1.1.1", maxZoom:18, maxNativeZoom:16, keepBuffer:1, updateWhenZooming:false,
     attribution:'Topo: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'})]
 ];
 let baseIdx = 0;
@@ -1016,9 +1018,21 @@ async function ecGrid(field, s, w, n, e, nx, ny){
   const url = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
     ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
-  const r = await fetch(url);
-  if(!r.ok) throw new Error(r.status);
-  const t = await r.text(), at = t.indexOf("ncols");
+  // the service sometimes stalls on one request: if no answer in 6 s, ask again in parallel and take whichever comes first
+  const t = await new Promise(resolve => {
+    const acs = []; let done = false, pending = 0;
+    const finish = v => { if(done) return; done = true; acs.forEach(a => a.abort()); resolve(v); };
+    const tryOnce = () => {
+      const ac = new AbortController(); acs.push(ac); pending++;
+      fetch(url, {signal:ac.signal}).then(r => r.ok ? r.text() : "").then(x => { if(x.includes("ncols")) finish(x); }).catch(() => {})
+        .finally(() => { if(--pending === 0 && acs.length >= 3) finish(""); });
+    };
+    tryOnce();
+    setTimeout(() => { if(!done) tryOnce(); }, 6000);
+    setTimeout(() => { if(!done) tryOnce(); }, 14000);
+    setTimeout(() => finish(""), 30000);
+  });
+  const at = t.indexOf("ncols");
   if(at < 0) throw new Error("no grid");
   let nodata = null; const vals = [];
   for(const line of t.slice(at).split(/\r?\n/)){
@@ -1040,28 +1054,28 @@ var windLayer = (() => {
   const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
   const ctx = cv.getContext("2d");
   // a 7 x 7 grid (about 160 km across) centred on where you're looking, so a 5-minute refresh stays inside the free daily allowance
-  const G = {lat0:0, lng0:0, step:0.25, nLat:7, nLng:7};
-  let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false;
-  try{ field = JSON.parse(localStorage.getItem("windField2") || "null"); }catch(e){}
-  if(field){ G.lat0 = field.lat0; G.lng0 = field.lng0; }
+  // one grid for all of Nova Scotia (0.1° ≈ 10 km), so panning never waits on a download and it all works offline
+  const G = {lat0:43.4, lng0:-66.4, step:0.1, nLat:37, nLng:68};
+  let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false, failed = false;
+  try{ field = JSON.parse(localStorage.getItem("windField3") || "null"); }catch(e){}
+  if(field && (!field.sp || field.sp.length !== G.nLat * G.nLng)) field = null;
+  const saveField = () => { try{ localStorage.setItem("windField3", JSON.stringify(field)); }catch(e){} };
   const colorFor = k => k < 10 ? "#7dd3fc" : k < 20 ? "#4ade80" : k < 30 ? "#facc15" : k < 45 ? "#f97316" : "#dc2626";
   async function load(){
     if(fetching || !navigator.onLine) return;
-    const c = map.getCenter(), half = G.step * (G.nLat - 1) / 2;
-    const inside = field && Math.abs(c.lat - (field.lat0 + half)) < half * 0.6 && Math.abs(c.lng - (field.lng0 + half)) < half * 0.6;
-    if(field && inside && Date.now() - field.t < 5 * 60000) return;
+    if(field && Date.now() - field.t < 5 * 60000) return;
     fetching = true;
     try{
-      const lat0 = Math.round((c.lat - half) / G.step) * G.step, lng0 = Math.round((c.lng - half) / G.step) * G.step;
-      // grid cells centred on the 7 x 7 points (speeds come in m/s; shown in km/h)
-      const hs = G.step / 2, box = [lat0 - hs, lng0 - hs, lat0 + (G.nLat - 1) * G.step + hs, lng0 + (G.nLng - 1) * G.step + hs];
-      const [ws, wd, wg] = await Promise.all(["WSPD", "WD", "WGE"].map(f => ecGrid(f, ...box, G.nLng, G.nLat)));
-      const sp = ws.map(v => (v || 0) * 3.6), dr = wd.map(v => v || 0), gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6);
-      if(sp.length === G.nLat * G.nLng){
-        field = {t:Date.now(), sp, dr, gu, lat0, lng0}; G.lat0 = lat0; G.lng0 = lng0;
-        try{ localStorage.setItem("windField2", JSON.stringify(field)); }catch(e){}
-      }
-    }catch(e){}
+      // grid cells centred on the points (speeds come in m/s; shown in km/h). Speed and direction first, gusts after.
+      const hs = G.step / 2, box = [G.lat0 - hs, G.lng0 - hs, G.lat0 + (G.nLat - 1) * G.step + hs, G.lng0 + (G.nLng - 1) * G.step + hs];
+      const get = f => ecGrid(f, ...box, G.nLng, G.nLat);
+      const [ws, wd] = await Promise.all([get("WSPD"), get("WD")]);
+      const sp = ws.map(v => (v || 0) * 3.6), dr = wd.map(v => v || 0);
+      const gu = field && field.gu && field.gu.length === sp.length ? field.gu : sp.slice();
+      field = {t:Date.now(), sp, dr, gu}; saveField(); showChip();
+      get("WGE").then(wg => { field.gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6); saveField(); showChip(); }).catch(() => {});
+      failed = false;
+    }catch(e){ failed = true; setTimeout(() => { if(on) load(); }, 30000); }
     fetching = false; showChip();
   }
   // wind at a point: returns {k: km/h, u, v (toward east / north, km/h), g: gusts}
@@ -1079,7 +1093,7 @@ var windLayer = (() => {
   function showChip(){
     if(!on){ chip.hidden = true; return; }
     chip.hidden = false;
-    if(!field){ chip.textContent = navigator.onLine ? "Loading wind…" : "No wind data yet: needs signal once"; return; }
+    if(!field){ chip.textContent = !navigator.onLine ? "No wind data yet: needs signal once" : failed ? "Environment Canada is slow to answer — trying again…" : "Loading wind…"; return; }
     const t = new Date(field.t), hh = t.getHours(), mm = String(t.getMinutes()).padStart(2, "0");
     const here = last ? at(last[0], last[1]) : null;
     const old = Date.now() - field.t > 15 * 60000 ? " · as of " + hh + ":" + mm : "";

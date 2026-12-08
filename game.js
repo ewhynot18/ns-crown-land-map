@@ -135,6 +135,9 @@ css.textContent = `
 .gm .gm-card select,.gm .gm-card input{width:100%;min-height:44px;border-radius:10px;border:2px solid #1f2a1c;padding:0 10px;font:600 15px system-ui,sans-serif;background:#fff;color:#1f2a1c}
 .gm .gm-toast{position:absolute;left:50%;top:calc(64px + env(safe-area-inset-top,0px));transform:translateX(-50%);background:#1f2a1c;color:#fff;border-radius:12px;padding:10px 14px;font:700 14px system-ui,sans-serif;max-width:92%;text-align:center;box-shadow:0 6px 18px rgba(0,0,0,.4);z-index:2}
 .gm .gm-toast b{color:#ffb74d}
+.gm .gm-card .gm-shop{margin:16px -16px -18px;padding:12px 16px 14px;background:#f2f4f5;border-top:1px solid #dde2e5;border-radius:0 0 18px 18px;font-family:-apple-system,system-ui,sans-serif}
+.gm .gm-card .gm-shop span{display:block;font:600 11px -apple-system,system-ui,sans-serif;color:#6b7680;text-transform:uppercase;letter-spacing:.06em;margin-bottom:6px}
+.gm .gm-card .gm-shop button{width:100%;min-height:44px;border-radius:10px;border:1px solid #c9d1d6;background:#fff;color:#1d2b33;font:600 15px -apple-system,system-ui,sans-serif}
 .gm .gm-toast button{margin-left:8px;border:0;border-radius:8px;background:#e65100;color:#fff;font:800 14px system-ui,sans-serif;padding:8px 10px}
 `;
 document.head.appendChild(css);
@@ -946,28 +949,33 @@ function highScores(){
 // ---------- hunting gear (affiliate links: no ad code runs in the app, it's just links) ----------
 const AMAZON_TAG = "";   // Amazon.ca Associates tracking ID (e.g. "yourname-20"); links still work without one
 const GEAR = [
-  ["🦺", "Blaze orange", "blaze orange hunting vest", "So Uncle Gary can't claim he didn't see you."],
-  ["📷", "Trail cameras", "trail camera cellular", "Find out what's actually eating the bait pile at 3 a.m."],
-  ["🔭", "Binoculars", "hunting binoculars 10x42", "Tell a buck from a stump before you're the story at camp."],
-  ["📏", "Rangefinders", "hunting rangefinder", "\"It's about 100 yards\" — it was not about 100 yards."],
-  ["🦌", "Deer calls", "deer grunt call", "Speak fluent buck. Results may vary."],
-  ["🧴", "Scent control", "scent eliminator spray hunting", "Because the deer can smell Gary's cologne from the road."],
-  ["🔥", "Hand warmers", "hand warmers", "For when the rut is hot and the stand is not."],
-  ["🪢", "Tree stand harness", "tree stand safety harness", "Gravity: still undefeated."],
-  ["🔦", "Headlamps", "headlamp rechargeable", "For the 5 a.m. walk in and the 'where did it go' walk out."],
-  ["🔪", "Field dressing", "field dressing kit hunting", "The part the game skips."],
-  ["🎒", "Packs & game bags", "hunting backpack game bags", "Getting it out is the real workout."],
-  ["🧦", "Wool socks", "merino wool socks", "Cold feet end more hunts than bad shots."]
+  ["🦺", "Blaze orange", "blaze orange hunting vest", "Vests and hats for the required orange"],
+  ["📷", "Trail cameras", "trail camera cellular", "See what's using your bait pile or trail"],
+  ["🔭", "Binoculars", "hunting binoculars 10x42", "Glass the field edges at first light"],
+  ["📏", "Rangefinders", "hunting rangefinder", "Know the real distance before the shot"],
+  ["🦌", "Deer calls", "deer grunt call", "Grunt tubes, bleats and rattle bags"],
+  ["🧴", "Scent control", "scent eliminator spray hunting", "Sprays and soaps to stay downwind of notice"],
+  ["🔥", "Hand warmers", "hand warmers", "For long cold sits in the stand"],
+  ["🪢", "Tree stand harness", "tree stand safety harness", "Full-body harnesses and lifelines"],
+  ["🔦", "Headlamps", "headlamp rechargeable", "For the walk in before dawn and out after dark"],
+  ["🔪", "Field dressing", "field dressing kit hunting", "Knives, gloves and gutting kits"],
+  ["🎒", "Packs & game bags", "hunting backpack game bags", "Getting your deer out of the woods"],
+  ["🧦", "Wool socks", "merino wool socks", "Warm feet for a full day out"]
 ];
 const gearUrl = q => "https://www.amazon.ca/s?k=" + encodeURIComponent(q) + (AMAZON_TAG ? "&tag=" + encodeURIComponent(AMAZON_TAG) : "");
+// The shop is part of the map app, not the game: it opens in the app's normal panel, in the app's normal style.
 function gear(){
-  show(`<h2>Hunting gear</h2>
-    <p class="sub">Since the deer aren't showing up anyway. Opens Amazon.ca — check that an item ships from Canada before you buy.</p>
-    <table>${GEAR.map(g => `<tr><td style="font-size:22px;width:34px">${g[0]}</td><td><b>${esc(g[1])}</b><br><span class="sub">${esc(g[3])}</span></td>
-      <td class="n"><a href="${esc(gearUrl(g[2]))}" target="_blank" rel="noopener sponsored" style="color:#e65100;font-weight:800;text-decoration:none;white-space:nowrap">Browse ›</a></td></tr>`).join("")}</table>
-    ${AMAZON_TAG ? `<p class="sub" style="margin-top:10px">As an Amazon Associate, the app earns from qualifying purchases.</p>` : ""}
-    <button class="gb alt" id="gBack">Back</button>`);
-  $("gBack").onclick = menu;
+  closeGame();
+  const sh = document.getElementById("sheet");
+  if(!sh) return;
+  sh.dataset.mode = "gear";
+  sh.innerHTML = '<h2>Hunting gear <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    '<p class="note">Opens Amazon.ca in your browser. Check that an item ships from Canada before you buy.</p>' +
+    '<ul class="plist">' + GEAR.map(g => '<li><span class="gicon" aria-hidden="true">' + g[0] + '</span><span class="nm">' + esc(g[1]) +
+      '<small>' + esc(g[3]) + '</small></span><a class="gshop" href="' + esc(gearUrl(g[2])) + '" target="_blank" rel="noopener sponsored">Shop</a></li>').join("") + '</ul>' +
+    (AMAZON_TAG ? '<p class="note">As an Amazon Associate, the app earns from qualifying purchases.</p>' : '');
+  sh.hidden = false;
+  sh.querySelector("#shClose").onclick = () => { if(typeof closeSheet === "function") closeSheet(); else { sh.hidden = true; sh.dataset.mode = ""; } };
 }
 
 // ---------- menu ----------
@@ -982,8 +990,8 @@ function menu(){
     <button class="gb ${run ? "alt" : "go"}" id="gSolo">${run ? "New hunt" : "Hunt solo"}</button>
     <button class="gb" id="gParty">${inParty ? "Play with the party" : "Play with the party (join one first)"}</button>
     <button class="gb alt" id="gHi">Trophy wall</button>
-    <button class="gb alt" id="gGear">Browse hunting gear</button>
-    <p class="sub" style="margin-top:12px">Party play: one hunter, everyone else is a deer. Drop in or out any time — the best deer each round becomes the next hunter.</p>`);
+    <p class="sub" style="margin-top:12px">Party play: one hunter, everyone else is a deer. Drop in or out any time — the best deer each round becomes the next hunter.</p>
+    <div class="gm-shop"><span>Not part of the game</span><button id="gGear">🛒 Shop real hunting gear</button></div>`);
   $("gSolo").onclick = () => soloStart(1);
   if(run) $("gCont").onclick = () => soloStart(run.level, run);
   $("gParty").onclick = () => inParty ? mpEnter() : (closeGame(), document.getElementById("party").click());
