@@ -13,3 +13,4 @@ Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `ca
 Deer management zones: Province of Nova Scotia Provincial Landscape Viewer map service (Deer Zones layer), in `deer.geojson`.
 Gold districts (NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mineral Occurrence Database), gold tailings (NS Energy and Mines tailings areas) and abandoned mine openings (NS AMO database), in `gold.geojson`.
 Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through ntfy.sh; temperature and terrain elevation from Open-Meteo.
+Wind layer: current wind on a 0.5° grid over Nova Scotia from Open-Meteo, refreshed at most hourly and kept on the phone for offline use.

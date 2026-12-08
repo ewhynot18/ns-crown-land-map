@@ -59,6 +59,10 @@ button.active{background:var(--ink);color:#fff}
 .sheet .code{font:700 18px ui-monospace,monospace;letter-spacing:.06em;background:#f1f4f6;border-radius:8px;padding:8px 10px;margin-bottom:10px;overflow-wrap:anywhere}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
+#windCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
+.windchip{pointer-events:auto;display:inline-block;margin-top:6px;margin-left:6px;background:rgba(19,36,46,.85);color:#fff;font-size:12px;border-radius:8px;padding:4px 8px}
+.windscale{display:flex;align-items:center;gap:4px;font-size:12px}
+.windscale i{display:inline-block;width:14px;height:8px;border-radius:2px}
 .lgpin{width:28px;text-align:center;font-size:16px;flex:none}
 .layers .grp{font-size:12px;color:var(--no);padding:6px 10px 0}
 .layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
@@ -97,10 +101,12 @@ button.active{background:var(--ink);color:#fff}
 </head>
 <body>
 <div id="map"></div>
+<canvas id="windCanvas" hidden></canvas>
 <div id="loading">Loading crown land parcels…</div>
 <div class="bar">
   <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
   <div class="net" id="net"></div>
+  <span class="windchip" id="windChip" hidden></span>
   <div class="seg" id="seg" role="group" aria-label="Map style">
   <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
@@ -136,6 +142,9 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span><span>Residential (towns only)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span><span>Commercial (towns only)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span><span>Industrial (towns only)</span></div>
+    <div class="grp">Wind (when switched on)</div>
+    <div class="lgrow" style="flex-wrap:wrap"><span class="windscale"><i style="background:#7dd3fc"></i>0<i style="background:#4ade80"></i>10<i style="background:#facc15"></i>20<i style="background:#f97316"></i>30<i style="background:#dc2626"></i>45+ km/h</span></div>
+    <div class="lgrow"><span>Moving streaks show which way the wind blows and how hard</span></div>
     <div class="grp">Gold &amp; old mines</div>
     <div class="lgrow"><span class="sw" style="background:rgba(234,179,8,.35);border-color:#a16207"></span><span>Historic gold district</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="9" cy="7" r="6" fill="#facc15" stroke="#713f12" stroke-width="2"/><circle cx="22" cy="7" r="3.5" fill="#fde68a" stroke="#713f12" stroke-width="1.5"/></svg><span>Gold find: big dot = placer (stream) gold, small = other</span></div>
@@ -155,6 +164,7 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
   <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer management zones</label>
+  <label><input type="checkbox" data-k="wind"><span class="sw" style="background:linear-gradient(90deg,#7dd3fc,#4ade80,#facc15,#f97316,#dc2626);border-color:#475569"></span>Wind (animated, like Windy)</label>
   <div class="grp">Protected (Province of NS)</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
@@ -352,9 +362,10 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, lots:true, deer:true, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 function applyLayer(k){
+  if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
   const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
@@ -369,6 +380,7 @@ document.querySelectorAll("#layers input").forEach(cb => {
   };
 });
 ["lots","residential","commercial","industrial"].forEach(applyLayer);
+setTimeout(() => applyLayer("wind"), 0);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
 const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
 let panel = "";   // "", "layers" or "legend"
@@ -826,6 +838,97 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
   map.on("moveend", amoShow); amoShow();
   for(const k in goldLayers) applyLayer(k);
 }).catch(() => {});
+
+// ---------- Wind: animated streaks like Windy (Open-Meteo, free) ----------
+// Fetches a grid of current wind over Nova Scotia (hourly at most), keeps the last one on the phone for offline use.
+var windLayer = (() => {
+  const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
+  const ctx = cv.getContext("2d");
+  const G = {lat0:43.2, lng0:-66.6, step:0.5, nLat:9, nLng:15};
+  let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false;
+  try{ field = JSON.parse(localStorage.getItem("windField") || "null"); }catch(e){}
+  const colorFor = k => k < 10 ? "#7dd3fc" : k < 20 ? "#4ade80" : k < 30 ? "#facc15" : k < 45 ? "#f97316" : "#dc2626";
+  async function load(){
+    if(fetching || !navigator.onLine) return;
+    if(field && Date.now() - field.t < 60 * 60000) return;
+    fetching = true;
+    try{
+      const la = [], ln = [];
+      for(let i = 0; i < G.nLat; i++) for(let j = 0; j < G.nLng; j++){ la.push((G.lat0 + i * G.step).toFixed(2)); ln.push((G.lng0 + j * G.step).toFixed(2)); }
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + la.join(",") + "&longitude=" + ln.join(",") + "&current=wind_speed_10m,wind_direction_10m,wind_gusts_10m&wind_speed_unit=kmh");
+      if(!r.ok) throw new Error(r.status);
+      let j = await r.json(); if(!Array.isArray(j)) j = [j];
+      const sp = [], dr = [], gu = [];
+      for(const o of j){ const c = o.current || {}; sp.push(+c.wind_speed_10m || 0); dr.push(+c.wind_direction_10m || 0); gu.push(+c.wind_gusts_10m || 0); }
+      if(sp.length === G.nLat * G.nLng){ field = {t:Date.now(), sp, dr, gu}; try{ localStorage.setItem("windField", JSON.stringify(field)); }catch(e){} }
+    }catch(e){}
+    fetching = false; showChip();
+  }
+  // wind at a point: returns {k: km/h, u, v (toward east / north, km/h), g: gusts}
+  function at(lat, lng){
+    if(!field) return null;
+    const fy = (lat - G.lat0) / G.step, fx = (lng - G.lng0) / G.step;
+    if(fx < 0 || fy < 0 || fx > G.nLng - 1 || fy > G.nLat - 1) return null;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, G.nLng - 1), y1 = Math.min(y0 + 1, G.nLat - 1), tx = fx - x0, ty = fy - y0;
+    const uv = (y, x) => { const i = y * G.nLng + x, s = field.sp[i], a = (field.dr[i] + 180) * Math.PI / 180; return [s * Math.sin(a), s * Math.cos(a), field.gu[i]]; };
+    const a = uv(y0, x0), b = uv(y0, x1), c = uv(y1, x0), d = uv(y1, x1);
+    const mix = n => (a[n] * (1 - tx) + b[n] * tx) * (1 - ty) + (c[n] * (1 - tx) + d[n] * tx) * ty;
+    const u = mix(0), v = mix(1);
+    return {u, v, k:Math.hypot(u, v), g:mix(2), from:(Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360};
+  }
+  function showChip(){
+    if(!on){ chip.hidden = true; return; }
+    chip.hidden = false;
+    if(!field){ chip.textContent = navigator.onLine ? "Loading wind…" : "No wind data yet: needs signal once"; return; }
+    const t = new Date(field.t), hh = t.getHours(), mm = String(t.getMinutes()).padStart(2, "0");
+    const here = last ? at(last[0], last[1]) : null;
+    chip.textContent = "Wind as of " + hh + ":" + mm + (here ? " · at you: " + Math.round(here.k) + " km/h from " + compassName(here.from) + ", gusts " + Math.round(here.g) : "");
+  }
+  function resize(){
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed();
+  }
+  function seed(){
+    const n = Math.round(innerWidth * innerHeight / 450);
+    parts = Array.from({length:n}, () => ({x:Math.random() * innerWidth, y:Math.random() * innerHeight, age:Math.random() * 80}));
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+  }
+  function frame(){
+    raf = requestAnimationFrame(frame);
+    if(!field) return;
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.fillStyle = "rgba(0,0,0,0.9)"; ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineWidth = 1.6; ctx.lineCap = "round";
+    const K = 0.045;   // screen pixels per frame per km/h, the same at every zoom like Windy
+    for(const p of parts){
+      const ll = map.containerPointToLatLng([p.x, p.y]);
+      const w = at(ll.lat, ll.lng);
+      p.age++;
+      if(!w || p.age > 90){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; continue; }
+      const nx = p.x + w.u * K, ny = p.y - w.v * K;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny);
+      ctx.lineWidth = 3.4; ctx.strokeStyle = "rgba(15,23,42,0.45)"; ctx.stroke();   // dark edge so streaks show on light maps
+      ctx.lineWidth = 1.8; ctx.strokeStyle = colorFor(w.k); ctx.stroke();
+      p.x = nx; p.y = ny;
+      if(p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; }
+    }
+  }
+  function start(){ if(raf == null && on && document.visibilityState === "visible"){ resize(); raf = requestAnimationFrame(frame); } }
+  function stop(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } ctx.clearRect(0, 0, innerWidth, innerHeight); }
+  map.on("movestart zoomstart", () => ctx.clearRect(0, 0, innerWidth, innerHeight));
+  map.on("moveend", showChip);
+  addEventListener("resize", () => { if(on) resize(); });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible"){ if(on){ load(); start(); } } else stop(); });
+  addEventListener("online", () => { if(on) load(); });
+  setInterval(() => { if(on){ load(); showChip(); } }, 5 * 60000);
+  return {
+    set(v){ on = !!v; cv.hidden = !on; if(on){ load(); start(); } else stop(); showChip(); },
+    at
+  };
+})();
 
 // ---------- Hunting party: share live locations and shooting direction ----------
 // Messages go through the free ntfy.sh relay, end-to-end encrypted with the party code,
