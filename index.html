@@ -65,6 +65,11 @@ button.active{background:var(--ink);color:#fff}
 .sheet .note{margin:0 0 10px;color:#555;font-size:14px}
 .sheet .syncline{background:#f1f4f6;border-radius:10px;padding:8px 10px;color:#13242e}
 .sheet .code{font:700 18px ui-monospace,monospace;letter-spacing:.06em;background:#f1f4f6;border-radius:8px;padding:8px 10px;margin-bottom:10px;overflow-wrap:anywhere}
+.sheet h3.psub{margin:16px 0 6px;font-size:13px;text-transform:uppercase;letter-spacing:.06em;color:#555}
+.sheet ul.plist{list-style:none;margin:0 0 8px;padding:0}
+.sheet ul.plist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #e5e9ec}
+.sheet ul.plist .nm{flex:1;min-width:0;font-weight:600;overflow-wrap:anywhere}
+.sheet ul.plist small{display:block;font-weight:400;color:#666;font-size:13px}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
 #windCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
@@ -1108,7 +1113,7 @@ var party = (() => {
 
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
   let st = {code:"", name:"", share:true, dir:null, id:"", av:0, spread:15, saved:null};
-  let gameHook = null;
+  let gameHook = null, gen = 0;   // gen changes whenever you join, leave or switch parties
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
@@ -1118,6 +1123,20 @@ var party = (() => {
   // synced through the relay: new members ask, anyone online answers with the full set
   let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null, lastStoreSync = 0, lastRecv = 0;
   const pmKey = () => "partyMarkers:" + st.code;
+  // the party's name travels with its markers (same encryption, same permanent storage); recent parties stay on this phone
+  const partyName = () => (pm._name && !pm._name.del && pm._name.name) || "Party " + st.code.slice(0, 4);
+  const loadRecent = () => { try{ return JSON.parse(localStorage.getItem("partyRecent") || "[]"); }catch(e){ return []; } };
+  const saveRecent = l => { try{ localStorage.setItem("partyRecent", JSON.stringify(l.slice(0, 10))); }catch(e){} };
+  function remember(){
+    if(!st.code) return;
+    const l = loadRecent().filter(x => x.code !== st.code);
+    l.unshift({code:st.code, name:partyName(), last:Date.now()}); saveRecent(l);
+  }
+  function rename(n){
+    n = n.trim().slice(0, 40); if(!n || !st.code) return;
+    const x = {id:"_name", meta:"name", name:n, t:Date.now()};
+    mergeMarker(x); outbox.push(pm._name); savePm(); remember(); flush();
+  }
   function loadPm(){ try{ const o = JSON.parse(localStorage.getItem(pmKey()) || "{}"); pm = o.m || {}; outbox = o.q || []; }catch(e){ pm = {}; outbox = []; } }
   function savePm(){ try{ localStorage.setItem(pmKey(), JSON.stringify({m:pm, q:outbox})); }catch(e){} }
   function mergeMarker(x){
@@ -1125,6 +1144,7 @@ var party = (() => {
     const cur = pm[x.id];
     if(cur && cur.t >= x.t) return false;
     if(x.del){ pm[x.id] = {id:x.id, del:true, t:x.t}; return true; }
+    if(x.meta === "name"){ pm[x.id] = {id:x.id, meta:"name", name:String(x.name || "").slice(0, 40), t:x.t}; if(x.id === "_name") remember(); return true; }
     if(typeof x.lat !== "number" || typeof x.lng !== "number") return false;
     pm[x.id] = {id:x.id, name:String(x.name || "Marker").slice(0, 60), icon:String(x.icon || "📍").slice(0, 4), lat:x.lat, lng:x.lng, by:String(x.by || "").slice(0, 30), made:String(x.made || "").slice(0, 40), t:x.t};
     return true;
@@ -1138,27 +1158,32 @@ var party = (() => {
   let STORE = "";
   const storeReady = fetch("config.json", {cache:"no-cache"}).then(r => r.json()).then(c => { STORE = (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""; }).catch(() => {});
   async function storePut(list){
+    const k = key, tp = topic;   // the party this upload belongs to, even if you switch mid-way
     await storeReady;
-    if(!STORE || !list.length) return;
+    if(!STORE || !list.length || !k) return;
     const e = [];
-    for(const x of list) e.push({id:x.id, t:x.t, b: await seal(x)});
-    const r = await fetch(STORE + "/m/" + topic, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({e})});
+    for(const x of list) e.push({id:x.id, t:x.t, b: await seal(x, k)});
+    const r = await fetch(STORE + "/m/" + tp, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({e})});
     if(!r.ok) throw new Error(r.status);
   }
   async function storeSync(){
     await storeReady;
     if(!STORE || !key || !navigator.onLine) return;
+    const g = gen, k = key;
     try{
       const r = await fetch(STORE + "/m/" + topic, {cache:"no-store"});
-      if(!r.ok) return;
+      if(!r.ok || g !== gen) return;
       const j = await r.json(), server = j.e || {};
+      if(g !== gen) return;
       let ch = false;
       for(const id in server){
         const cur = pm[id];
         if(cur && cur.t >= server[id].t) continue;
-        try{ ch = mergeMarker(await open(server[id].b)) || ch; }catch(e){}
+        let x = null; try{ x = await open(server[id].b, k); }catch(e){}
+        if(g !== gen) return;   // switched parties while this was loading: drop it
+        ch = mergeMarker(x) || ch;
       }
-      if(ch){ savePm(); drawMarkers(); }
+      if(ch){ savePm(); drawMarkers(); renameShown(); }
       // anything this phone has that the store is missing (or has older): upload it
       const missing = Object.values(pm).filter(x => !server[x.id] || server[x.id].t < x.t);
       for(let i = 0; i < missing.length; i += 100) await storePut(missing.slice(i, i + 100));
@@ -1166,11 +1191,13 @@ var party = (() => {
     }catch(e){}
   }
   async function flush(){
-    while(outbox.length){
+    const g = gen;
+    while(outbox.length && g === gen){
+      const item = outbox[0];
       try{
-        await post({mk: outbox[0], id: st.id, t: Date.now()});
-        await storePut([outbox[0]]);
-        outbox.shift(); savePm();
+        await post({mk: item, id: st.id, t: Date.now()}); if(g !== gen) return;
+        await storePut([item]); if(g !== gen) return;
+        if(outbox[0] === item) outbox.shift(); savePm();
       }catch(e){ return; }
     }
   }
@@ -1199,14 +1226,14 @@ var party = (() => {
     key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:enc.encode("ns-crown-land-map"), iterations:100000, hash:"SHA-256"},
       base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
   }
-  async function seal(obj){
+  async function seal(obj, k){
     const iv = crypto.getRandomValues(new Uint8Array(12));
-    const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(JSON.stringify(obj)));
+    const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, k || key, new TextEncoder().encode(JSON.stringify(obj)));
     return b64(iv) + "." + b64(ct);
   }
-  async function open(text){
+  async function open(text, k){
     const [iv, ct] = text.split(".");
-    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, key, unb64(ct));
+    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, k || key, unb64(ct));
     return JSON.parse(new TextDecoder().decode(pt));
   }
   function colorFor(id){ let h = 0; for(const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
@@ -1292,19 +1319,20 @@ var party = (() => {
     // catch up on everything missed while out of signal (the relay keeps messages for about 12 hours)
     const since = lastHeard ? Math.floor(lastHeard / 1000) - 5 : "12h";
     es = new EventSource(RELAY + topic + "/sse?since=" + since);
+    const g = gen, k = key;
     es.onmessage = async ev => {
       try{
         const msg = JSON.parse(ev.data);
         if(msg.event !== "message" || !msg.message) return;
         if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
         lastRecv = Date.now();
-        const m = await open(msg.message);
-        if(!m) return;
+        const m = await open(msg.message, k);
+        if(!m || g !== gen) return;
         if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
         if(m.id === st.id && !m.snap) return;
         if(m.leave){ delete members[m.id]; saveMembers(); draw(); return; }
-        if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); } return; }
-        if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); } return; }
+        if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
+        if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); renameShown(); } return; }
         if(m.hello){
           // someone (re)joined: one phone answers with the full marker set, after a short random wait
           const asked = Date.now(); clearTimeout(snapTimer);
@@ -1339,17 +1367,34 @@ var party = (() => {
       st.saved = {lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), t:now}; save(); draw();
     }catch(e){ pending = true; }   // no signal: try again as soon as there is
   }
-  async function start(code){
-    st.code = code; save(); loadPm(); await setup(); listen(); send(true); draw(); drawMarkers();
+  async function start(code, name){
+    gen++; st.code = code; save(); loadPm(); remember(); if(name) rename(name); await setup(); listen(); send(true); draw(); drawMarkers();
     try{ await post({hello:true, id:st.id, t:Date.now()}); }catch(e){}
-    await storeSync();
+    await storeSync(); remember();
     flush();
     clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
   }
   async function leave(){
     if(st.code && key){ try{ await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, leave:true, t:Date.now()})}); }catch(e){} }
-    if(es) es.close(); es = null; clearInterval(sendTimer);
+    gen++; if(es) es.close(); es = null; clearInterval(sendTimer);
     st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
+  }
+  async function switchTo(code){ if(code === st.code) return; if(st.code) await leave(); await start(code); }
+  function renameShown(){ const t = !sheet.hidden && sheet.dataset.mode === "party" && sheet.querySelector(".pname"); if(t) t.textContent = partyName(); }
+  function recentHtml(){
+    const l = loadRecent().filter(x => x.code !== st.code);
+    if(!l.length) return "";
+    return '<h3 class="psub">' + (st.code ? "Switch party" : "Recent parties") + '</h3><ul class="plist">' + l.map(x =>
+      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · last used ' + ago(x.last) + '</small></span>' +
+      '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : "Rejoin") + '</button><button class="xbtn" data-forget="' + esc(x.code) + '" aria-label="Remove from list">×</button></li>').join("") + '</ul>' +
+      (st.code ? '<p class="note">Switching takes you off this party\'s map. Its markers stay saved, so you can switch back any time.</p>' : '');
+  }
+  function wireRecent(){
+    sheet.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => {
+      const n = sheet.querySelector("#pName"); if(n && n.value.trim()) st.name = n.value.trim();
+      b.disabled = true; b.textContent = "Switching…"; switchTo(b.dataset.sw).then(renderSheet);
+    });
+    sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => { saveRecent(loadRecent().filter(x => x.code !== b.dataset.forget)); renderSheet(); });
   }
   function newCode(){
     const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
@@ -1405,18 +1450,20 @@ var party = (() => {
         '<p class="note">See each other on the map, with which way each person is shooting (set yours with the aim button above the locate button). Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
         pickerHtml() +
+        '<input type="text" id="pPartyName" placeholder="Party name (optional, e.g. Dad\'s camp)" maxlength="40">' +
         '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
         '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
-        '<div class="row"><button id="pJoin">Join</button></div>';
-      wirePicker();
-      sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode()).then(renderSheet); };
+        '<div class="row"><button id="pJoin">Join</button></div>' + recentHtml();
+      wirePicker(); wireRecent();
+      sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
       sheet.querySelector("#pJoin").onclick = () => {
         const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
         if(c.length < 8) return;
         st.name = sheet.querySelector("#pName").value.trim(); start(c).then(renderSheet);
       };
     } else {
-      sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+        '<div class="row" id="pRenRow"><button id="pRen">Rename party</button></div>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
         '<div class="code">' + esc(st.code) + '</div>' +
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
@@ -1424,8 +1471,16 @@ var party = (() => {
 
         '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
         '<div id="pLive">' + liveHtml() + '</div>' +
-        '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>';
-      wireLive();
+        '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
+        recentHtml();
+      wireLive(); wireRecent();
+      sheet.querySelector("#pRen").onclick = () => {
+        const row = sheet.querySelector("#pRenRow");
+        row.innerHTML = '<input type="text" id="pRenIn" maxlength="40" value="' + esc(partyName()) + '" style="flex:1;margin:0"><button class="primary" id="pRenSave">Save</button>';
+        const i = row.querySelector("#pRenIn"); i.focus(); i.select();
+        const go = () => { if(i.value.trim()) rename(i.value); renderSheet(); };
+        row.querySelector("#pRenSave").onclick = go; i.onkeydown = e => { if(e.key === "Enter") go(); };
+      };
       sheet.querySelector("#pCopy").onclick = async ev => {
         try{ await navigator.clipboard.writeText(joinLink()); ev.target.textContent = "Link copied"; }
         catch(e){ ev.target.textContent = joinLink(); }
@@ -1454,7 +1509,7 @@ var party = (() => {
     inParty: () => !!st.code,
     isShown: () => !!(st.share && st.saved),
     postNow(){ if(st.code){ st.share = true; st.leavePending = false; save(); return send(true).then(() => pending); } return Promise.resolve(null); },
-    sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del).map(x => Object.assign({shared:true}, x)) : [],
+    sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del && !x.meta).map(x => Object.assign({shared:true}, x)) : [],
     addMarker(m){ const x = Object.assign({}, m, {by: st.name || "Someone", t: Date.now()}); mergeMarker(x); outbox.push(pm[x.id]); savePm(); flush(); },
     delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
     getDir: () => st.dir,
