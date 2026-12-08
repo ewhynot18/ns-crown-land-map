@@ -11,3 +11,5 @@ Protected areas (wilderness areas, nature reserves, provincial and national park
 Property lot lines: Province of Nova Scotia property records (NSPRD) map service, cut into z14 vector tiles in `lots/lots.pmtiles.0`.
 Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `canoe.geojson`.
 Deer management zones: Province of Nova Scotia Provincial Landscape Viewer map service (Deer Zones layer), in `deer.geojson`.
+Gold districts (NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mineral Occurrence Database), gold tailings (NS Energy and Mines tailings areas) and abandoned mine openings (NS AMO database), in `gold.geojson`.
+Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through ntfy.sh; temperature and terrain elevation from Open-Meteo.

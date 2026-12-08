@@ -1,9 +1,9 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v11";
+const APP = "crown-app-v12";
 const TILES = "crown-tiles-v1";
-const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "deer.geojson", "manifest.json",
+const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "deer.geojson", "gold.geojson", "manifest.json",
   "icon-192.png", "icon-512.png", "icon-180.png",
   "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
   "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png"];
@@ -21,7 +21,9 @@ const isTile = u => /arcgisonline\.com|opentopomap\.org|tile\.openstreetmap\.org
 self.addEventListener("fetch", e => {
   const url = e.request.url;
   if(e.request.method !== "GET") return;
-  if(url.includes("/basemap/") || url.includes("/lots/")) return; // big offline map parts: handled by the page
+  if(url.includes("/basemap/") || url.includes("/lots/")) return;
+  if(url.startsWith("https://ntfy.sh/")) return;            // live party sharing: never cache
+  if(new URL(url).origin !== self.location.origin && !isTile(url)) return; // big offline map parts: handled by the page
   if(isTile(url)){
     e.respondWith(caches.open(TILES).then(async c => {
       const hit = await c.match(url);

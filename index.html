@@ -51,6 +51,14 @@ button.active{background:var(--ink);color:#fff}
 .lgrow .sw{width:28px;height:14px;flex:none}
 .tabs{position:sticky;top:0;background:var(--panel);z-index:1}
 .deerlab{cursor:pointer;background:#b91c1c;color:#fff;font:700 13px system-ui,sans-serif;padding:2px 6px;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
+.mlabel{background:#fff;color:#13242e;font:600 12px system-ui,sans-serif;padding:1px 6px;border-radius:6px;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-210%);display:inline-block}
+.mlabel.stale{color:#6b6b6b}
+.leaflet-popup-content{font:14px/1.4 system-ui,sans-serif}
+.leaflet-popup-content b{font-size:15px}
+.sheet .note{margin:0 0 10px;color:#555;font-size:14px}
+.sheet .code{font:700 18px ui-monospace,monospace;letter-spacing:.06em;background:#f1f4f6;border-radius:8px;padding:8px 10px;margin-bottom:10px;overflow-wrap:anywhere}
+.sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
+.sheet input[type=range]{width:100%}
 .lgpin{width:28px;text-align:center;font-size:16px;flex:none}
 .layers .grp{font-size:12px;color:var(--no);padding:6px 10px 0}
 .layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
@@ -128,6 +136,13 @@ button.active{background:var(--ink);color:#fff}
     <div class="lgrow"><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span><span>Residential (towns only)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span><span>Commercial (towns only)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span><span>Industrial (towns only)</span></div>
+    <div class="grp">Gold &amp; old mines</div>
+    <div class="lgrow"><span class="sw" style="background:rgba(234,179,8,.35);border-color:#a16207"></span><span>Historic gold district</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="9" cy="7" r="6" fill="#facc15" stroke="#713f12" stroke-width="2"/><circle cx="22" cy="7" r="3.5" fill="#fde68a" stroke="#713f12" stroke-width="1.5"/></svg><span>Gold find: big dot = placer (stream) gold, small = other</span></div>
+    <div class="lgrow"><span class="sw" style="background:rgba(120,113,108,.5);border-color:#57534e"></span><span>Old gold tailings (can hold arsenic and mercury)</span></div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="4.5" fill="#fff" stroke="#dc2626" stroke-width="2.5"/></svg><span>Old mine shaft or opening (hazard)</span></div>
+    <div class="grp">Hunting party</div>
+    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/><circle cx="4" cy="7" r="3.5" fill="#16a34a" stroke="#fff" stroke-width="1.5"/></svg><span>Party member with name; tap for GPS, elevation and temperature</span></div>
     <div class="grp">Trails and water</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="6 3"/></svg><span>Woods roads &amp; ATV tracks</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="3" y1="7" x2="26" y2="7" stroke="#d9480f" stroke-width="3" stroke-dasharray="0.1 4.5" stroke-linecap="round"/></svg><span>Footpaths &amp; hiking trails</span></div>
@@ -146,6 +161,11 @@ button.active{background:var(--ink);color:#fff}
   <label><input type="checkbox" data-k="wma" checked><span class="sw" style="background:rgba(234,88,12,.25);border-color:#ea580c;border-style:dashed"></span>Wildlife areas &amp; sanctuaries</label>
   <label><input type="checkbox" data-k="fn" checked><span class="sw" style="background:rgba(161,98,7,.3);border-color:#a16207"></span>First Nations reserves</label>
   <label><input type="checkbox" data-k="trust" checked><span class="sw" style="background:rgba(100,116,139,.3);border-color:#64748b;border-style:dashed"></span>Private land trusts</label>
+  <div class="grp">Gold &amp; old mines (Province of NS)</div>
+  <label><input type="checkbox" data-k="gdist" checked><span class="sw" style="background:rgba(234,179,8,.35);border-color:#a16207"></span>Historic gold districts</label>
+  <label><input type="checkbox" data-k="gocc" checked><span class="sw" style="background:#facc15;border-color:#713f12;border-radius:50%"></span>Gold finds (placer = big dot)</label>
+  <label><input type="checkbox" data-k="gtail" checked><span class="sw" style="background:rgba(120,113,108,.5);border-color:#57534e"></span>Old gold tailings (arsenic/mercury)</label>
+  <label><input type="checkbox" data-k="amo" checked><span class="sw" style="background:#fff;border-color:#dc2626;border-radius:50%"></span>Old mine shafts &amp; openings (zoom in)</label>
   <div class="grp">Town land use (OpenStreetMap)</div>
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
@@ -157,6 +177,7 @@ button.active{background:var(--ink);color:#fff}
 <div class="btns">
   <button id="follow" class="active">Following me</button>
   <button id="dl">Save offline map</button>
+  <button id="party">Party</button>
   <button id="mk">Markers</button>
 </div>
 
@@ -331,10 +352,10 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, lots:true, deer:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+let layerOn = {crown:true, lots:true, deer:true, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 function applyLayer(k){
-  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (overlays[k] || protLayers[k]);
+  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
 }
@@ -537,23 +558,52 @@ fetch("crown.geojson").then(r => r.json()).then(data => {
 let me, acc, following = true, last = null;
 const followBtn = document.getElementById("follow");
 function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.textContent = v ? "Following me" : "Find me"; }
-followBtn.onclick = () => { setFollow(true); if(last) map.setView(last, Math.max(map.getZoom(), 15)); if(last) check(last[0], last[1], "You're"); };
+function gpsError(err){
+  const why = err && err.code === 1 ? "Location access is off for this app. Turn it on in your phone's location settings, then tap Find me."
+    : err && err.code === 3 ? "Still waiting for a GPS fix. Try again in the open, away from buildings."
+    : "Couldn't get your location" + (err && err.message ? " (" + err.message + ")" : "") + ".";
+  setStatus(false, "Can't find you right now", why + " Tap the map to check any spot.");
+}
+function centerOn(ll){ map.setView(ll, Math.max(map.getZoom(), 15), {animate:true}); }
+followBtn.onclick = () => {
+  setFollow(true);
+  if(last){ centerOn(last); check(last[0], last[1], "You're"); }
+  if(!("geolocation" in navigator)) return;
+  followBtn.textContent = "Finding you…";
+  // ask for a fresh fix right now instead of waiting for the next update
+  navigator.geolocation.getCurrentPosition(p => { onPos(p); centerOn(last); setFollow(true); },
+    err => { setFollow(!!last); if(!last) gpsError(err); else followBtn.textContent = "Following me"; },
+    {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+  startWatch();
+};
 map.on("dragstart", () => setFollow(false));
 
+function onPos(p){
+  const ll = [p.coords.latitude, p.coords.longitude];
+  const first = !last; last = ll;
+  lastFix = {acc:p.coords.accuracy, alt:p.coords.altitude, altAcc:p.coords.altitudeAccuracy, spd:p.coords.speed, t:Date.now()};
+  if(!me){
+    acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
+    me = L.circleMarker(ll, {radius:10, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1}).addTo(map);
+    me.bindPopup(() => typeof party !== "undefined" ? party.myInfo() : "You");
+    me.on("click", ev => L.DomEvent.stop(ev));
+  } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
+  if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
+  updateNav();
+  if(typeof shareTick === "function") shareTick();
+  if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
+}
+let watchId = null, lastFix = null;
+function startWatch(){
+  if(!("geolocation" in navigator)) return;
+  if(watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = navigator.geolocation.watchPosition(onPos, err => { if(!last || err.code === 1) gpsError(err); },
+    {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
+}
 if("geolocation" in navigator){
-  navigator.geolocation.watchPosition(p => {
-    const ll = [p.coords.latitude, p.coords.longitude];
-    const first = !last; last = ll;
-    if(!me){
-      acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
-      me = L.circleMarker(ll, {radius:9, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1, interactive:false}).addTo(map);
-    } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
-    if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
-    updateNav();
-    if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
-  }, err => {
-    setStatus(false, "GPS unavailable", err.message + ". Tap the map to check any spot.");
-  }, {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
+  startWatch();
+  // phones pause GPS when the app is in the background; restart it when you come back
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") startWatch(); });
 } else {
   setStatus(false, "No GPS in this browser", "Tap the map to check any spot.");
 }
@@ -728,6 +778,277 @@ document.getElementById("mk").onclick = () => openSheet("list");
 map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
 drawMarkers();
 if(targetId) startCompass();
+
+// ---------- Gold, tailings and old mine openings (Province of NS), stored on the phone ----------
+var goldLayers = {gdist:L.layerGroup(), gocc:L.layerGroup(), gtail:L.layerGroup(), amo:L.layerGroup()};
+const HIST_MAPS = "https://novascotia.ca/natr/meb/download/mg/ofm/htm/ofm_2009-001.asp";
+const safeUrl = u => /^https:\/\//.test(u || "") ? u : null;
+function popLink(u, text){ const v = safeUrl(u); return v ? '<br><a href="' + esc(v) + '" target="_blank" rel="noopener">' + text + '</a>' : ""; }
+fetch("gold.geojson").then(r => r.json()).then(data => {
+  const amoPts = [];
+  for(const f of data.features){
+    const p = f.properties;
+    if(p.k === "district"){
+      L.geoJSON(f, {style:{color:"#a16207", weight:2, fillColor:"#eab308", fillOpacity:0.3}})
+        .bindPopup('<b>' + esc(p.n) + ' gold district</b><br>Historic gold mining area.' + popLink(HIST_MAPS, "Historic gold mining area maps (PDF, province)"))
+        .addTo(goldLayers.gdist);
+    } else if(p.k === "tail"){
+      L.geoJSON(f, {style:{color:"#57534e", weight:1.5, fillColor:"#78716c", fillOpacity:0.5}})
+        .bindPopup('<b>' + esc(p.n) + ' tailings</b><br>Old gold mill waste' + (p.d ? ' (' + esc(p.d) + ')' : '') + '.<br>Old gold tailings in Nova Scotia can hold arsenic and mercury. Don\'t pan or dig here, and wash up after contact.')
+        .addTo(goldLayers.gtail);
+    } else if(p.k === "occ"){
+      const placer = /placer/i.test(p.s + " " + p.n);
+      const big = placer || p.s === "Past Producer";
+      L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], {radius: placer ? 8 : big ? 6 : 4.5,
+        color:"#713f12", weight: placer ? 2.5 : 1.5, fillColor: placer ? "#facc15" : "#fde68a", fillOpacity:1})
+        .bindPopup('<b>' + esc(p.n) + '</b><br>' + esc(p.s) + (placer ? ' (gold in stream gravels: the kind you pan)' : '') + '<br>Minerals: ' + esc(p.m) + '<br>' + esc(p.c) + ' County' + popLink(p.u, "Full provincial record"))
+        .addTo(goldLayers.gocc);
+    } else if(p.k === "amo"){
+      amoPts.push(f);
+    }
+  }
+  // thousands of mine openings: only draw them when zoomed in
+  const amoAll = amoPts.map(f => { const p = f.properties;
+    return L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], {radius:5, color:"#dc2626", weight:2.5, fillColor:"#fff", fillOpacity:1})
+      .bindPopup('<b>Old mine ' + esc((p.o || "opening").toLowerCase()) + '</b><br>' + esc(p.n) + (p.c ? ' · ' + esc(p.c) : '') + '<br>Hazard: ' + esc(p.h || "not rated") + (p.w ? ' · flooded' : '') + '<br>Stay well back: old shafts can collapse at the edges.' + popLink(p.u, "Provincial record")); });
+  function amoShow(){
+    goldLayers.amo.clearLayers();
+    if(map.getZoom() < 12) return;
+    const b = map.getBounds().pad(0.2);
+    for(const m of amoAll) if(b.contains(m.getLatLng())) goldLayers.amo.addLayer(m);
+  }
+  map.on("moveend", amoShow); amoShow();
+  for(const k in goldLayers) applyLayer(k);
+}).catch(() => {});
+
+// ---------- Hunting party: share live locations and shooting direction ----------
+// Messages go through the free ntfy.sh relay, end-to-end encrypted with the party code,
+// so the relay (or anyone else) can't read positions. Needs cell signal to send or receive.
+const party = (() => {
+  const RELAY = "https://ntfy.sh/";
+  const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
+  let st = {code:"", name:"", share:true, dir:null, id:""};
+  try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
+  if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
+  const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
+  const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
+  let lastHeard = 0, pending = false;
+  try{
+    const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
+    for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
+    lastHeard = saved.h || 0;
+  }catch(e){}
+  const saveMembers = () => { try{ localStorage.setItem("partyMembers", JSON.stringify({m:members, h:lastHeard})); }catch(e){} };
+  const layer = L.layerGroup().addTo(map);
+  let key = null, topic = "", es = null, lastSent = null, lastSentAt = 0, sendTimer = null;
+
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function setup(){
+    const enc = new TextEncoder();
+    const h = await crypto.subtle.digest("SHA-256", enc.encode("ns-crown-party:" + st.code));
+    topic = "nscl_" + Array.from(new Uint8Array(h)).slice(0, 12).map(x => x.toString(16).padStart(2, "0")).join("");
+    const base = await crypto.subtle.importKey("raw", enc.encode(st.code), "PBKDF2", false, ["deriveKey"]);
+    key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:enc.encode("ns-crown-land-map"), iterations:100000, hash:"SHA-256"},
+      base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  }
+  async function seal(obj){
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, key, new TextEncoder().encode(JSON.stringify(obj)));
+    return b64(iv) + "." + b64(ct);
+  }
+  async function open(text){
+    const [iv, ct] = text.split(".");
+    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, key, unb64(ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function colorFor(id){ let h = 0; for(const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
+  function wedge(lat, lng, dir, lenM, spread){
+    const pts = [[lat, lng]];
+    for(let a = dir - spread; a <= dir + spread + 0.01; a += spread / 4){
+      const r = a * Math.PI / 180, dLat = lenM * Math.cos(r) / 111320, dLng = lenM * Math.sin(r) / (111320 * Math.cos(lat * Math.PI / 180));
+      pts.push([lat + dLat, lng + dLng]);
+    }
+    return pts;
+  }
+  const dms = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), sec = ((a - d) * 60 - m) * 60;
+    return d + "° " + m + "′ " + sec.toFixed(1) + "″ " + (v >= 0 ? pos : neg); };
+  function infoHtml(m, isMe){
+    const rows = [];
+    rows.push("<b>" + esc(m.n) + "</b>" + (isMe ? " (you)" : ""));
+    rows.push("Updated " + ago(m.t) + (Date.now() - m.t > 5 * 60000 ? " · last known spot" : ""));
+    rows.push(m.lat.toFixed(5) + ", " + m.lng.toFixed(5));
+    rows.push(dms(m.lat, "N", "S") + " · " + dms(m.lng, "E", "W"));
+    if(m.acc) rows.push("GPS accuracy ± " + Math.round(m.acc) + " m");
+    rows.push("Elevation: " + (m.alt != null ? Math.round(m.alt) + " m (GPS)" : m.el != null ? "about " + Math.round(m.el) + " m (terrain data)" : "not reported (needs GPS altitude or signal)"));
+    rows.push("Temperature: " + (m.tc != null ? Math.round(m.tc) + " °C" + (m.w != null ? " · wind " + Math.round(m.w) + " km/h from " + compassName(m.wd || 0) : "") : "no reading (needs signal)"));
+    if(m.spd != null && m.spd > 0.5) rows.push("Moving " + (m.spd * 3.6).toFixed(1) + " km/h");
+    if(m.dir != null) rows.push("Shooting toward " + compassName(m.dir) + " " + Math.round(m.dir) + "°");
+    if(!isMe && last) rows.push(fmtD(distM(last, [m.lat, m.lng])) + " " + compassName(bearing(last, [m.lat, m.lng])) + " of you");
+    const dz = typeof deerZoneAt === "function" ? deerZoneAt(m.lat, m.lng) : null;
+    const cr = parcels.length ? (findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land") : "";
+    if(cr || dz) rows.push([cr, dz ? "Deer zone " + dz : ""].filter(Boolean).join(" · "));
+    return rows.join("<br>");
+  }
+  function myInfo(){
+    if(!last) return "Waiting for GPS…";
+    const f = lastFix || {};
+    refreshTemp();
+    return infoHtml({n: st.name || "You", lat:last[0], lng:last[1], acc:f.acc, alt:f.alt, spd:f.spd, dir: st.code ? st.dir : null, t: f.t || Date.now(),
+      tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp ? temp.el : null}, true);
+  }
+  function draw(){
+    layer.clearLayers();
+    const now = Date.now();
+    const all = Object.entries(members);
+    if(st.code && st.share && last && st.dir != null) all.push([st.id, {n: st.name || "You", lat:last[0], lng:last[1], dir:st.dir, t:now, me:true}]);
+    for(const [id, m] of all){
+      const stale = now - m.t > 5 * 60000;
+      const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
+      if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale ? 0.12 : 0.3}).addTo(layer);
+      if(m.me) continue;
+      L.circleMarker([m.lat, m.lng], {radius:11, color:"#fff", weight:3, fillColor:col, fillOpacity:1})
+        .bindPopup(() => infoHtml(m, false))
+        .addTo(layer);
+      L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
+    }
+    if(!sheet.hidden && sheet.dataset.mode === "party") renderSheet();
+  }
+  // outdoor temperature where you are (Open-Meteo, free); refreshed every 15 minutes when there's signal
+  let temp = null, tempAt = 0;
+  async function refreshTemp(){
+    if(!last || !navigator.onLine || Date.now() - tempAt < 15 * 60000) return;
+    try{
+      const r = await fetch("https://api.open-meteo.com/v1/forecast?latitude=" + last[0].toFixed(3) + "&longitude=" + last[1].toFixed(3) + "&current=temperature_2m,wind_speed_10m,wind_direction_10m&wind_speed_unit=kmh");
+      const j = await r.json();
+      if(j.current){ temp = {c:j.current.temperature_2m, w:j.current.wind_speed_10m, wd:j.current.wind_direction_10m, el:j.elevation}; tempAt = Date.now(); }
+    }catch(e){}
+  }
+  const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+  function listen(){
+    if(es){ es.close(); es = null; }
+    if(!st.code) return;
+    // catch up on everything missed while out of signal (the relay keeps messages for about 12 hours)
+    const since = lastHeard ? Math.floor(lastHeard / 1000) - 5 : "12h";
+    es = new EventSource(RELAY + topic + "/sse?since=" + since);
+    es.onmessage = async ev => {
+      try{
+        const msg = JSON.parse(ev.data);
+        if(msg.event !== "message" || !msg.message) return;
+        if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
+        const m = await open(msg.message);
+        if(!m || m.id === st.id) return;
+        if(m.leave){ delete members[m.id]; saveMembers(); draw(); return; }
+        if(typeof m.lat !== "number" || typeof m.lng !== "number") return;
+        const prev = members[m.id];
+        if(prev && prev.t > m.t) return;
+        const num = v => typeof v === "number" && isFinite(v) ? v : null;
+        members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
+          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd)};
+        saveMembers(); draw();
+      }catch(e){}
+    };
+  }
+  async function send(force){
+    if(!st.code || !st.share || !last || !key) return;
+    const now = Date.now();
+    const moved = lastSent ? distM(lastSent, last) : 1e9;
+    if(!force && !pending && moved < 25 && now - lastSentAt < 3 * 60000) return;   // keeps well under the relay's free limits
+    if(!navigator.onLine){ pending = true; return; }
+    try{
+      await refreshTemp();
+      const f = lastFix || {};
+      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
+        acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
+        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null})});
+      if(!r.ok) throw new Error(r.status);
+      lastSent = last.slice(); lastSentAt = now; pending = false;
+    }catch(e){ pending = true; }   // no signal: try again as soon as there is
+  }
+  async function start(code){
+    st.code = code; save(); await setup(); listen(); send(true); draw();
+    clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
+  }
+  async function leave(){
+    if(st.code && key){ try{ await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, leave:true, t:Date.now()})}); }catch(e){} }
+    if(es) es.close(); es = null; clearInterval(sendTimer);
+    st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); draw();
+  }
+  function newCode(){
+    const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(r, x => a[x % a.length]).join("").replace(/(.{4})(?!$)/g, "$1-");
+  }
+  const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
+
+  function renderSheet(){
+    sheet.dataset.mode = "party";
+    if(!st.code){
+      sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
+        '<p class="note">See each other on the map, with which way each person is shooting. Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
+        '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
+        '<div class="row"><button class="primary" id="pStart">Start a party</button></div>' +
+        '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
+        '<div class="row"><button id="pJoin">Join party</button></div>';
+      sheet.querySelector("#pStart").onclick = () => { st.name = sheet.querySelector("#pName").value.trim(); start(newCode()).then(renderSheet); };
+      sheet.querySelector("#pJoin").onclick = () => {
+        const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
+        if(c.length < 8) return;
+        st.name = sheet.querySelector("#pName").value.trim(); start(c).then(renderSheet);
+      };
+    } else {
+      const rows = Object.entries(members).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
+        '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
+        (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
+        (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
+      const dirTxt = st.dir == null ? "Not set" : compassName(st.dir) + " " + Math.round(st.dir) + "°";
+      sheet.innerHTML = '<h2>Hunting party <button id="shClose">Close</button></h2>' +
+        '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust.</p>' +
+        '<div class="code">' + esc(st.code) + '</div>' +
+        '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave">Leave party</button></div>' +
+        '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
+        '<h2 style="font-size:17px;margin-top:6px">My shooting direction: ' + esc(dirTxt) + '</h2>' +
+        '<input type="range" id="pDir" min="0" max="359" step="1" value="' + (st.dir == null ? 0 : Math.round(st.dir)) + '">' +
+        '<div class="row"><button class="primary" id="pPoint">Use the way my phone points</button><button id="pClear">Clear</button></div>' +
+        (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your position sends as soon as you get service.</p>' : '') +
+        (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>') +
+        '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>';
+      sheet.querySelector("#pCopy").onclick = async ev => {
+        try{ await navigator.clipboard.writeText(joinLink()); ev.target.textContent = "Link copied"; }
+        catch(e){ ev.target.textContent = joinLink(); }
+      };
+      sheet.querySelector("#pLeave").onclick = ev => {
+        if(ev.target.dataset.sure) leave().then(renderSheet);
+        else { ev.target.dataset.sure = 1; ev.target.textContent = "Tap again to leave"; }
+      };
+      sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
+      const setDir = d => { st.dir = d; save(); send(true); draw(); };
+      sheet.querySelector("#pDir").onchange = ev => setDir(+ev.target.value);
+      sheet.querySelector("#pPoint").onclick = () => {
+        startCompass();
+        setTimeout(() => {
+          const h = compass != null ? compass : gpsCourse;
+          if(h == null){ sheet.querySelector("#pPoint").textContent = "No compass here: use the slider"; return; }
+          setDir(Math.round(h));
+        }, 400);
+      };
+      sheet.querySelector("#pClear").onclick = () => setDir(null);
+      sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
+        const m = members[b.dataset.show]; if(!m) return;
+        setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true;
+      });
+    }
+    const c = sheet.querySelector("#shClose"); if(c) c.onclick = () => { sheet.hidden = true; };
+  }
+  // joining from an invite link (the code stays after the # so it never reaches a server)
+  const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
+  if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
+  if(st.code) start(st.code);
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); } });
+  addEventListener("online", () => { if(st.code){ listen(); send(true); } });
+  return {open(){ sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
+})();
+function shareTick(){ party.tick(); }
+document.getElementById("party").onclick = () => party.open();
 
 // ---------- "Add to home screen" banner (hidden once installed) ----------
 {
