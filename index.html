@@ -96,6 +96,7 @@ button.active{background:var(--ink);color:#fff}
 .mlist button{min-height:40px;box-shadow:none;border:1px solid #cfd6da;padding:0 12px}
 .pin{font-size:26px;line-height:34px;text-align:center;width:34px;height:34px;border-radius:50% 50% 50% 0;background:#fff;border:2px solid var(--ink);transform:rotate(-45deg);box-shadow:0 1px 4px rgba(0,0,0,.4)}
 .pin span{display:block;transform:rotate(45deg);font-size:18px}
+.pin.shared{border-color:#ea580c}
 .pin.target{border-color:#d6127e;background:#ffe3f1}
 
 /* streamlined layout: compact status on top, tab bar at the bottom, one round locate button */
@@ -701,7 +702,11 @@ map.on("click", e => {
 
 
 // ---------- Markers and waypoint navigation (saved on this phone) ----------
-const ICONS = ["📍","⛺","🚗","🦌","🎣","💧","🌲","🥾","⚠️","🏠","🔥","⭐"];
+const ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+const ICON_NAMES = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
+const partyOn = () => typeof party !== "undefined" && party.inParty();
+const allMarkers = () => markers.concat(typeof party !== "undefined" ? party.sharedMarkers() : []);
+const findMarker = id => allMarkers().find(m => m.id === id);
 let markers = [];
 try{ markers = JSON.parse(localStorage.getItem("markers") || "[]"); }catch(e){}
 let targetId = null;
@@ -732,8 +737,8 @@ const compassName = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45
 
 function drawMarkers(){
   mkLayer.clearLayers();
-  for(const m of markers){
-    const icon = L.divIcon({className:"", html:'<div class="pin' + (m.id === targetId ? " target" : "") + '"><span>' + esc(m.icon) + '</span></div>', iconSize:[34,34], iconAnchor:[17,40]});
+  for(const m of allMarkers()){
+    const icon = L.divIcon({className:"", html:'<div class="pin' + (m.shared ? " shared" : "") + (m.id === targetId ? " target" : "") + '"><span>' + esc(m.icon) + '</span></div>', iconSize:[34,34], iconAnchor:[17,40]});
     const mk = L.marker([m.lat, m.lng], {icon}).addTo(mkLayer);
     mk.on("click", ev => { L.DomEvent.stop(ev); openSheet("detail", m.id); });
   }
@@ -742,7 +747,7 @@ function drawMarkers(){
 
 function updateNav(){
   const nav = document.getElementById("nav");
-  const t = markers.find(m => m.id === targetId);
+  const t = findMarker(targetId);
   if(!t){ nav.hidden = true; navLine.setLatLngs([]); return; }
   nav.hidden = false;
   const dest = [t.lat, t.lng];
@@ -765,7 +770,7 @@ document.getElementById("navStop").onclick = () => { targetId = null; saveMarker
 
 function goTo(id){
   targetId = id; saveMarkers(); drawMarkers(); closeSheet(); startCompass();
-  const t = markers.find(m => m.id === id);
+  const t = findMarker(id);
   if(t && last){ setFollow(false); map.fitBounds(L.latLngBounds([last, [t.lat, t.lng]]), {paddingTopLeft:[40,300], paddingBottomRight:[40,240], maxZoom:17}); }
 }
 
@@ -797,15 +802,15 @@ function openSheet(mode, arg){
   sheet.hidden = false;
   if(mode === "list"){
     const here = last;
-    const rows = markers.map(m => {
+    const rows = allMarkers().map(m => {
       const dist = here ? fmtD(distM(here, [m.lat, m.lng])) : "";
-      return '<li><span class="ic">' + esc(m.icon) + '</span><span class="nm">' + esc(m.name) + '<small>' + dist + '</small></span>' +
+      return '<li><span class="ic">' + esc(m.icon) + '</span><span class="nm">' + esc(m.name) + '<small>' + dist + (m.shared ? (dist ? ' · ' : '') + 'party · ' + esc(m.by || "someone") : '') + '</small></span>' +
         '<button data-go="' + esc(m.id) + '">Go</button><button data-show="' + esc(m.id) + '">Show</button></li>';
     }).join("");
     sheet.innerHTML = '<h2>Markers <button id="shClose">Close</button></h2>' +
       '<div class="row"><button class="primary" id="markHere">Mark my location</button><button id="refreshApp">Refresh app</button></div>' +
       '<p style="margin:0 0 8px;color:#555;font-size:14px">Or press and hold anywhere on the map to drop a marker there.</p>' +
-      (markers.length ? '<ul class="mlist">' + rows + '</ul>' : '<p style="color:#555">No markers yet.</p>');
+      (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p style="color:#555">No markers yet.</p>');
     sheet.querySelector("#markHere").onclick = () => {
       if(!last) return alertIn("No GPS fix yet.");
       openSheet("add", {lat:last[0], lng:last[1]});
@@ -813,43 +818,50 @@ function openSheet(mode, arg){
     sheet.querySelector("#refreshApp").onclick = () => location.reload();
     sheet.querySelectorAll("[data-go]").forEach(b => b.onclick = () => goTo(b.dataset.go));
     sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
-      const m = markers.find(x => x.id === b.dataset.show);
+      const m = findMarker(b.dataset.show); if(!m) return;
       setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 16)); closeSheet();
     });
   } else if(mode === "add"){
     draft = {lat:arg.lat, lng:arg.lng, icon:ICONS[0]};
     sheet.innerHTML = '<h2>New marker <button id="shClose">Cancel</button></h2>' +
-      '<input type="text" id="mName" placeholder="Name (e.g. Truck, Tree stand)" maxlength="60" autocomplete="off">' +
-      '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
+      '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
+      '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[ICONS[0]]) + '</p>' +
+      '<input type="text" id="mName" placeholder="Name or note (optional)" maxlength="60" autocomplete="off">' +
+      (partyOn() ? '<label class="sw2"><input type="checkbox" id="mShare" checked> Share with my party</label>' : '<p class="note">Join a party (Party tab) to share markers with others.</p>') +
       '<p style="margin:0 0 10px;color:#555;font-size:14px">' + draft.lat.toFixed(5) + ', ' + draft.lng.toFixed(5) + '</p>' +
       '<div class="row"><button class="primary" id="mSave">Save marker</button><button id="mSaveGo">Save and go to it</button></div>';
     sheet.querySelectorAll(".icons button").forEach(b => b.onclick = () => {
       sheet.querySelectorAll(".icons button").forEach(x => x.classList.remove("sel"));
       b.classList.add("sel"); draft.icon = ICONS[+b.dataset.i];
+      sheet.querySelector("#mKind").textContent = ICON_NAMES[draft.icon];
     });
     const save = go => {
-      const name = sheet.querySelector("#mName").value.trim() || "Marker " + (markers.length + 1);
-      const m = {id: Date.now().toString(36), name, icon: draft.icon, lat: draft.lat, lng: draft.lng, made: new Date().toLocaleString()};
-      markers.push(m); saveMarkers(); drawMarkers();
+      const name = sheet.querySelector("#mName").value.trim() || ICON_NAMES[draft.icon] || "Marker";
+      const m = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, icon: draft.icon, lat: draft.lat, lng: draft.lng, made: new Date().toLocaleString()};
+      const share = sheet.querySelector("#mShare");
+      if(share && share.checked) party.addMarker(m);
+      else { markers.push(m); saveMarkers(); }
+      drawMarkers();
       if(go) goTo(m.id); else closeSheet();
     };
     sheet.querySelector("#mSave").onclick = () => save(false);
     sheet.querySelector("#mSaveGo").onclick = () => save(true);
   } else if(mode === "detail"){
-    const m = markers.find(x => x.id === arg); if(!m) return closeSheet();
+    const m = findMarker(arg); if(!m) return closeSheet();
     const dist = last ? fmtD(distM(last, [m.lat, m.lng])) + " away · " + compassName(bearing(last, [m.lat, m.lng])) : "";
     const onCrown = parcels.length && findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land";
     sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose">Close</button></h2>' +
-      '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + '</p>' +
+      '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + (m.shared ? '<br>Shared with your party · added by ' + esc(m.by || "someone") : '') + '</p>' +
       '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Navigating" : "Go to it") + '</button><button id="dDel">Delete</button></div>';
     sheet.querySelector("#dGo").onclick = () => goTo(m.id);
     const del = sheet.querySelector("#dDel");
     del.onclick = () => {
       if(del.dataset.sure){
-        markers = markers.filter(x => x.id !== m.id);
+        if(m.shared) party.delMarker(m.id);
+        else markers = markers.filter(x => x.id !== m.id);
         if(targetId === m.id) targetId = null;
         saveMarkers(); drawMarkers(); closeSheet();
-      } else { del.dataset.sure = 1; del.textContent = "Tap again to delete"; }
+      } else { del.dataset.sure = 1; del.textContent = m.shared ? "Tap again: deletes for everyone" : "Tap again to delete"; }
     };
   }
   const c = sheet.querySelector("#shClose"); if(c) c.onclick = closeSheet;
@@ -1007,7 +1019,7 @@ var windLayer = (() => {
 // ---------- Hunting party: share live locations and shooting direction ----------
 // Messages go through the free ntfy.sh relay, end-to-end encrypted with the party code,
 // so the relay (or anyone else) can't read positions. Needs cell signal to send or receive.
-const party = (() => {
+var party = (() => {
   const RELAY = "https://ntfy.sh/";
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
   let st = {code:"", name:"", share:true, dir:null, id:""};
@@ -1016,6 +1028,36 @@ const party = (() => {
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
   const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
   let preview = null;           // direction being adjusted right now (not saved yet)
+  // shared markers, kept per party code on every phone (so they survive leaving and rejoining),
+  // synced through the relay: new members ask, anyone online answers with the full set
+  let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null;
+  const pmKey = () => "partyMarkers:" + st.code;
+  function loadPm(){ try{ const o = JSON.parse(localStorage.getItem(pmKey()) || "{}"); pm = o.m || {}; outbox = o.q || []; }catch(e){ pm = {}; outbox = []; } }
+  function savePm(){ try{ localStorage.setItem(pmKey(), JSON.stringify({m:pm, q:outbox})); }catch(e){} }
+  function mergeMarker(x){
+    if(!x || typeof x.id !== "string" || typeof x.t !== "number") return false;
+    const cur = pm[x.id];
+    if(cur && cur.t >= x.t) return false;
+    if(x.del){ pm[x.id] = {id:x.id, del:true, t:x.t}; return true; }
+    if(typeof x.lat !== "number" || typeof x.lng !== "number") return false;
+    pm[x.id] = {id:x.id, name:String(x.name || "Marker").slice(0, 60), icon:String(x.icon || "📍").slice(0, 4), lat:x.lat, lng:x.lng, by:String(x.by || "").slice(0, 30), made:String(x.made || "").slice(0, 40), t:x.t};
+    return true;
+  }
+  async function post(obj){
+    if(!navigator.onLine || !key) throw new Error("offline");
+    const r = await fetch(RELAY + topic, {method:"POST", body: await seal(obj)});
+    if(!r.ok) throw new Error(r.status);
+  }
+  async function flush(){
+    while(outbox.length){
+      try{ await post({mk: outbox[0], id: st.id, t: Date.now()}); outbox.shift(); savePm(); }catch(e){ return; }
+    }
+  }
+  async function sendSnap(){
+    const list = Object.values(pm).filter(x => !x.del || Date.now() - x.t < 30 * 86400000);
+    if(!list.length) return;
+    for(let i = 0; i < list.length; i += 40){ try{ await post({snap: list.slice(i, i + 40), id: st.id, t: Date.now()}); }catch(e){ return; } }
+  }
   let lastHeard = 0, pending = false;
   try{
     const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
@@ -1126,8 +1168,17 @@ const party = (() => {
         if(msg.event !== "message" || !msg.message) return;
         if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
         const m = await open(msg.message);
-        if(!m || m.id === st.id) return;
+        if(!m) return;
+        if(m.id === st.id && !m.snap) return;
         if(m.leave){ delete members[m.id]; saveMembers(); draw(); return; }
+        if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); } return; }
+        if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); } return; }
+        if(m.hello){
+          // someone (re)joined: one phone answers with the full marker set, after a short random wait
+          const asked = Date.now(); clearTimeout(snapTimer);
+          snapTimer = setTimeout(() => { if(lastSnapSeen < asked) sendSnap(); }, 1500 + Math.random() * 4000);
+          return;
+        }
         if(typeof m.lat !== "number" || typeof m.lng !== "number") return;
         const prev = members[m.id];
         if(prev && prev.t > m.t) return;
@@ -1155,13 +1206,15 @@ const party = (() => {
     }catch(e){ pending = true; }   // no signal: try again as soon as there is
   }
   async function start(code){
-    st.code = code; save(); await setup(); listen(); send(true); draw();
+    st.code = code; save(); loadPm(); await setup(); listen(); send(true); draw(); drawMarkers();
+    try{ await post({hello:true, id:st.id, t:Date.now()}); }catch(e){}
+    flush();
     clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
   }
   async function leave(){
     if(st.code && key){ try{ await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, leave:true, t:Date.now()})}); }catch(e){} }
     if(es) es.close(); es = null; clearInterval(sendTimer);
-    st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); draw();
+    st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
   }
   function newCode(){
     const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
@@ -1221,8 +1274,12 @@ const party = (() => {
   if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
   if(st.code) start(st.code);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); } });
-  addEventListener("online", () => { if(st.code){ listen(); send(true); } });
+  addEventListener("online", () => { if(st.code){ listen(); send(true); flush(); } });
   return {
+    inParty: () => !!st.code,
+    sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del).map(x => Object.assign({shared:true}, x)) : [],
+    addMarker(m){ const x = Object.assign({}, m, {by: st.name || "Someone", t: Date.now()}); mergeMarker(x); outbox.push(pm[x.id]); savePm(); flush(); },
+    delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
     getDir: () => st.dir,
     setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
     preview(d){ preview = d; draw(); },
