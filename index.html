@@ -51,7 +51,7 @@ button.active{background:var(--ink);color:#fff}
 .lgrow .sw{width:28px;height:14px;flex:none}
 .tabs{position:sticky;top:0;background:var(--panel);z-index:1}
 .deerlab{cursor:pointer;background:#b91c1c;color:#fff;font:700 13px system-ui,sans-serif;padding:2px 6px;border-radius:6px;border:2px solid #fff;box-shadow:0 1px 3px rgba(0,0,0,.4);white-space:nowrap;transform:translate(-50%,-50%);display:inline-block}
-.pmember{width:36px;height:36px;border-radius:50%;border:3px solid #16a34a;background:#fff;box-shadow:0 1px 4px rgba(0,0,0,.45);display:grid;place-items:center;overflow:hidden}
+.pmember{width:40px;height:40px;border-radius:50%;border:3px solid #16a34a;background:#fff;box-shadow:0 3px 6px rgba(0,0,0,.45),inset 0 -3px 5px rgba(0,0,0,.18);display:grid;place-items:center;overflow:hidden}
 .avpick{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:10px}
 .avpick button{display:flex;flex-direction:column;align-items:center;gap:2px;min-height:64px;padding:4px;box-shadow:none;border:2px solid #e3e7ea;font-size:11px;background:#fff}
 .avpick button.sel{border-color:var(--ink);background:#e9eef1}
@@ -147,6 +147,9 @@ button.active{background:var(--ink);color:#fff}
 .aimmodes button{flex:1;min-height:40px;box-shadow:none;border:1px solid #cfd6da;font-size:14px}
 .aimmodes button.on{background:var(--ink);color:#fff;border-color:var(--ink)}
 .aimcard input[type=range]{width:100%;height:32px}
+.aimwidth{display:flex;align-items:center;gap:10px;font-size:14px}
+.aimwidth input{flex:1}
+.aimwidth b{min-width:40px;text-align:right}
 .aimnote{margin:4px 0 8px;font-size:13px;color:#555}
 .aimrow{display:flex;gap:6px}
 .aimrow button{flex:1;min-height:44px;box-shadow:none;border:1px solid #cfd6da;font-size:14px;padding:0 6px}
@@ -154,6 +157,11 @@ button.active{background:var(--ink);color:#fff}
 </style>
 </head>
 <body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <radialGradient id="avHead" cx=".35" cy=".3" r=".8"><stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".28"/></radialGradient>
+  <linearGradient id="avBody" x1="0" y1="0" x2=".3" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="#000" stop-opacity=".35"/></linearGradient>
+  <radialGradient id="avBg" cx=".4" cy=".3" r=".9"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#cfd8dc"/></radialGradient>
+</defs></svg>
 <div id="map"></div>
 <canvas id="windCanvas" hidden></canvas>
 <div id="loading">Loading crown land parcels…</div>
@@ -238,7 +246,8 @@ button.active{background:var(--ink);color:#fff}
   <div class="aimhead"><b>Shooting direction</b><span id="aimVal">–</span></div>
   <div class="aimmodes"><button id="aimPhone">Use my phone</button><button id="aimSlide" class="on">Slider</button></div>
   <input type="range" id="aimRange" min="0" max="359" step="1" value="0" aria-label="Direction in degrees">
-  <p class="aimnote" id="aimNote">Drag to aim. The dashed wedge on the map shows it live.</p>
+  <div class="aimwidth"><span>Width</span><input type="range" id="aimWidth" min="5" max="60" step="1" value="15" aria-label="Wedge width"><b id="aimWidthVal">30°</b></div>
+  <p class="aimnote" id="aimNote">Drag to aim and set the width. The dashed wedge on the map shows it live.</p>
   <div class="aimrow"><button id="aimSet" class="primary">Set direction</button><button id="aimClear">Clear</button><button id="aimCancel">Cancel</button></div>
   <div class="aimrow" style="margin-top:6px"><button id="aimLoc">Save my location only (no direction)</button></div>
 </div>
@@ -1037,15 +1046,17 @@ var party = (() => {
     {n:"Headlamp", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#0f766e"/><rect x="10.4" y="10" width="11.2" height="2" rx="1" fill="#111827"/><circle cx="16" cy="11" r="2" fill="#fde047" stroke="#111827" stroke-width=".8"/><path d="M18 9.6 24 7M18 12.4l6 2.6" stroke="#fde047" stroke-width="1.1" opacity=".9"/>'},
     {n:"Ball cap", svg:'<circle cx="16" cy="14" r="5.5" fill="#f1c7a3"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="#6b7280"/><path d="M10.4 12c0-4 2.5-6.2 5.6-6.2s5.6 2.2 5.6 6.2z" fill="#16a34a"/><path d="M10 11.6h-5c0 1 .8 1.6 2 1.6h3z" fill="#15803d"/>'}
   ];
-  const avatarSvg = (i, size) => '<svg viewBox="0 0 32 32" width="' + (size || 26) + '" height="' + (size || 26) + '">' + (AVATARS[i] || AVATARS[0]).svg + '</svg>';
+  // shading on top of each icon: a light background, a lit head and a body that darkens toward the bottom
+  const SHADE = '<circle cx="16" cy="13.6" r="5.6" fill="url(#avHead)"/><path d="M8 29c0-5 3.6-8.2 8-8.2s8 3.2 8 8.2z" fill="url(#avBody)"/><ellipse cx="13.4" cy="8.4" rx="3.2" ry="1.3" fill="#fff" opacity=".35"/>';
+  const avatarSvg = (i, size) => '<svg viewBox="0 0 32 32" width="' + (size || 26) + '" height="' + (size || 26) + '"><circle cx="16" cy="16" r="16" fill="url(#avBg)"/>' + (AVATARS[i] || AVATARS[0]).svg + SHADE + '</svg>';
 
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
-  let st = {code:"", name:"", share:true, dir:null, id:"", av:0};
+  let st = {code:"", name:"", share:true, dir:null, id:"", av:0, spread:15, saved:null};
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
   const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
-  let preview = null;           // direction being adjusted right now (not saved yet)
+  let preview = null, previewSpread = 15;   // direction and width being adjusted right now (not saved yet)
   // shared markers, kept per party code on every phone (so they survive leaving and rejoining),
   // synced through the relay: new members ask, anyone online answers with the full set
   let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null;
@@ -1161,7 +1172,7 @@ var party = (() => {
     rows.push("Elevation: " + (m.alt != null ? Math.round(m.alt) + " m (GPS)" : m.el != null ? "about " + Math.round(m.el) + " m (terrain data)" : "not reported (needs GPS altitude or signal)"));
     rows.push("Temperature: " + (m.tc != null ? Math.round(m.tc) + " °C" + (m.w != null ? " · wind " + Math.round(m.w) + " km/h from " + compassName(m.wd || 0) : "") : "no reading (needs signal)"));
     if(m.spd != null && m.spd > 0.5) rows.push("Moving " + (m.spd * 3.6).toFixed(1) + " km/h");
-    if(m.dir != null) rows.push("Shooting toward " + compassName(m.dir) + " " + Math.round(m.dir) + "°");
+    if(m.dir != null) rows.push("Shooting toward " + compassName(m.dir) + " " + Math.round(m.dir) + "°" + (m.sp ? " (" + Math.round(m.sp * 2) + "° wide)" : ""));
     if(!isMe && last) rows.push(fmtD(distM(last, [m.lat, m.lng])) + " " + compassName(bearing(last, [m.lat, m.lng])) + " of you");
     const dz = typeof deerZoneAt === "function" ? deerZoneAt(m.lat, m.lng) : null;
     const cr = parcels.length ? (findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land") : "";
@@ -1179,22 +1190,28 @@ var party = (() => {
     layer.clearLayers();
     const now = Date.now();
     const all = Object.entries(members);
-    if(last && preview == null && st.dir != null) all.push([st.id, {n: st.name || "You", lat:last[0], lng:last[1], dir:st.dir, t:now, me:true}]);
+    if(st.code && st.saved){
+      // where your party sees you: your icon at the last spot you sent, with your saved direction
+      all.push([st.id, {n: "You", lat:st.saved.lat, lng:st.saved.lng, dir: preview == null ? st.dir : null, sp:st.spread, av:st.av, t:st.saved.t, me:true}]);
+    } else if(last && preview == null && st.dir != null){
+      all.push([st.id, {n: "You", lat:last[0], lng:last[1], dir:st.dir, sp:st.spread, t:now, me:true, noIcon:true}]);
+    }
     if(last && preview != null){
-      L.polygon(wedge(last[0], last[1], preview, 400, 15), {interactive:false, color:"#dc2626", weight:2.5, dashArray:"6 5", fillColor:"#f97316", fillOpacity:0.4}).addTo(layer);
+      L.polygon(wedge(last[0], last[1], preview, 400, previewSpread), {interactive:false, color:"#dc2626", weight:2.5, dashArray:"6 5", fillColor:"#f97316", fillOpacity:0.4}).addTo(layer);
       const r = preview * Math.PI / 180, end = [last[0] + 600 * Math.cos(r) / 111320, last[1] + 600 * Math.sin(r) / (111320 * Math.cos(last[0] * Math.PI / 180))];
       L.polyline([[last[0], last[1]], end], {interactive:false, color:"#dc2626", weight:2}).addTo(layer);
     }
     for(const [id, m] of all){
       const stale = now - m.t > 5 * 60000;
       const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
-      if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale ? 0.12 : 0.3}).addTo(layer);
-      if(m.me) continue;
-      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[36,36], iconAnchor:[18,18], popupAnchor:[0,-16],
-        html:'<div class="pmember" style="border-color:' + col + '">' + avatarSvg(m.av, 28) + '</div>'})})
-        .bindPopup(() => infoHtml(m, false))
+      const pop = m.me ? () => '<b>Your saved spot</b><br>This is where your party sees you.<br>Sent ' + ago(m.t) + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + (st.dir != null ? '<br>Shooting toward ' + compassName(st.dir) + ' ' + Math.round(st.dir) + '° (' + Math.round(st.spread * 2) + '° wide)' : '') : () => infoHtml(m, false);
+      if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, m.sp || 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale && !m.me ? 0.12 : 0.3}).addTo(layer);
+      if(m.noIcon) continue;
+      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[40,40], iconAnchor:[20,20], popupAnchor:[0,-18],
+        html:'<div class="pmember" style="border-color:' + col + '">' + avatarSvg(m.av, 34) + '</div>'})})
+        .bindPopup(pop)
         .addTo(layer);
-      L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
+      L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale && !m.me ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
     }
     if(!sheet.hidden && sheet.dataset.mode === "party") renderSheet();
   }
@@ -1237,7 +1254,8 @@ var party = (() => {
         if(prev && prev.t > m.t) return;
         const num = v => typeof v === "number" && isFinite(v) ? v : null;
         members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
-          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0};
+          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0,
+          sp: typeof m.sp === "number" && m.sp >= 3 && m.sp <= 60 ? m.sp : 15};
         saveMembers(); draw();
       }catch(e){}
     };
@@ -1251,11 +1269,12 @@ var party = (() => {
     try{
       await refreshTemp();
       const f = lastFix || {};
-      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
+      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
         acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
         tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null})});
       if(!r.ok) throw new Error(r.status);
       lastSent = last.slice(); lastSentAt = now; pending = false;
+      st.saved = {lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), t:now}; save(); draw();
     }catch(e){ pending = true; }   // no signal: try again as soon as there is
   }
   async function start(code){
@@ -1356,7 +1375,9 @@ var party = (() => {
     delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
     getDir: () => st.dir,
     setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
-    preview(d){ preview = d; draw(); },
+    preview(d, sp){ preview = d; if(sp) previewSpread = sp; draw(); },
+    getSpread: () => st.spread || 15,
+    setSpread(sp){ st.spread = sp; save(); },
     open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
 })();
 function shareTick(){ party.tick(); }
@@ -1366,11 +1387,14 @@ document.getElementById("party").onclick = () => party.open();
 let aimDraft = null, aimMode = "slide", aimTimer = null;
 const aimCard = document.getElementById("aimCard"), aimBtn = document.getElementById("aimBtn");
 const aimRange = document.getElementById("aimRange"), aimVal = document.getElementById("aimVal"), aimNote = document.getElementById("aimNote");
+const aimWidth = document.getElementById("aimWidth"), aimWidthVal = document.getElementById("aimWidthVal");
 function aimShow(d){
   aimDraft = d;
   aimVal.textContent = d == null ? "–" : compassName(d) + " " + Math.round(d) + "°";
-  party.preview(d);
+  aimWidthVal.textContent = (+aimWidth.value * 2) + "°";
+  party.preview(d, +aimWidth.value);
 }
+aimWidth.addEventListener("input", () => aimShow(aimDraft));
 function aimSetMode(m){
   aimMode = m;
   document.getElementById("aimPhone").classList.toggle("on", m === "phone");
@@ -1386,7 +1410,7 @@ function aimSetMode(m){
       aimRange.value = Math.round(h); aimShow(Math.round(h));
     }, 150);
   } else {
-    aimNote.textContent = "Drag to aim. The dashed wedge on the map shows it live.";
+    aimNote.textContent = "Drag to aim and set the width. The dashed wedge on the map shows it live.";
   }
 }
 function openAim(){
@@ -1395,6 +1419,7 @@ function openAim(){
   if(!last){ setStatus(false, "Waiting for your location", "The shooting direction starts from where you are. Tap the locate button first."); }
   const cur = party.getDir();
   aimRange.value = cur == null ? 0 : Math.round(cur);
+  aimWidth.value = party.getSpread();
   aimCard.hidden = false;
   // move the map up so your position and the wedge sit above the card
   aimWasFollowing = following;
@@ -1417,7 +1442,7 @@ function showAimBtn(){
 aimRange.addEventListener("input", () => aimShow(+aimRange.value));
 document.getElementById("aimPhone").onclick = () => aimSetMode("phone");
 document.getElementById("aimSlide").onclick = () => aimSetMode("slide");
-document.getElementById("aimSet").onclick = () => { party.setDir(aimDraft); closeAim(); showAimBtn(); };
+document.getElementById("aimSet").onclick = () => { party.setSpread(+aimWidth.value); party.setDir(aimDraft); closeAim(); showAimBtn(); };
 document.getElementById("aimClear").onclick = () => { party.setDir(null); closeAim(); showAimBtn(); };
 document.getElementById("aimCancel").onclick = closeAim;
 document.getElementById("aimLoc").onclick = async () => {

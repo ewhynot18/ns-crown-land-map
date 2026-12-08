@@ -1,6 +1,7 @@
 # Deploys the free Cloudflare Worker that stores party markers, then writes its address
 # into config.json so the app knows where to find it.
-# Needs two repository secrets: CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID.
+# Needs one repository secret: CLOUDFLARE_API_TOKEN (Cloudflare's "Edit Cloudflare Workers" token template).
+# CLOUDFLARE_ACCOUNT_ID is optional: if it isn't set, the account is looked up from the token.
 name: Deploy marker storage
 
 on:
@@ -30,11 +31,31 @@ jobs:
         with:
           node-version: 22
 
-      - name: Check secrets are set
+      - name: Check the token and find the account
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
-            echo "::error::Add CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID as repository secrets first."
+          set -euo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ]; then
+            echo "::error::Add CLOUDFLARE_API_TOKEN as a repository secret first."
             exit 1
+          fi
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            acct=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts?per_page=5" | jq -r '.result[0].id // empty')
+            if [ -z "$acct" ]; then echo "::error::The token can't see any Cloudflare account. Recreate it from the 'Edit Cloudflare Workers' template."; exit 1; fi
+            echo "CLOUDFLARE_ACCOUNT_ID=$acct" >> "$GITHUB_ENV"
+          fi
+
+      - name: Make sure the free workers.dev address exists
+        run: |
+          set -euo pipefail
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/subdomain"
+          sub=$(curl -sS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api" | jq -r '.result.subdomain // empty')
+          if [ -z "$sub" ]; then
+            want="nscl-$(echo "$CLOUDFLARE_ACCOUNT_ID" | cut -c1-8)"
+            curl -fsS -X PUT -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" -H "Content-Type: application/json" \
+              --data "{\"subdomain\":\"$want\"}" "$api" > /dev/null
+            echo "Created workers.dev subdomain $want"
+          else
+            echo "workers.dev subdomain: $sub"
           fi
 
       - name: Find or create the KV namespace
@@ -60,7 +81,7 @@ jobs:
           $WRANGLER deploy 2>&1 | tee deploy.log
           url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -n1)
           if [ -z "$url" ]; then
-            echo "::error::Couldn't find the worker address. In the Cloudflare dashboard open Workers & Pages once so it sets up your workers.dev subdomain, then re-run this workflow."
+            echo "::error::Couldn't find the worker address in the deploy output. A new workers.dev address can take a minute to activate: re-run this workflow."
             exit 1
           fi
           echo "url=$url" >> "$GITHUB_OUTPUT"
