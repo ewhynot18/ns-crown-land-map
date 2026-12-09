@@ -1,0 +1,1514 @@
+// NS Hunting: the map app (kept out of index.html so the page can forbid inline scripts).
+{
+const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
+L.control.zoom({position:"topright"}).addTo(map);
+L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
+
+// The big offline street map (OpenStreetMap data via Protomaps), cut into small 256 KB pieces so it works on any
+// static host (some, like Cloudflare's free one, don't serve partial downloads); joined on the phone when saved offline
+const ARCHIVES = {
+  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:262144, parts:548, ver:"20261206"}
+};
+const savedBlobs = {};
+async function offlineBlob(k){
+  if(savedBlobs[k]) return savedBlobs[k];
+  try{
+    let r = await (await caches.open("crown-" + k + "-" + ARCHIVES[k].ver)).match(k + ".pmtiles");
+    if(!r && k === "ns") r = await (await caches.open("crown-basemap-20261206")).match("ns.pmtiles"); // saved by the earlier version
+    if(r){ savedBlobs[k] = await r.blob(); return savedBlobs[k]; }
+  }catch(e){}
+  return null;
+}
+function splitSource(k){
+  const A = ARCHIVES[k];
+  // recently used pieces stay in memory (about 12 MB), so panning around doesn't refetch them
+  const pieces = new Map();
+  const piece = (i, signal) => {
+    if(pieces.has(i)){ const p = pieces.get(i); pieces.delete(i); pieces.set(i, p); return p; }
+    const p = fetch(A.path + i, {signal}).then(r => { if(!r.ok) throw new Error(r.status); return r.arrayBuffer(); }).then(b => new Uint8Array(b));
+    p.catch(() => pieces.delete(i));
+    pieces.set(i, p);
+    if(pieces.size > 48) pieces.delete(pieces.keys().next().value);
+    return p;
+  };
+  return {
+    getKey: () => k + "-" + A.ver,
+    async getBytes(off, len, signal){
+      const blob = await offlineBlob(k);
+      if(blob) return {data: await blob.slice(off, off + len).arrayBuffer()};
+      const out = new Uint8Array(len); let pos = 0;
+      while(pos < len){
+        const o = off + pos, i = Math.floor(o / A.partSize), po = o - i * A.partSize;
+        const take = Math.min(len - pos, A.partSize - po);
+        const b = await piece(i, signal);
+        out.set(b.subarray(po, po + take), pos);
+        pos += take;
+      }
+      return {data: out.buffer};
+    }
+  };
+}
+const bmArchive = new pmtiles.PMTiles(splitSource("ns"));
+const streetMap = protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
+  attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
+
+// Land use overlays from OpenStreetMap (mapped areas, not legal zoning)
+const LANDUSE = {
+  residential: {kinds:["residential"], fill:"#f59e0b", stroke:"#c27803"},
+  commercial: {kinds:["commercial","retail"], fill:"#2563eb", stroke:"#2563eb"},
+  industrial: {kinds:["industrial"], fill:"#7c3aed", stroke:"#7c3aed"}
+};
+const overlays = {};
+for(const k in LANDUSE){
+  const d = LANDUSE[k];
+  overlays[k] = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:5, attribution:"", labelRules:[], paintRules:[{
+    dataLayer:"landuse",
+    symbolizer: new protomapsL.PolygonSymbolizer({fill:d.fill, opacity:0.35, stroke:d.stroke, width:1.5}),
+    filter:(z, f) => d.kinds.includes(f.props.kind)
+  }]});
+}
+
+// Trails and woods roads from OpenStreetMap, always drawn on top so they stand out
+const TRAIL_KINDS = ["path","footway","track","bridleway","cycleway","steps"];
+const isTrack = (z,f) => f.props.kind === "path" && f.props.kind_detail === "track";
+const isFoot = (z,f) => f.props.kind === "path" && f.props.kind_detail !== "track" && TRAIL_KINDS.includes(f.props.kind_detail);
+const trails = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:6, attribution:"", labelRules:[], paintRules:[
+  {dataLayer:"roads", minzoom:11, filter:(z,f) => isTrack(z,f) || isFoot(z,f), symbolizer:new protomapsL.LineSymbolizer({color:"rgba(255,255,255,0.9)", width:(z)=> z<14 ? 4 : 6})},
+  {dataLayer:"roads", minzoom:11, filter:isTrack, symbolizer:new protomapsL.LineSymbolizer({color:"#7a3b10", width:(z)=> z<14 ? 2 : 3, dash:[7,4]})},
+  {dataLayer:"roads", minzoom:11, filter:isFoot, symbolizer:new protomapsL.LineSymbolizer({color:"#d9480f", width:(z)=> z<14 ? 2 : 3, dash:[2,3], lineCap:"round"})}
+]});
+trails.addTo(map);
+
+// Property lot lines: drawn live by the Province's own NSPRD map service when zoomed in close
+// (no copy is kept in the app; areas you've looked at stay viewable offline in the tile cache)
+const LOT_STYLE = encodeURIComponent(JSON.stringify([{id:0, source:{type:"mapLayer", mapLayerId:0}, drawingInfo:{renderer:{type:"simple",
+  symbol:{type:"esriSFS", style:"esriSFSNull", outline:{type:"esriSLS", style:"esriSLSSolid", color:[51,65,85,255], width:1.3}}}}}]));
+const LotTiles = L.TileLayer.extend({
+  getTileUrl(c){
+    const n = 20037508.342789244, w = 2 * n / Math.pow(2, c.z);
+    const x0 = -n + c.x * w, y1 = n - c.y * w;
+    // in the app's own line style
+    return "https://nsgiwa2.novascotia.ca/arcgis/rest/services/PLAN/PLAN_NSPRD_NoLabels_WM84/MapServer/export?bbox=" +
+      [x0, y1 - w, x0 + w, y1].map(v => v.toFixed(1)).join(",") + "&bboxSR=3857&imageSR=3857&size=256,256&format=png32&transparent=true&dynamicLayers=" + LOT_STYLE + "&f=image";
+  }
+});
+const lots = new LotTiles("", {minZoom:14, maxZoom:20, zIndex:4, keepBuffer:1, updateWhenZooming:false, attribution:"Property lines: Service Nova Scotia (NSPRD)"});
+
+// Canoe routes, portages and put-ins (OpenStreetMap), always on
+const canoeLayer = L.geoJSON(null, {interactive:false,
+  style: f => f.properties.k === "portage" ? {color:"#7a3b10", weight:3, dashArray:"1 6", lineCap:"round"} : {color:"#0369a1", weight:4, opacity:0.85, dashArray:"10 6"},
+  pointToLayer: (f, ll) => L.circleMarker(ll, {radius:6, color:"#fff", weight:2, fillColor:"#0369a1", fillOpacity:1})
+}).addTo(map);
+fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
+
+// a map image that failed to load (weak signal) gets one more try a few seconds later, instead of staying blank
+L.TileLayer.addInitHook(function(){
+  this.on("tileerror", e => {
+    const t = e.tile;
+    if(!t || t.dataset.retried) return;
+    t.dataset.retried = "1";
+    setTimeout(() => { const s = t.src; if(s) t.src = s + (s.includes("?") ? "&" : "?") + "retry=1"; }, 3000);
+  });
+});
+const ESRI_KEY = "";   // ArcGIS Location Platform API key (referrer-restricted); see README
+const bases = [
+  ["Street", streetMap],
+  ["Satellite", L.layerGroup(ESRI_KEY ? [
+    // ArcGIS Location Platform (free tier, commercial use allowed, pay-as-you-go off so it can't bill)
+    L.tileLayer("https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, attribution:"Imagery: Esri, Maxar, Earthstar Geographics"}),
+    L.tileLayer("https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, tileSize:512, zoomOffset:-1})
+  ] : [
+    // Esri's public tiles: fine for personal, non-commercial use until a key is added above
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxZoom:19}),
+    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom:19})
+  ])],
+  // Natural Resources Canada topographic maps (Toporama, from CanVec): Open Government Licence – Canada
+  ["Topo", L.tileLayer.wms("https://maps.geogratis.gc.ca/wms/toporama_en", {layers:"WMS-Toporama", format:"image/png", version:"1.1.1", maxZoom:18, maxNativeZoom:16, keepBuffer:1, updateWhenZooming:false,
+    attribution:'Topo: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'})]
+];
+let baseIdx = 0;
+try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
+
+// Save the whole offline street map onto the phone
+const dlBtn = document.getElementById("dl"), dlText = document.getElementById("dlText");
+async function allSaved(){ for(const k in ARCHIVES) if(!(await offlineBlob(k))) return false; return true; }
+async function showSaved(){
+  if(await allSaved()){ dlText.textContent = "Offline ✓"; dlBtn.classList.add("done"); dlBtn.disabled = true; }
+}
+showSaved();
+dlBtn.onclick = async () => {
+  if(dlBtn.disabled) return;
+  dlBtn.disabled = true;
+  try{
+    if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+    const totalSize = Object.values(ARCHIVES).reduce((t, A) => t + A.size, 0);
+    let got = 0;
+    for(const k in ARCHIVES){
+      const A = ARCHIVES[k];
+      if(await offlineBlob(k)){ got += A.size; continue; }
+      // several pieces at a time, kept in order
+      const pieces = new Array(A.parts); let next = 0;
+      const worker = async () => {
+        while(next < A.parts){
+          const i = next++;
+          let tries = 0;
+          for(;;){
+            try{
+              const r = await fetch(A.path + i, {cache:"no-store"});
+              if(!r.ok) throw new Error("HTTP " + r.status);
+              const b = await r.blob(); pieces[i] = b; got += b.size; break;
+            }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
+          }
+          dlText.textContent = "Saving " + Math.round(got / totalSize * 100) + "%";
+        }
+      };
+      await Promise.all(Array.from({length:6}, worker));
+      const blob = new Blob(pieces);
+      if(blob.size !== A.size) throw new Error("size mismatch");
+      await (await caches.open("crown-" + k + "-" + A.ver)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+      savedBlobs[k] = null;
+    }
+    await showSaved();
+  }catch(e){
+    dlBtn.disabled = false;
+    dlText.textContent = "Retry";
+  }
+};
+
+const segBtns = [...document.querySelectorAll("#seg button")];
+function setBase(i){
+  map.removeLayer(bases[baseIdx][1]);
+  baseIdx = i;
+  bases[i][1].addTo(map);
+  segBtns.forEach((b, k) => b.classList.toggle("active", k === i));
+  try{ localStorage.setItem("base", i); }catch(e){}
+}
+bases[baseIdx][1].addTo(map);
+setBase(baseIdx);
+segBtns.forEach(b => b.onclick = () => setBase(+b.dataset.i));
+
+const statusEl = document.getElementById("status");
+statusEl.addEventListener("click", () => statusEl.classList.toggle("expanded"));
+function setStatus(on, title, sub){
+  if(typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
+  const wasOpen = statusEl.classList.contains("expanded");
+  statusEl.className = "status" + (on === "prot" ? " prot" : on === "ok" ? " okst" : on ? " on" : "") + (wasOpen ? " expanded" : "");
+  statusEl.innerHTML = "";
+  const b = document.createElement("b"); b.textContent = title;
+  const s = document.createElement("small"); s.textContent = sub;
+  statusEl.append(b, s);
+}
+const netEl = document.getElementById("net");
+function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS, crown land and the saved Street map still work. Satellite and Topo only show areas you've viewed before."; }
+addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
+
+// Layer toggles
+let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
+function applyLayer(k){
+  if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
+  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
+  if(!lyr) return;
+  if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
+}
+document.querySelectorAll("#layers input").forEach(cb => {
+  const k = cb.dataset.k;
+  cb.checked = layerOn[k];
+  cb.onchange = () => {
+    layerOn[k] = cb.checked;
+    try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
+    applyLayer(k);
+  };
+});
+["lots","residential","commercial","industrial"].forEach(applyLayer);
+setTimeout(() => applyLayer("wind"), 0);
+const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
+const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
+const layersEl = document.getElementById("layers"), layBtn = document.getElementById("layBtn");
+let panel = "", lastTab = "layers";
+try{ lastTab = localStorage.getItem("panelTab") || "layers"; }catch(e){}
+function showLay(){
+  layersEl.hidden = !panel;
+  layBody.hidden = panel !== "layers"; legBody.hidden = panel !== "legend";
+  layToggle.classList.toggle("open", panel === "layers"); legToggle.classList.toggle("open", panel === "legend");
+  layBtn.classList.toggle("open", !!panel);
+}
+function setPanel(p){ panel = p; if(p){ lastTab = p; try{ localStorage.setItem("panelTab", p); }catch(e){} } showLay(); }
+layBtn.onclick = () => { document.getElementById("sheet").hidden = true; setPanel(panel ? "" : lastTab); };
+layToggle.onclick = () => setPanel("layers");
+legToggle.onclick = () => setPanel("legend");
+document.getElementById("layClose").onclick = () => setPanel("");
+document.getElementById("reloadApp").onclick = () => location.reload();
+showLay();
+
+// Deer management zones (Province of NS), stored on the phone
+const deerLayer = L.layerGroup(), deerAreas = [], deerByZone = {};
+let deerHi = null, deerHiZone = null;
+function clearDeerHi(){ if(deerHi){ deerLayer.removeLayer(deerHi); deerHi = null; deerHiZone = null; } }
+function highlightZone(z){
+  if(deerHiZone === z){ clearDeerHi(); return; }
+  clearDeerHi();
+  deerHiZone = z;
+  deerHi = L.geoJSON({type:"FeatureCollection", features:deerByZone[z] || []}, {interactive:false,
+    style:{color:"#b91c1c", weight:4, fillColor:"#ef4444", fillOpacity:0.28}}).addTo(deerLayer);
+  deerHi.bringToBack();
+}
+fetch("deer.geojson").then(r => r.json()).then(data => {
+  const casing = L.geoJSON(data, {interactive:false, style:{color:"#ffffff", weight:6, opacity:0.8, fill:false}});
+  const border = L.geoJSON(data, {interactive:false, style:{color:"#b91c1c", weight:3, dashArray:"10 5", fill:false}});
+  casing.addTo(deerLayer); border.addTo(deerLayer);
+  const best = {};
+  for(const f of data.features){
+    (deerByZone[f.properties.z] = deerByZone[f.properties.z] || []).push(f);
+    const bb = bboxOf(f.geometry);
+    deerAreas.push({f, bb});
+    const area = (bb[2]-bb[0]) * (bb[3]-bb[1]);
+    if(!best[f.properties.z] || area > best[f.properties.z].area) best[f.properties.z] = {f, bb, area};
+  }
+  for(const z in best){
+    const {f, bb} = best[z];
+    // find a label spot inside the zone: try a grid of points across its box, nearest the middle first
+    let spot = null;
+    const cx = (bb[0]+bb[2])/2, cy = (bb[1]+bb[3])/2, cand = [];
+    for(let i = 1; i < 10; i++) for(let j = 1; j < 10; j++) cand.push([bb[0]+(bb[2]-bb[0])*i/10, bb[1]+(bb[3]-bb[1])*j/10]);
+    cand.sort((a, b) => Math.hypot(a[0]-cx, a[1]-cy) - Math.hypot(b[0]-cx, b[1]-cy));
+    for(const c of cand) if(inGeom(c[0], c[1], f.geometry)){ spot = c; break; }
+    if(!spot) continue;
+    const lab = L.marker([spot[1], spot[0]], {keyboard:false, zIndexOffset:500,
+      icon: L.divIcon({className:"", html:'<span class="deerlab">Zone ' + Number(z) + '</span>', iconSize:[0,0]})}).addTo(deerLayer);
+    lab.on("click", ev => { L.DomEvent.stop(ev); highlightZone(Number(z)); });
+  }
+  applyLayer("deer");
+  if(last) check(last[0], last[1], "You're");
+}).catch(() => {});
+function deerZoneAt(lat, lng){
+  for(const a of deerAreas){
+    const b = a.bb;
+    if(lng<b[0]||lng>b[2]||lat<b[1]||lat>b[3]) continue;
+    if(inGeom(lng, lat, a.f.geometry)) return a.f.properties.z;
+  }
+  return null;
+}
+
+// Protected areas and reserves from the Province of Nova Scotia (stored on the phone)
+const PROT = {
+  wild: {color:"#15803d", fill:0.22},
+  park: {color:"#0d9488", fill:0.22},
+  wma: {color:"#ea580c", fill:0.15, dash:"6 5"},
+  fn: {color:"#a16207", fill:0.25},
+  trust: {color:"#64748b", fill:0.18, dash:"6 5"}
+};
+const protLayers = {}, protAreas = [];
+for(const k in PROT) protLayers[k] = L.layerGroup();
+fetch("protected.geojson").then(r => r.json()).then(data => {
+  for(const f of data.features){
+    const st = PROT[f.properties.g]; if(!st) continue;
+    const lyr = L.geoJSON(f, {interactive:false, style:{color:st.color, weight:2, fillColor:st.color, fillOpacity:st.fill, dashArray:st.dash || null}});
+    lyr.addTo(protLayers[f.properties.g]);
+    protAreas.push({f, bb: bboxOf(f.geometry)});
+  }
+  for(const k in PROT) applyLayer(k);
+  if(last) check(last[0], last[1], "You're");
+}).catch(() => {});
+function names(list){ return [...new Set(list.map(x => x.n ? x.n + " (" + x.t.toLowerCase() + ")" : x.t))].join(", "); }
+function protectedAt(lat, lng){
+  const hits = [];
+  for(const a of protAreas){
+    const b = a.bb;
+    if(lng<b[0]||lng>b[2]||lat<b[1]||lat>b[3]) continue;
+    if(inGeom(lng, lat, a.f.geometry)) hits.push(a.f.properties);
+  }
+  return hits;
+}
+
+// Crown land, stored on the phone so it works with no signal
+let parcels = [];
+const crownStyle = {color:"#d6127e", weight:2, fillColor:"#d6127e", fillOpacity:0.35};
+const hiStyle = {color:"#ffea00", weight:4, fillOpacity:0.5};
+let crownLayer, hi;
+
+function bboxOf(g){
+  let a=180,b=90,c=-180,d=-90;
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+  for(const p of polys) for(const ring of p) for(const [x,y] of ring){ if(x<a)a=x; if(y<b)b=y; if(x>c)c=x; if(y>d)d=y; }
+  return [a,b,c,d];
+}
+function inRing(x,y,r){
+  let ins=false;
+  for(let i=0,j=r.length-1;i<r.length;j=i++){
+    const [xi,yi]=r[i],[xj,yj]=r[j];
+    if(((yi>y)!==(yj>y)) && (x < (xj-xi)*(y-yi)/(yj-yi)+xi)) ins=!ins;
+  }
+  return ins;
+}
+function inGeom(x,y,g){
+  const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+  for(const p of polys){
+    if(!inRing(x,y,p[0])) continue;
+    let hole=false;
+    for(let k=1;k<p.length;k++) if(inRing(x,y,p[k])){ hole=true; break; }
+    if(!hole) return true;
+  }
+  return false;
+}
+function findParcel(lat,lng){
+  for(const q of parcels){
+    const b=q.bb;
+    if(lng<b[0]||lng>b[2]||lat<b[1]||lat>b[3]) continue;
+    if(inGeom(lng,lat,q.f.geometry)) return q;
+  }
+  return null;
+}
+function nearestEdgeKm(lat,lng){
+  // rough distance to nearest crown parcel box, for "how far" hints
+  let best=Infinity;
+  const kx=111.32*Math.cos(lat*Math.PI/180), ky=110.57;
+  for(const q of parcels){
+    const b=q.bb;
+    const dx=Math.max(b[0]-lng,0,lng-b[2])*kx, dy=Math.max(b[1]-lat,0,lat-b[3])*ky;
+    const d=Math.hypot(dx,dy); if(d<best) best=d;
+  }
+  return best;
+}
+
+var statusPoint = null;
+function check(lat,lng,who){
+  statusPoint = [lat, lng];
+  if(!parcels.length) return;
+  const q = findParcel(lat,lng);
+  if(hi){ q && hi===q.layer ? 0 : crownLayer.resetStyle(hi); hi=null; }
+  if(q){
+    hi=q.layer; hi.setStyle(hiStyle);
+    const p=q.f.properties;
+    const pa = protectedAt(lat,lng);
+    setStatus(true, who + " ON crown land", "PID " + p.p + " · " + p.a + " acres (" + p.h + " ha)" + (pa.length ? " · Inside " + names(pa) : ""));
+  } else {
+    const km = nearestEdgeKm(lat,lng);
+    const hint = km < 0.05 ? "Right at the edge of a crown parcel." : "Nearest crown land about " + (km < 1 ? Math.round(km*1000) + " m" : km.toFixed(1) + " km") + " away.";
+    const pa = protectedAt(lat,lng);
+    const pub = pa.filter(x => x.g === "wild" || x.g === "park" || x.g === "wma");
+    const fn = pa.find(x => x.g === "fn"), trust = pa.find(x => x.g === "trust");
+    if(pub.length) setStatus("prot", who + " in a protected area", "Inside " + names(pub) + ". Public land with its own rules (motor vehicles, hunting, camping), separate from regular crown land.");
+    else if(fn) setStatus(false, who + " on a First Nations reserve", "Inside " + names([fn]) + ". Not crown land.");
+    else if(trust) setStatus(false, who + " NOT on crown land", "Inside " + names([trust]) + ", privately protected land. " + hint);
+    else setStatus(false, who + " NOT on crown land", hint);
+  }
+}
+
+fetch("crown.geojson").then(r => r.json()).then(data => {
+  crownLayer = L.geoJSON(data, {
+    style: crownStyle,
+    onEachFeature(f, layer){
+      parcels.push({f, layer, bb: bboxOf(f.geometry)});
+    },
+    interactive:false
+  });
+  if(layerOn.crown) crownLayer.addTo(map);
+  document.getElementById("loading").remove();
+  if(last) check(last[0], last[1], "You're");
+}).catch(() => {
+  document.getElementById("loading").textContent = "Couldn't load crown land. Open once with signal to save it.";
+});
+
+// Live GPS (works without cell signal)
+let me, acc, following = true, last = null;
+const followBtn = document.getElementById("follow");
+function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.classList.remove("finding"); followBtn.setAttribute("aria-label", v ? "Following you" : "Find me"); }
+function gpsError(err){
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const why = err && err.code === 1
+    ? (ios ? "Location is blocked. On your iPhone open Settings › Privacy & Security › Location Services, make sure it's on, tap Safari Websites and choose While Using the App, with Precise Location on. Then close this app fully, reopen it and tap Find me."
+           : "Location is blocked. Long-press the app icon › App info › Permissions › Location › Allow (in Chrome: the icon left of the address › Permissions › Location). Then reopen and tap Find me.")
+    : err && err.code === 3 ? "Still waiting for a GPS fix. Try again in the open, away from buildings."
+    : "Couldn't get your location" + (err && err.message ? " (" + err.message + ")" : "") + ".";
+  setStatus(false, "Can't find you right now", why + " [phone said: " + (err && err.message ? err.message : "code " + (err && err.code)) + "]");
+  try{ navigator.permissions && navigator.permissions.query({name:"geolocation"}).then(r => {
+    const sm = document.querySelector("#status small"); if(sm) sm.textContent += " [permission: " + r.state + "]";
+  }).catch(() => {}); }catch(e){}
+}
+function centerOn(ll){ map.setView(ll, Math.max(map.getZoom(), 15), {animate:true}); }
+followBtn.onclick = () => {
+  setFollow(true);
+  if(last){ centerOn(last); check(last[0], last[1], "You're"); }
+  if(!("geolocation" in navigator)) return;
+  followBtn.classList.add("finding");
+  // ask for a fresh fix right now instead of waiting for the next update
+  navigator.geolocation.getCurrentPosition(p => { onPos(p); centerOn(last); setFollow(true); },
+    err => { setFollow(!!last); if(!last) gpsError(err); },
+    {enableHighAccuracy:true, maximumAge:0, timeout:20000});
+  startWatch();
+};
+map.on("dragstart", () => setFollow(false));
+
+function onPos(p){
+  const ll = [p.coords.latitude, p.coords.longitude];
+  const first = !last; last = ll;
+  lastFix = {acc:p.coords.accuracy, alt:p.coords.altitude, altAcc:p.coords.altitudeAccuracy, spd:p.coords.speed, t:Date.now()};
+  if(!me){
+    acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
+    me = L.circleMarker(ll, {radius:10, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1}).addTo(map);
+    me.bindPopup(() => typeof party !== "undefined" ? party.myInfo() : "You");
+    me.on("click", ev => L.DomEvent.stop(ev));
+  } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
+  if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
+  updateNav();
+  if(typeof shareTick === "function") shareTick();
+  if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
+}
+let watchId = null, lastFix = null;
+function startWatch(){
+  if(!("geolocation" in navigator)) return;
+  if(watchId != null) navigator.geolocation.clearWatch(watchId);
+  watchId = navigator.geolocation.watchPosition(onPos, err => { if(!last || err.code === 1) gpsError(err); },
+    {enableHighAccuracy:true, maximumAge:3000, timeout:30000});
+}
+if("geolocation" in navigator){
+  startWatch();
+  // phones pause GPS when the app is in the background; restart it when you come back
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") startWatch(); });
+} else {
+  setStatus(false, "No GPS in this browser", "Tap the map to check any spot.");
+}
+
+let pin;
+map.on("click", e => {
+  if(typeof clearDeerHi === "function") clearDeerHi();
+  const sh = document.getElementById("sheet");
+  if(!sh.hidden){ sh.hidden = true; sh.dataset.mode = ""; return; }
+  if(panel){ setPanel(""); return; }
+  setFollow(false);
+  if(pin) pin.setLatLng(e.latlng); else pin = L.marker(e.latlng).addTo(map);
+  check(e.latlng.lat, e.latlng.lng, "That spot is");
+});
+
+
+// ---------- Markers and waypoint navigation (saved on this phone) ----------
+const ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+const ICON_NAMES = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🌽":"Bait pile","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
+const partyOn = () => typeof party !== "undefined" && party.inParty();
+const allMarkers = () => markers.concat(typeof party !== "undefined" ? party.sharedMarkers() : []);
+const findMarker = id => allMarkers().find(m => m.id === id);
+let markers = [];
+try{ markers = JSON.parse(localStorage.getItem("markers") || "[]"); }catch(e){}
+let targetId = null;
+try{ targetId = localStorage.getItem("target"); }catch(e){}
+let gpsCourse = null, compass = null;
+const mkLayer = L.layerGroup().addTo(map);
+const navLine = L.polyline([], {color:"#d6127e", weight:3, dashArray:"8 8", interactive:false}).addTo(map);
+const sheet = document.getElementById("sheet");
+const esc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+function saveMarkers(){
+  try{ localStorage.setItem("markers", JSON.stringify(markers)); localStorage.setItem("target", targetId || ""); }catch(e){}
+}
+function distM(a, b){
+  const R = 6371000, toR = Math.PI / 180;
+  const dLat = (b[0]-a[0])*toR, dLng = (b[1]-a[1])*toR;
+  const h = Math.sin(dLat/2)**2 + Math.cos(a[0]*toR)*Math.cos(b[0]*toR)*Math.sin(dLng/2)**2;
+  return 2 * R * Math.asin(Math.sqrt(h));
+}
+function bearing(a, b){
+  const toR = Math.PI / 180;
+  const y = Math.sin((b[1]-a[1])*toR) * Math.cos(b[0]*toR);
+  const x = Math.cos(a[0]*toR)*Math.sin(b[0]*toR) - Math.sin(a[0]*toR)*Math.cos(b[0]*toR)*Math.cos((b[1]-a[1])*toR);
+  return (Math.atan2(y, x) / toR + 360) % 360;
+}
+const fmtD = m => m < 1000 ? Math.round(m) + " m" : (m/1000).toFixed(m < 10000 ? 2 : 1) + " km";
+const compassName = d => ["N","NE","E","SE","S","SW","W","NW"][Math.round(d / 45) % 8];
+
+function drawMarkers(){
+  mkLayer.clearLayers();
+  for(const m of allMarkers()){
+    const icon = L.divIcon({className:"", html:'<div class="pin' + (m.shared ? " shared" : "") + (m.id === targetId ? " target" : "") + '"><span>' + esc(m.icon) + '</span></div>', iconSize:[34,34], iconAnchor:[17,40]});
+    const mk = L.marker([m.lat, m.lng], {icon}).addTo(mkLayer);
+    mk.on("click", ev => { L.DomEvent.stop(ev); openSheet("detail", m.id); });
+  }
+  updateNav();
+}
+
+function updateNav(){
+  const nav = document.getElementById("nav");
+  const t = findMarker(targetId);
+  if(!t){ nav.hidden = true; navLine.setLatLngs([]); return; }
+  nav.hidden = false;
+  const dest = [t.lat, t.lng];
+  if(!last){
+    document.getElementById("navDist").textContent = t.name;
+    document.getElementById("navSub").textContent = "Waiting for GPS…";
+    navLine.setLatLngs([]);
+    return;
+  }
+  const d = distM(last, dest), brg = bearing(last, dest);
+  navLine.setLatLngs([last, dest]);
+  const facing = compass != null ? compass : gpsCourse;
+  const rot = facing != null ? brg - facing : brg;
+  document.getElementById("arrow").style.transform = "rotate(" + rot + "deg)";
+  document.getElementById("navDist").textContent = d < 15 ? "You're there" : fmtD(d);
+  document.getElementById("navSub").textContent = t.icon + " " + t.name + " · " + compassName(brg) + " " + Math.round(brg) + "°" +
+    (facing != null ? " · arrow points the way" : " · arrow points from north up");
+}
+document.getElementById("navStop").onclick = () => { targetId = null; saveMarkers(); drawMarkers(); };
+
+function goTo(id){
+  targetId = id; saveMarkers(); drawMarkers(); closeSheet(); startCompass();
+  const t = findMarker(id);
+  if(t && last){ setFollow(false); map.fitBounds(L.latLngBounds([last, [t.lat, t.lng]]), {paddingTopLeft:[40,300], paddingBottomRight:[40,240], maxZoom:17}); }
+}
+
+// Compass for the arrow (asks permission on iPhone)
+let compassStarted = false;
+function startCompass(){
+  if(compassStarted) return;
+  const handler = e => {
+    if(e.webkitCompassHeading != null) compass = e.webkitCompassHeading;
+    else if(e.absolute && e.alpha != null) compass = (360 - e.alpha) % 360;
+    else return;
+    updateNav();
+  };
+  const go = () => {
+    compassStarted = true;
+    addEventListener("deviceorientationabsolute", handler);
+    addEventListener("deviceorientation", handler);
+  };
+  if(typeof DeviceOrientationEvent !== "undefined" && typeof DeviceOrientationEvent.requestPermission === "function"){
+    DeviceOrientationEvent.requestPermission().then(r => { if(r === "granted") go(); }).catch(() => {});
+  } else go();
+}
+
+// Bottom sheet: list, add, detail
+let draft = null;
+function closeSheet(){ sheet.hidden = true; draft = null; sheet.dataset.mode = ""; }
+function openSheet(mode, arg){
+  sheet.dataset.mode = mode;   // so other parts of the app know what this panel is showing
+  if(typeof setPanel === "function") setPanel("");
+  sheet.hidden = false;
+  if(mode === "list"){
+    const here = last;
+    const rows = allMarkers().map(m => {
+      const dist = here ? fmtD(distM(here, [m.lat, m.lng])) : "";
+      return '<li><span class="ic">' + esc(m.icon) + '</span><span class="nm">' + esc(m.name) + '<small>' + dist + (m.shared ? (dist ? ' · ' : '') + 'party · ' + esc(m.by || "someone") : '') + '</small></span>' +
+        '<button data-go="' + esc(m.id) + '">Go</button><button data-show="' + esc(m.id) + '">Show</button></li>';
+    }).join("");
+    sheet.innerHTML = '<h2>Markers <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      '<div class="row"><button class="primary" id="markHere">Add marker at my location</button></div>' +
+      '<p style="margin:0 0 8px;color:#555;font-size:14px">Or press and hold anywhere on the map to drop a marker there.</p>' +
+      (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p style="color:#555">No markers yet.</p>');
+    sheet.querySelector("#markHere").onclick = () => {
+      if(!last) return alertIn("No GPS fix yet.");
+      openSheet("add", {lat:last[0], lng:last[1]});
+    };
+    sheet.querySelectorAll("[data-go]").forEach(b => b.onclick = () => goTo(b.dataset.go));
+    sheet.querySelectorAll("[data-show]").forEach(b => b.onclick = () => {
+      const m = findMarker(b.dataset.show); if(!m) return;
+      setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 16)); closeSheet();
+    });
+  } else if(mode === "add"){
+    draft = {lat:arg.lat, lng:arg.lng, icon:ICONS[0]};
+    sheet.innerHTML = '<h2>New marker <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
+      '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[ICONS[0]]) + '</p>' +
+      '<input type="text" id="mName" placeholder="Name or note (optional)" maxlength="60" autocomplete="off">' +
+      (partyOn() ? '<label class="sw2"><input type="checkbox" id="mShare" checked> Share with my party</label>' : '<p class="note">Join a party (Party tab) to share markers with others.</p>') +
+      '<p style="margin:0 0 10px;color:#555;font-size:14px">' + draft.lat.toFixed(5) + ', ' + draft.lng.toFixed(5) + '</p>' +
+      '<div class="row"><button class="primary" id="mSave">Save</button><button id="mSaveGo">Save and go</button></div>';
+    sheet.querySelectorAll(".icons button").forEach(b => b.onclick = () => {
+      sheet.querySelectorAll(".icons button").forEach(x => x.classList.remove("sel"));
+      b.classList.add("sel"); draft.icon = ICONS[+b.dataset.i];
+      sheet.querySelector("#mKind").textContent = ICON_NAMES[draft.icon];
+    });
+    const save = go => {
+      const name = sheet.querySelector("#mName").value.trim() || ICON_NAMES[draft.icon] || "Marker";
+      const m = {id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name, icon: draft.icon, lat: draft.lat, lng: draft.lng, made: new Date().toLocaleString()};
+      const share = sheet.querySelector("#mShare");
+      if(share && share.checked) party.addMarker(m);
+      else { markers.push(m); saveMarkers(); }
+      drawMarkers();
+      if(go) goTo(m.id); else closeSheet();
+    };
+    sheet.querySelector("#mSave").onclick = () => save(false);
+    sheet.querySelector("#mSaveGo").onclick = () => save(true);
+  } else if(mode === "detail"){
+    const m = findMarker(arg); if(!m) return closeSheet();
+    const dist = last ? fmtD(distM(last, [m.lat, m.lng])) + " away · " + compassName(bearing(last, [m.lat, m.lng])) : "";
+    const onCrown = parcels.length && findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land";
+    sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + (m.shared ? '<br>Shared with your party · added by ' + esc(m.by || "someone") : '') + '</p>' +
+      '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Going there" : "Go") + '</button><button id="dDel" class="danger">Delete</button></div>';
+    sheet.querySelector("#dGo").onclick = () => goTo(m.id);
+    const del = sheet.querySelector("#dDel");
+    del.onclick = () => {
+      if(del.dataset.sure){
+        if(m.shared) party.delMarker(m.id);
+        else markers = markers.filter(x => x.id !== m.id);
+        if(targetId === m.id) targetId = null;
+        saveMarkers(); drawMarkers(); closeSheet();
+      } else { del.dataset.sure = 1; del.textContent = m.shared ? "Tap again: deletes for everyone" : "Tap again to delete"; }
+    };
+  }
+  const c = sheet.querySelector("#shClose"); if(c) c.onclick = closeSheet;
+}
+function alertIn(msg){ sheet.dataset.mode = "alert"; sheet.hidden = false; sheet.innerHTML = '<h2>' + esc(msg) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>'; sheet.querySelector("#shClose").onclick = closeSheet; }
+
+document.getElementById("mk").onclick = () => openSheet("list");
+map.on("contextmenu", e => openSheet("add", {lat:e.latlng.lat, lng:e.latlng.lng}));
+drawMarkers();
+if(targetId) startCompass();
+
+// ---------- Gold, tailings and old mine openings (Province of NS), stored on the phone ----------
+var goldLayers = {gdist:L.layerGroup(), gocc:L.layerGroup(), gtail:L.layerGroup(), amo:L.layerGroup()};
+const HIST_MAPS = "https://novascotia.ca/natr/meb/download/mg/ofm/htm/ofm_2009-001.asp";
+const safeUrl = u => /^https:\/\//.test(u || "") ? u : null;
+function popLink(u, text){ const v = safeUrl(u); return v ? '<br><a href="' + esc(v) + '" target="_blank" rel="noopener">' + text + '</a>' : ""; }
+fetch("gold.geojson").then(r => r.json()).then(data => {
+  const amoPts = [];
+  for(const f of data.features){
+    const p = f.properties;
+    if(p.k === "district"){
+      L.geoJSON(f, {style:{color:"#a16207", weight:2, fillColor:"#eab308", fillOpacity:0.3}})
+        .bindPopup('<b>' + esc(p.n) + ' gold district</b><br>Historic gold mining area.' + popLink(HIST_MAPS, "Historic gold mining area maps (PDF, province)"))
+        .addTo(goldLayers.gdist);
+    } else if(p.k === "tail"){
+      L.geoJSON(f, {style:{color:"#57534e", weight:1.5, fillColor:"#78716c", fillOpacity:0.5}})
+        .bindPopup('<b>' + esc(p.n) + ' tailings</b><br>Old gold mill waste' + (p.d ? ' (' + esc(p.d) + ')' : '') + '.<br>Old gold tailings in Nova Scotia can hold arsenic and mercury. Don\'t pan or dig here, and wash up after contact.')
+        .addTo(goldLayers.gtail);
+    } else if(p.k === "occ"){
+      const placer = /placer/i.test(p.s + " " + p.n);
+      const big = placer || p.s === "Past Producer";
+      L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], {radius: placer ? 8 : big ? 6 : 4.5,
+        color:"#713f12", weight: placer ? 2.5 : 1.5, fillColor: placer ? "#facc15" : "#fde68a", fillOpacity:1})
+        .bindPopup('<b>' + esc(p.n) + '</b><br>' + esc(p.s) + (placer ? ' (gold in stream gravels: the kind you pan)' : '') + '<br>Minerals: ' + esc(p.m) + '<br>' + esc(p.c) + ' County' + popLink(p.u, "Full provincial record"))
+        .addTo(goldLayers.gocc);
+    } else if(p.k === "amo"){
+      amoPts.push(f);
+    }
+  }
+  // thousands of mine openings: only draw them when zoomed in
+  const amoAll = amoPts.map(f => { const p = f.properties;
+    return L.circleMarker([f.geometry.coordinates[1], f.geometry.coordinates[0]], {radius:5, color:"#dc2626", weight:2.5, fillColor:"#fff", fillOpacity:1})
+      .bindPopup('<b>Old mine ' + esc((p.o || "opening").toLowerCase()) + '</b><br>' + esc(p.n) + (p.c ? ' · ' + esc(p.c) : '') + '<br>Hazard: ' + esc(p.h || "not rated") + (p.w ? ' · flooded' : '') + '<br>Stay well back: old shafts can collapse at the edges.' + popLink(p.u, "Provincial record")); });
+  function amoShow(){
+    goldLayers.amo.clearLayers();
+    if(map.getZoom() < 12) return;
+    const b = map.getBounds().pad(0.2);
+    for(const m of amoAll) if(b.contains(m.getLatLng())) goldLayers.amo.addLayer(m);
+  }
+  map.on("moveend", amoShow); amoShow();
+  for(const k in goldLayers) applyLayer(k);
+}).catch(() => {});
+
+// ---------- Weather from Environment and Climate Change Canada (MSC GeoMet, free incl. commercial use, with credit) ----------
+// One request returns a small grid of the HRDPS 2.5 km model for a box, as an ASCII grid (rows from north to south).
+// Returned south-first so index = row * nx + col with row 0 at the south edge.
+async function ecGrid(field, s, w, n, e, nx, ny){
+  const url = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
+    "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
+    ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
+  // the service sometimes stalls on one request: if no answer in 6 s, ask again in parallel and take whichever comes first
+  const t = await new Promise(resolve => {
+    const acs = []; let done = false, pending = 0;
+    const finish = v => { if(done) return; done = true; acs.forEach(a => a.abort()); resolve(v); };
+    const tryOnce = () => {
+      const ac = new AbortController(); acs.push(ac); pending++;
+      fetch(url, {signal:ac.signal}).then(r => r.ok ? r.text() : "").then(x => { if(x.includes("ncols")) finish(x); }).catch(() => {})
+        .finally(() => { if(--pending === 0 && acs.length >= 3) finish(""); });
+    };
+    tryOnce();
+    setTimeout(() => { if(!done) tryOnce(); }, 6000);
+    setTimeout(() => { if(!done) tryOnce(); }, 14000);
+    setTimeout(() => finish(""), 30000);
+  });
+  const at = t.indexOf("ncols");
+  if(at < 0) throw new Error("no grid");
+  let nodata = null; const vals = [];
+  for(const line of t.slice(at).split(/\r?\n/)){
+    if(line.startsWith("--")) break;
+    const parts = line.trim().split(/\s+/);
+    if(!parts[0]) continue;
+    if(/^[a-z_]/i.test(parts[0])){ if(/nodata/i.test(parts[0])) nodata = +parts[1]; continue; }
+    for(const v of parts) vals.push(+v);
+  }
+  if(vals.length < nx * ny) throw new Error("short grid");
+  const out = [];
+  for(let row = ny - 1; row >= 0; row--) for(let col = 0; col < nx; col++){ const v = vals[row * nx + col]; out.push(v === nodata || !isFinite(v) ? null : v); }
+  return out;
+}
+
+// ---------- Wind: animated streaks (Environment Canada HRDPS model) ----------
+// Fetches a grid of current wind over Nova Scotia (hourly at most), keeps the last one on the phone for offline use.
+var windLayer = (() => {
+  const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
+  const ctx = cv.getContext("2d");
+  // a 7 x 7 grid (about 160 km across) centred on where you're looking, so a 5-minute refresh stays inside the free daily allowance
+  // one grid for all of Nova Scotia (0.1° ≈ 10 km), so panning never waits on a download and it all works offline
+  const G = {lat0:43.4, lng0:-66.4, step:0.1, nLat:37, nLng:68};
+  let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false, failed = false;
+  try{ field = JSON.parse(localStorage.getItem("windField3") || "null"); }catch(e){}
+  if(field && (!field.sp || field.sp.length !== G.nLat * G.nLng)) field = null;
+  const saveField = () => { try{ localStorage.setItem("windField3", JSON.stringify(field)); }catch(e){} };
+  const colorFor = k => k < 10 ? "#7dd3fc" : k < 20 ? "#4ade80" : k < 30 ? "#facc15" : k < 45 ? "#f97316" : "#dc2626";
+  async function load(){
+    if(fetching || !navigator.onLine) return;
+    if(field && Date.now() - field.t < 5 * 60000) return;
+    fetching = true;
+    try{
+      // grid cells centred on the points (speeds come in m/s; shown in km/h). Speed and direction first, gusts after.
+      const hs = G.step / 2, box = [G.lat0 - hs, G.lng0 - hs, G.lat0 + (G.nLat - 1) * G.step + hs, G.lng0 + (G.nLng - 1) * G.step + hs];
+      const get = f => ecGrid(f, ...box, G.nLng, G.nLat);
+      const [ws, wd] = await Promise.all([get("WSPD"), get("WD")]);
+      const sp = ws.map(v => (v || 0) * 3.6), dr = wd.map(v => v || 0);
+      const gu = field && field.gu && field.gu.length === sp.length ? field.gu : sp.slice();
+      field = {t:Date.now(), sp, dr, gu}; saveField(); showChip();
+      get("WGE").then(wg => { field.gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6); saveField(); showChip(); }).catch(() => {});
+      failed = false;
+    }catch(e){ failed = true; setTimeout(() => { if(on) load(); }, 30000); }
+    fetching = false; showChip();
+  }
+  // wind at a point: returns {k: km/h, u, v (toward east / north, km/h), g: gusts}
+  function at(lat, lng){
+    if(!field) return null;
+    const fy = (lat - G.lat0) / G.step, fx = (lng - G.lng0) / G.step;
+    if(fx < 0 || fy < 0 || fx > G.nLng - 1 || fy > G.nLat - 1) return null;
+    const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, G.nLng - 1), y1 = Math.min(y0 + 1, G.nLat - 1), tx = fx - x0, ty = fy - y0;
+    const uv = (y, x) => { const i = y * G.nLng + x, s = field.sp[i], a = (field.dr[i] + 180) * Math.PI / 180; return [s * Math.sin(a), s * Math.cos(a), field.gu[i]]; };
+    const a = uv(y0, x0), b = uv(y0, x1), c = uv(y1, x0), d = uv(y1, x1);
+    const mix = n => (a[n] * (1 - tx) + b[n] * tx) * (1 - ty) + (c[n] * (1 - tx) + d[n] * tx) * ty;
+    const u = mix(0), v = mix(1);
+    return {u, v, k:Math.hypot(u, v), g:mix(2), from:(Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360};
+  }
+  function showChip(){
+    if(!on){ chip.hidden = true; return; }
+    chip.hidden = false;
+    if(!field){ chip.textContent = !navigator.onLine ? "No wind data yet: needs signal once" : failed ? "Environment Canada is slow to answer — trying again…" : "Loading wind…"; return; }
+    const t = new Date(field.t), hh = t.getHours(), mm = String(t.getMinutes()).padStart(2, "0");
+    const here = last ? at(last[0], last[1]) : null;
+    const old = Date.now() - field.t > 15 * 60000 ? " · as of " + hh + ":" + mm : "";
+    chip.textContent = here ? "Wind at your location: " + Math.round(here.k) + " km/h from " + compassName(here.from) + " · gusts " + Math.round(here.g) + old
+      : "Wind as of " + hh + ":" + mm;
+  }
+  function resize(){
+    dpr = Math.min(2, window.devicePixelRatio || 1);
+    cv.width = innerWidth * dpr; cv.height = innerHeight * dpr;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    seed();
+  }
+  function seed(){
+    const n = Math.round(innerWidth * innerHeight / 450);
+    parts = Array.from({length:n}, () => ({x:Math.random() * innerWidth, y:Math.random() * innerHeight, age:Math.random() * 80}));
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+  }
+  function frame(){
+    raf = requestAnimationFrame(frame);
+    if(!field) return;
+    ctx.globalCompositeOperation = "destination-in";
+    ctx.fillStyle = "rgba(0,0,0,0.9)"; ctx.fillRect(0, 0, innerWidth, innerHeight);
+    ctx.globalCompositeOperation = "source-over";
+    ctx.lineWidth = 1.6; ctx.lineCap = "round";
+    const K = 0.045;   // screen pixels per frame per km/h, the same at every zoom like Windy
+    for(const p of parts){
+      const ll = map.containerPointToLatLng([p.x, p.y]);
+      const w = at(ll.lat, ll.lng);
+      p.age++;
+      if(!w || p.age > 90){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; continue; }
+      const nx = p.x + w.u * K, ny = p.y - w.v * K;
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny);
+      ctx.lineWidth = 3; ctx.strokeStyle = "rgba(15,23,42,0.3)"; ctx.stroke();   // dark edge so streaks show on light maps
+      ctx.lineWidth = 1.8; ctx.strokeStyle = colorFor(w.k); ctx.stroke();
+      p.x = nx; p.y = ny;
+      if(p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; }
+    }
+  }
+  function start(){ if(raf == null && on && document.visibilityState === "visible"){ resize(); raf = requestAnimationFrame(frame); } }
+  function stop(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } ctx.clearRect(0, 0, innerWidth, innerHeight); }
+  map.on("movestart zoomstart", () => ctx.clearRect(0, 0, innerWidth, innerHeight));
+  map.on("moveend", () => { showChip(); if(on) load(); });
+  addEventListener("resize", () => { if(on) resize(); });
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible"){ if(on){ load(); start(); } } else stop(); });
+  addEventListener("online", () => { if(on) load(); });
+  setInterval(() => { if(on && document.visibilityState === "visible"){ load(); showChip(); } }, 60000);
+  return {
+    set(v){ on = !!v; cv.hidden = !on; if(on){ load(); start(); } else stop(); showChip(); },
+    at
+  };
+})();
+
+// ---------- Hunting party: share live locations and shooting direction ----------
+// Messages go through the free ntfy.sh relay, end-to-end encrypted with the party code,
+// so the relay (or anyone else) can't read positions. Needs cell signal to send or receive.
+var party = (() => {
+  const RELAY = "https://ntfy.sh/";
+  // fun map icons people pick for themselves (drawn in a 32x32 box)
+  // full-body people standing on the map, each with a fun detail (drawn in a 24 x 48 box, feet at the bottom)
+  const FIG = (jacket, pants, extra, top) =>
+    '<ellipse cx="12" cy="46.2" rx="6.5" ry="1.7" fill="#000" opacity=".28"/>' +
+    '<rect x="8.3" y="29" width="3.3" height="15" rx="1" fill="' + pants + '"/><rect x="12.4" y="29" width="3.3" height="15" rx="1" fill="' + pants + '"/>' +
+    '<rect x="7.8" y="42.6" width="4.2" height="2.8" rx="1" fill="#3b2a1a"/><rect x="12" y="42.6" width="4.2" height="2.8" rx="1" fill="#3b2a1a"/>' +
+    '<rect x="4.9" y="15.4" width="2.6" height="12.5" rx="1.3" fill="' + jacket + '"/><rect x="16.5" y="15.4" width="2.6" height="12.5" rx="1.3" fill="' + jacket + '"/>' +
+    '<circle cx="6.2" cy="28.4" r="1.3" fill="#e9b893"/><circle cx="17.8" cy="28.4" r="1.3" fill="#e9b893"/>' +
+    '<path d="M7 17.2c0-2.4 1.6-3.8 3.6-3.8h2.8c2 0 3.6 1.4 3.6 3.8V31H7z" fill="' + jacket + '"/>' + (extra || "") +
+    '<path d="M7 17.2c0-2.4 1.6-3.8 3.6-3.8h2.8c2 0 3.6 1.4 3.6 3.8V31H7z" fill="url(#avBody)"/>' +
+    '<rect x="10.8" y="11.6" width="2.4" height="2.4" fill="#d9a27c"/>' +
+    '<circle cx="12" cy="8.6" r="4.2" fill="#f1c7a3"/><circle cx="12" cy="8.6" r="4.2" fill="url(#avHead)"/>' + (top || "");
+  const AVATARS = [
+    {n:"Blaze cap", svg:FIG("#f97316", "#4b5563", '<path d="M7 22h10v1.4H7z" fill="#fde68a" opacity=".8"/>',
+      '<path d="M7.7 7.8c0-3 1.9-4.6 4.3-4.6s4.3 1.6 4.3 4.6z" fill="#ea580c"/><path d="M15.4 7.1h4c0 .9-.7 1.4-1.6 1.4h-2.4z" fill="#c2410c"/><ellipse cx="10.6" cy="4.9" rx="1.6" ry=".7" fill="#fff" opacity=".45"/>')},
+    {n:"Antlers", svg:FIG("#4d7c0f", "#78350f", "",
+      '<path d="M9.6 5.2 7.6 .9M8.4 2.6 5.8 2.2M14.4 5.2l2-4.3M15.6 2.6l2.6-.4M8.7 3.9 7 3.4M15.3 3.9l1.7-.5" stroke="#7c4a1e" stroke-width="1.3" stroke-linecap="round" fill="none"/>')},
+    {n:"Toque", svg:FIG("#1d4ed8", "#1f2937", "",
+      '<path d="M7.9 7.4c0-3.4 1.8-5 4.1-5s4.1 1.6 4.1 5z" fill="#dc2626"/><rect x="7.6" y="6.4" width="8.8" height="1.8" rx=".8" fill="#fff"/><circle cx="12" cy="1.8" r="1.5" fill="#fff"/>')},
+    {n:"Cowboy hat", svg:FIG("#92400e", "#1e3a8a", '<path d="M11.2 14v8M12.8 14v8" stroke="#fde68a" stroke-width=".5"/>',
+      '<path d="M4.6 6.9c2.4 1.2 12.4 1.2 14.8 0-.8 1.5-2.4 2-4.6 2H9.2c-2.2 0-3.8-.5-4.6-2z" fill="#78350f"/><path d="M9.2 7.1c0-2.9.8-4.5 1.9-4.5.6 0 .6.6.9.6s.3-.6.9-.6c1.1 0 1.9 1.6 1.9 4.5z" fill="#92400e"/>')},
+    {n:"Camo", svg:FIG("#65a30d", "#3f6212", '<circle cx="9.5" cy="18" r="1.3" fill="#3f6212"/><circle cx="14.2" cy="21" r="1.5" fill="#854d0e"/><circle cx="10.8" cy="25.5" r="1.2" fill="#1a2e05"/><circle cx="14.5" cy="27.6" r="1" fill="#3f6212"/>',
+      '<path d="M6.6 8.2h10.8l-1.6-5H8.2z" fill="#65a30d"/><circle cx="9.6" cy="5.4" r="1" fill="#3f6212"/><circle cx="14" cy="4.8" r=".9" fill="#854d0e"/><circle cx="12.4" cy="7" r=".8" fill="#1a2e05"/>')},
+    {n:"Bearded", svg:FIG("#b91c1c", "#1f2937", '<path d="M7 19.5h10M7 24h10M10 14v17M14 14v17" stroke="#111" stroke-width=".7" opacity=".55"/>',
+      '<path d="M8.1 9.2c.3 3.3 1.8 5 3.9 5s3.6-1.7 3.9-5c-.9 1-2.3 1.3-3.9 1.3s-3-.3-3.9-1.3z" fill="#7c2d12"/><path d="M7.9 7.2c0-3 1.8-4.6 4.1-4.6s4.1 1.6 4.1 4.6z" fill="#374151"/>')},
+    {n:"Headlamp", svg:FIG("#0f766e", "#374151", "",
+      '<rect x="7.7" y="5.8" width="8.6" height="1.6" rx=".8" fill="#111827"/><circle cx="12" cy="6.6" r="1.6" fill="#fde047" stroke="#111827" stroke-width=".6"/><path d="M13.4 5.6 19.5 3.6M13.4 7.6l6.1 2" stroke="#fde047" stroke-width=".9" opacity=".9"/>')},
+    {n:"Ball cap", svg:FIG("#6b7280", "#1e40af", '<path d="M9 13.6c0 1.4 1.3 2.2 3 2.2s3-.8 3-2.2" fill="none" stroke="#4b5563" stroke-width=".8"/>',
+      '<path d="M7.8 7.6c0-3 1.8-4.5 4.2-4.5s4.2 1.5 4.2 4.5z" fill="#16a34a"/><path d="M7.9 7c-1.5 0-3 .4-3.5 1.1h3.6z" fill="#15803d"/>')}
+  ];
+  const avatarSvg = (i, h) => { h = h || 48; return '<svg viewBox="0 0 24 48" width="' + Math.round(h / 2) + '" height="' + h + '">' + (AVATARS[i] || AVATARS[0]).svg + '</svg>'; };
+
+  const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
+  let st = {code:"", name:"", share:true, dir:null, id:"", av:0, spread:15, saved:null};
+  let gameHook = null, gen = 0;   // gen changes whenever you join, leave or switch parties
+  try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
+  if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
+  const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
+  const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
+  let preview = null, previewSpread = 15, previewLocked = false;   // direction and width being adjusted right now (not saved yet)
+  // shared markers, kept per party code on every phone (so they survive leaving and rejoining),
+  // synced through the relay: new members ask, anyone online answers with the full set
+  let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null, lastStoreSync = 0, lastRecv = 0;
+  const pmKey = () => "partyMarkers:" + st.code;
+  // the party's name travels with its markers (same encryption, same permanent storage); recent parties stay on this phone
+  const partyName = () => (pm._name && !pm._name.del && pm._name.name) || "Party " + st.code.slice(0, 4);
+  const loadRecent = () => { try{ return JSON.parse(localStorage.getItem("partyRecent") || "[]"); }catch(e){ return []; } };
+  const saveRecent = l => { try{ localStorage.setItem("partyRecent", JSON.stringify(l.slice(0, 10))); }catch(e){} };
+  function remember(){
+    if(!st.code) return;
+    const l = loadRecent().filter(x => x.code !== st.code);
+    l.unshift({code:st.code, name:partyName(), last:Date.now()}); saveRecent(l);
+  }
+  function rename(n){
+    n = n.trim().slice(0, 40); if(!n || !st.code) return;
+    const x = {id:"_name", meta:"name", name:n, t:Date.now()};
+    mergeMarker(x); outbox.push(pm._name); savePm(); remember(); flush();
+  }
+  function loadPm(){ try{ const o = JSON.parse(localStorage.getItem(pmKey()) || "{}"); pm = o.m || {}; outbox = o.q || []; }catch(e){ pm = {}; outbox = []; } }
+  function savePm(){ try{ localStorage.setItem(pmKey(), JSON.stringify({m:pm, q:outbox})); }catch(e){} }
+  function mergeMarker(x){
+    if(!x || typeof x.id !== "string" || typeof x.t !== "number") return false;
+    const cur = pm[x.id];
+    if(cur && cur.t >= x.t) return false;
+    if(x.del){ pm[x.id] = {id:x.id, del:true, t:x.t}; return true; }
+    if(x.meta === "name"){ pm[x.id] = {id:x.id, meta:"name", name:String(x.name || "").slice(0, 40), t:x.t}; if(x.id === "_name") remember(); return true; }
+    if(typeof x.lat !== "number" || typeof x.lng !== "number") return false;
+    pm[x.id] = {id:x.id, name:String(x.name || "Marker").slice(0, 60), icon:String(x.icon || "📍").slice(0, 4), lat:x.lat, lng:x.lng, by:String(x.by || "").slice(0, 30), made:String(x.made || "").slice(0, 40), t:x.t};
+    return true;
+  }
+  async function post(obj){
+    if(!navigator.onLine || !key) throw new Error("offline");
+    const r = await fetch(RELAY + topic, {method:"POST", body: await seal(obj), signal: AbortSignal.timeout(10000)});
+    if(!r.ok) throw new Error(r.status);
+  }
+  let clearGen = 0;    // bumps when you take yourself off the map, so a location send already under way is dropped
+  const gone = {};     // party member id -> time they left, so a late, older location can't bring them back
+  // permanent storage (free Cloudflare Worker); its address comes from config.json once deployed
+  let STORE = "";
+  const storeReady = fetch("config.json", {cache:"no-cache"}).then(r => r.json()).then(c => { STORE = (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""; }).catch(() => {});
+  async function storePut(list){
+    const k = key, tp = topic;   // the party this upload belongs to, even if you switch mid-way
+    await storeReady;
+    if(!STORE || !list.length || !k) return;
+    const e = [];
+    for(const x of list) e.push({id:x.id, t:x.t, b: await seal(x, k)});
+    const r = await fetch(STORE + "/m/" + tp, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({e})});
+    if(!r.ok) throw new Error(r.status);
+  }
+  async function storeSync(){
+    await storeReady;
+    if(!STORE || !key || !navigator.onLine) return;
+    const g = gen, k = key;
+    try{
+      const r = await fetch(STORE + "/m/" + topic, {cache:"no-store"});
+      if(!r.ok || g !== gen) return;
+      const j = await r.json(), server = j.e || {};
+      if(g !== gen) return;
+      let ch = false;
+      for(const id in server){
+        const cur = pm[id];
+        if(cur && cur.t >= server[id].t) continue;
+        let x = null; try{ x = await open(server[id].b, k); }catch(e){}
+        if(g !== gen) return;   // switched parties while this was loading: drop it
+        ch = mergeMarker(x) || ch;
+      }
+      if(ch){ savePm(); drawMarkers(); renameShown(); }
+      // anything this phone has that the store is missing (or has older): upload it
+      const missing = Object.values(pm).filter(x => !server[x.id] || server[x.id].t < x.t);
+      for(let i = 0; i < missing.length; i += 100) await storePut(missing.slice(i, i + 100));
+      lastStoreSync = Date.now();
+    }catch(e){}
+  }
+  async function flush(){
+    const g = gen;
+    while(outbox.length && g === gen){
+      const item = outbox[0];
+      try{
+        await post({mk: item, id: st.id, t: Date.now()}); if(g !== gen) return;
+        await storePut([item]); if(g !== gen) return;
+        if(outbox[0] === item) outbox.shift(); savePm();
+      }catch(e){ return; }
+    }
+  }
+  async function sendSnap(){
+    const list = Object.values(pm).filter(x => !x.del || Date.now() - x.t < 30 * 86400000);
+    if(!list.length) return;
+    for(let i = 0; i < list.length; i += 40){ try{ await post({snap: list.slice(i, i + 40), id: st.id, t: Date.now()}); }catch(e){ return; } }
+  }
+  let lastHeard = 0, pending = false;
+  try{
+    const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
+    for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
+    lastHeard = saved.h || 0;
+  }catch(e){}
+  const saveMembers = () => { try{ localStorage.setItem("partyMembers", JSON.stringify({m:members, h:lastHeard})); }catch(e){} };
+  const layer = L.layerGroup().addTo(map);
+  let key = null, topic = "", es = null, lastSent = null, lastSentAt = 0, sendTimer = null;
+
+  const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+  const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+  async function setup(){
+    const enc = new TextEncoder();
+    const h = await crypto.subtle.digest("SHA-256", enc.encode("ns-crown-party:" + st.code));
+    topic = "nscl_" + Array.from(new Uint8Array(h)).slice(0, 12).map(x => x.toString(16).padStart(2, "0")).join("");
+    const base = await crypto.subtle.importKey("raw", enc.encode(st.code), "PBKDF2", false, ["deriveKey"]);
+    key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:enc.encode("ns-crown-land-map"), iterations:100000, hash:"SHA-256"},
+      base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+  }
+  async function seal(obj, k){
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, k || key, new TextEncoder().encode(JSON.stringify(obj)));
+    return b64(iv) + "." + b64(ct);
+  }
+  async function open(text, k){
+    const [iv, ct] = text.split(".");
+    const pt = await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, k || key, unb64(ct));
+    return JSON.parse(new TextDecoder().decode(pt));
+  }
+  function colorFor(id){ let h = 0; for(const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return COLORS[h % COLORS.length]; }
+  function wedge(lat, lng, dir, lenM, spread){
+    const pts = [[lat, lng]];
+    for(let a = dir - spread; a <= dir + spread + 0.01; a += spread / 4){
+      const r = a * Math.PI / 180, dLat = lenM * Math.cos(r) / 111320, dLng = lenM * Math.sin(r) / (111320 * Math.cos(lat * Math.PI / 180));
+      pts.push([lat + dLat, lng + dLng]);
+    }
+    return pts;
+  }
+  const dms = (v, pos, neg) => { const a = Math.abs(v), d = Math.floor(a), m = Math.floor((a - d) * 60), sec = ((a - d) * 60 - m) * 60;
+    return d + "° " + m + "′ " + sec.toFixed(1) + "″ " + (v >= 0 ? pos : neg); };
+  function infoHtml(m, isMe){
+    const rows = [];
+    rows.push("<b>" + esc(m.n) + "</b>" + (isMe ? " (you)" : ""));
+    rows.push("Updated " + ago(m.t) + (Date.now() - m.t > 5 * 60000 ? " · last known spot" : ""));
+    rows.push(m.lat.toFixed(5) + ", " + m.lng.toFixed(5));
+    rows.push(dms(m.lat, "N", "S") + " · " + dms(m.lng, "E", "W"));
+    if(m.acc) rows.push("GPS accuracy ± " + Math.round(m.acc) + " m");
+    rows.push("Elevation: " + (m.alt != null ? Math.round(m.alt) + " m (GPS)" : m.el != null ? "about " + Math.round(m.el) + " m (terrain data)" : "not reported (needs GPS altitude or signal)"));
+    rows.push("Temperature: " + (m.tc != null ? Math.round(m.tc) + " °C" + (m.w != null ? " · wind " + Math.round(m.w) + " km/h from " + compassName(m.wd || 0) : "") : "no reading (needs signal)"));
+    if(m.spd != null && m.spd > 0.5) rows.push("Moving " + (m.spd * 3.6).toFixed(1) + " km/h");
+    if(m.dir != null) rows.push("Shooting toward " + compassName(m.dir) + " " + Math.round(m.dir) + "°" + (m.sp ? " (" + Math.round(m.sp * 2) + "° wide)" : ""));
+    if(!isMe && last) rows.push(fmtD(distM(last, [m.lat, m.lng])) + " " + compassName(bearing(last, [m.lat, m.lng])) + " of you");
+    const dz = typeof deerZoneAt === "function" ? deerZoneAt(m.lat, m.lng) : null;
+    const cr = parcels.length ? (findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land") : "";
+    if(cr || dz) rows.push([cr, dz ? "Deer zone " + dz : ""].filter(Boolean).join(" · "));
+    return rows.join("<br>");
+  }
+  function myInfo(){
+    if(!last) return "Waiting for GPS…";
+    const f = lastFix || {};
+    refreshTemp();
+    return infoHtml({n: st.name || "You", lat:last[0], lng:last[1], acc:f.acc, alt:f.alt, spd:f.spd, dir: st.code ? st.dir : null, t: f.t || Date.now(),
+      tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp ? temp.el : null}, true);
+  }
+  function draw(){
+    layer.clearLayers();
+    const now = Date.now();
+    const all = Object.entries(members);
+    if(st.code && st.saved){
+      // where your party sees you: your icon at the last spot you sent, with your saved direction
+      all.push([st.id, {n: "You", lat:st.saved.lat, lng:st.saved.lng, dir: preview == null ? st.dir : null, sp:st.spread, av:st.av, t:st.saved.t, me:true}]);
+    } else if(last && preview == null && st.dir != null){
+      all.push([st.id, {n: "You", lat:last[0], lng:last[1], dir:st.dir, sp:st.spread, t:now, me:true, noIcon:true}]);
+    }
+    if(last && preview != null){
+      L.polygon(wedge(last[0], last[1], preview, 400, previewSpread), previewLocked
+        ? {interactive:false, color:"#ea580c", weight:2.5, fillColor:"#f97316", fillOpacity:0.4}
+        : {interactive:false, color:"#dc2626", weight:2.5, dashArray:"6 5", fillColor:"#f97316", fillOpacity:0.4}).addTo(layer);
+      const r = preview * Math.PI / 180, end = [last[0] + 600 * Math.cos(r) / 111320, last[1] + 600 * Math.sin(r) / (111320 * Math.cos(last[0] * Math.PI / 180))];
+      L.polyline([[last[0], last[1]], end], {interactive:false, color:"#dc2626", weight:2}).addTo(layer);
+    }
+    for(const [id, m] of all){
+      const stale = now - m.t > 5 * 60000;
+      const col = m.me ? "#1a73e8" : stale ? "#9ca3af" : colorFor(id);
+      const pop = m.me ? () => '<b>Your saved location</b><br>This is where your party sees you.<br>Sent ' + ago(m.t) + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + (st.dir != null ? '<br>Shooting toward ' + compassName(st.dir) + ' ' + Math.round(st.dir) + '° (' + Math.round(st.spread * 2) + '° wide)' : '') : () => infoHtml(m, false);
+      if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, m.sp || 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale && !m.me ? 0.12 : 0.3}).addTo(layer);
+      if(m.noIcon) continue;
+      L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[32,58], iconAnchor:[16,55], popupAnchor:[0,-52],
+        html:'<div class="pfig"><span class="pring" style="border-color:' + col + '"></span>' + avatarSvg(m.av, 56) + '</div>'})})
+        .bindPopup(pop)
+        .addTo(layer);
+      L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale && !m.me ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
+    }
+    if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive();
+  }
+  // temperature and wind where you are (Environment Canada) and ground elevation (Natural Resources Canada CDEM);
+  // refreshed every 15 minutes when there's signal
+  let temp = null, tempAt = 0;
+  async function refreshTemp(){
+    if(!last || !navigator.onLine || Date.now() - tempAt < 15 * 60000) return;
+    try{
+      const la = last[0], ln = last[1], d = 0.02;
+      const [w, el] = await Promise.all([
+        Promise.all(["TT", "WSPD", "WD"].map(f => ecGrid(f, la - d, ln - d, la + d, ln + d, 1, 1))),
+        fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + la.toFixed(5) + "&lon=" + ln.toFixed(5)).then(r => r.json()).catch(() => null)
+      ]);
+      const [tt, ws, wd] = w.map(a => a[0]);
+      if(tt != null){ temp = {c:Math.round(tt * 10) / 10, w:ws != null ? ws * 3.6 : null, wd, el: el && typeof el.altitude === "number" ? el.altitude : null}; tempAt = Date.now(); }
+    }catch(e){}
+  }
+  const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+  function listen(){
+    if(es){ es.close(); es = null; }
+    if(!st.code) return;
+    // catch up on everything missed while out of signal (the relay keeps messages for about 12 hours)
+    const since = lastHeard ? Math.floor(lastHeard / 1000) - 5 : "12h";
+    es = new EventSource(RELAY + topic + "/sse?since=" + since);
+    const g = gen, k = key;
+    es.onmessage = async ev => {
+      try{
+        const msg = JSON.parse(ev.data);
+        if(msg.event !== "message" || !msg.message) return;
+        if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
+        lastRecv = Date.now();
+        const m = await open(msg.message, k);
+        if(!m || g !== gen) return;
+        if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
+        if(m.id === st.id && !m.snap) return;
+        if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; saveMembers(); draw(); return; }
+        if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
+        if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); renameShown(); } return; }
+        if(m.hello){
+          // someone (re)joined: one phone answers with the full marker set, after a short random wait
+          const asked = Date.now(); clearTimeout(snapTimer);
+          snapTimer = setTimeout(() => { if(lastSnapSeen < asked) sendSnap(); }, 1500 + Math.random() * 4000);
+          return;
+        }
+        if(typeof m.lat !== "number" || typeof m.lng !== "number") return;
+        const prev = members[m.id];
+        if(prev && prev.t > m.t) return;
+        if(gone[m.id] && m.t <= gone[m.id]) return;   // sent before they cleared themselves, arrived after
+        const num = v => typeof v === "number" && isFinite(v) ? v : null;
+        members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
+          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0,
+          sp: typeof m.sp === "number" && m.sp >= 3 && m.sp <= 60 ? m.sp : 15};
+        saveMembers(); draw();
+      }catch(e){}
+    };
+  }
+  async function send(force){
+    if(!st.code || !st.share || !last || !key) return;
+    const now = Date.now();
+    const moved = lastSent ? distM(lastSent, last) : 1e9;
+    if(!force && !pending && moved < 25 && now - lastSentAt < 3 * 60000) return;   // keeps well under the relay's free limits
+    if(!navigator.onLine){ pending = true; return; }
+    const cg = clearGen;
+    try{
+      await Promise.race([refreshTemp(), new Promise(r => setTimeout(r, 4000))]);   // don't hold your position for slow weather
+      if(cg !== clearGen || !st.share) return;   // you cleared yourself while the weather loaded
+      const f = lastFix || {};
+      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
+        acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
+        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null})});
+      if(!r.ok) throw new Error(r.status);
+      if(cg !== clearGen){ post({id:st.id, leave:true, t:Date.now()}).catch(() => { st.leavePending = true; save(); }); return; }   // cleared mid-send: take it back
+      lastSent = last.slice(); lastSentAt = now; pending = false;
+      st.saved = {lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), t:now}; save(); draw();
+    }catch(e){ pending = true; }   // no signal: try again as soon as there is
+  }
+  async function start(code, name){
+    gen++; st.code = code; save(); loadPm(); remember(); if(name) rename(name); await setup(); listen(); send(true); draw(); drawMarkers();
+    try{ await post({hello:true, id:st.id, t:Date.now()}); }catch(e){}
+    await storeSync(); remember();
+    flush();
+    clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
+  }
+  async function leave(){
+    if(st.code && key){ try{ await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, leave:true, t:Date.now()})}); }catch(e){} }
+    gen++; if(es) es.close(); es = null; clearInterval(sendTimer);
+    st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
+  }
+  async function switchTo(code){ if(code === st.code) return; if(st.code) await leave(); await start(code); }
+  function renameShown(){ const t = !sheet.hidden && sheet.dataset.mode === "party" && sheet.querySelector(".pname"); if(t) t.textContent = partyName(); }
+  function recentHtml(){
+    const l = loadRecent().filter(x => x.code !== st.code);
+    if(!l.length) return "";
+    return '<h3 class="psub">' + (st.code ? "Switch party" : "Recent parties") + '</h3><ul class="plist">' + l.map(x =>
+      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · last used ' + ago(x.last) + '</small></span>' +
+      '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : "Rejoin") + '</button><button class="xbtn" data-forget="' + esc(x.code) + '" aria-label="Remove from list">×</button></li>').join("") + '</ul>' +
+      (st.code ? '<p class="note">Switching takes you off this party\'s map. Its markers stay saved, so you can switch back any time.</p>' : '');
+  }
+  function wireRecent(){
+    sheet.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => {
+      if(!needName()) return;
+      b.disabled = true; b.textContent = "Switching…"; switchTo(b.dataset.sw).then(renderSheet);
+    });
+    sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => { saveRecent(loadRecent().filter(x => x.code !== b.dataset.forget)); renderSheet(); });
+  }
+  function newCode(){
+    const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
+    return Array.from(r, x => a[x % a.length]).join("").replace(/(.{4})(?!$)/g, "$1-");
+  }
+  const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
+
+  const clock = t => { const d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  function syncText(){
+    const parts = [];
+    parts.push("<b>Last synced</b>");
+    parts.push("your location sent: " + (lastSentAt ? clock(lastSentAt) + " (" + ago(lastSentAt) + ")" : "not yet"));
+    const got = Math.max(lastRecv, lastHeard);
+    parts.push("party updates received: " + (got ? clock(got) + " (" + ago(got) + ")" : "none yet"));
+    if(STORE) parts.push("shared markers backed up: " + (lastStoreSync ? clock(lastStoreSync) + " (" + ago(lastStoreSync) + ")" : "not yet"));
+    return parts.join("<br>");
+  }
+  // the parts of the party panel that change by themselves (members, sync times, signal).
+  // Only these get refreshed in the background, so typing, open sections and buttons you're
+  // halfway through (like "Tap again to leave") are never wiped out.
+  function liveHtml(){
+    const rows = Object.entries(members).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
+      '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
+      (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
+      (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
+    return '<p class="note syncline">' + syncText() + '</p>' +
+      (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>' : '') +
+      (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>');
+  }
+  function wireLive(){
+    sheet.querySelectorAll("#pLive [data-show]").forEach(b => b.onclick = () => {
+      const m = members[b.dataset.show]; if(!m) return;
+      setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 15)); sheet.hidden = true; sheet.dataset.mode = "";
+    });
+  }
+  function refreshLive(){
+    const box = sheet.querySelector("#pLive");
+    if(box){ box.innerHTML = liveHtml(); wireLive(); }
+  }
+  const pickerHtml = () => '<div class="grp" style="padding:0 0 4px">Your map icon</div><div class="avpick">' + AVATARS.map((a, i) =>
+    '<button data-av="' + i + '"' + (i === st.av ? ' class="sel"' : '') + '>' + avatarSvg(i, 48) + esc(a.n) + '</button>').join("") + '</div>';
+  function wirePicker(){
+    sheet.querySelectorAll("[data-av]").forEach(b => b.onclick = () => {
+      st.av = +b.dataset.av; save();
+      sheet.querySelectorAll("[data-av]").forEach(x => x.classList.toggle("sel", x === b));
+      if(st.code) send(true);
+    });
+  }
+  // a name is required to start, join or rejoin a party, so nobody shows up on the map as "Someone"
+  function needName(){
+    const n = sheet.querySelector("#pName"), v = (n ? n.value : st.name || "").trim();
+    if(v){ st.name = v.slice(0, 30); save(); return true; }
+    if(n){ n.classList.add("need"); n.placeholder = "Your name is needed to join"; n.focus(); n.scrollIntoView({block:"center"}); n.oninput = () => n.classList.remove("need"); }
+    return false;
+  }
+  function renderSheet(){
+    sheet.dataset.mode = "party";
+    if(!st.code){
+      sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+        '<p class="note">See each other on the map, with which way each person is shooting (set yours with the aim button above the locate button). Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
+        '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
+        pickerHtml() +
+        '<input type="text" id="pPartyName" placeholder="Party name (optional, e.g. Dad\'s camp)" maxlength="40">' +
+        '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
+        '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
+        '<div class="row"><button id="pJoin">Join</button></div>' + recentHtml();
+      wirePicker(); wireRecent();
+      sheet.querySelector("#pStart").onclick = () => { if(!needName()) return; start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
+      sheet.querySelector("#pJoin").onclick = () => {
+        const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
+        if(c.length < 8) return;
+        if(!needName()) return;
+        start(c).then(renderSheet);
+      };
+    } else {
+      sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+        '<div class="row" id="pRenRow"><button id="pRen">Rename party</button></div>' +
+        '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust. If it gets out, start a new party and send the new code.</p>' +
+        '<div class="code">' + esc(st.code) + '</div>' +
+        '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
+        (st.name ? '' : '<div class="row" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30" style="flex:1;margin:0"><button class="primary" id="pNameSave">Save</button></div>') +
+        '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
+        (st.name ? ' <button class="linkbtn" id="pRename">Change my name</button>' : '') +
+
+        '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
+        '<div id="pLive">' + liveHtml() + '</div>' +
+        '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
+        recentHtml();
+      wireLive(); wireRecent();
+      const nameSave = sheet.querySelector("#pNameSave");
+      if(nameSave) nameSave.onclick = () => { if(needName()){ send(true); renderSheet(); } };
+      const rn = sheet.querySelector("#pRename");
+      if(rn) rn.onclick = () => { const v = prompt("Your name in the party:", st.name); if(v && v.trim()){ st.name = v.trim().slice(0, 30); save(); send(true); renderSheet(); } };
+      sheet.querySelector("#pRen").onclick = () => {
+        const row = sheet.querySelector("#pRenRow");
+        row.innerHTML = '<input type="text" id="pRenIn" maxlength="40" value="' + esc(partyName()) + '" style="flex:1;margin:0"><button class="primary" id="pRenSave">Save</button>';
+        const i = row.querySelector("#pRenIn"); i.focus(); i.select();
+        const go = () => { if(i.value.trim()) rename(i.value); renderSheet(); };
+        row.querySelector("#pRenSave").onclick = go; i.onkeydown = e => { if(e.key === "Enter") go(); };
+      };
+      sheet.querySelector("#pCopy").onclick = async ev => {
+        try{ await navigator.clipboard.writeText(joinLink()); ev.target.textContent = "Link copied"; }
+        catch(e){ ev.target.textContent = joinLink(); }
+      };
+      sheet.querySelector("#pLeave").onclick = ev => {
+        if(ev.target.dataset.sure) leave().then(renderSheet);
+        else { ev.target.dataset.sure = 1; ev.target.textContent = "Tap again to leave"; }
+      };
+      sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
+      wirePicker();
+    }
+    const c = sheet.querySelector("#shClose"); if(c) c.onclick = () => { sheet.hidden = true; sheet.dataset.mode = ""; };
+  }
+  // joining from an invite link (the code stays after the # so it never reaches a server)
+  const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
+  if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
+  if(st.code) start(st.code);
+  setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive(); }, 30000);
+  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
+  addEventListener("online", async () => {
+    if(!st.code) return;
+    if(st.leavePending){ try{ await post({id:st.id, leave:true, t:Date.now()}); st.leavePending = false; save(); }catch(e){} }
+    listen(); send(true); flush(); storeSync();
+  });
+  return {
+    inParty: () => !!st.code,
+    isShown: () => !!(st.share && st.saved),
+    postNow(){ if(st.code){ st.share = true; st.leavePending = false; save(); return send(true).then(() => pending); } return Promise.resolve(null); },
+    sharedMarkers: () => st.code ? Object.values(pm).filter(x => !x.del && !x.meta).map(x => Object.assign({shared:true}, x)) : [],
+    addMarker(m){ const x = Object.assign({}, m, {by: st.name || "Someone", t: Date.now()}); mergeMarker(x); outbox.push(pm[x.id]); savePm(); flush(); },
+    delMarker(id){ const x = {id, del:true, t: Date.now()}; mergeMarker(x); outbox.push(x); savePm(); flush(); },
+    getDir: () => st.dir,
+    setDir(d){ st.dir = d; preview = null; save(); send(true); draw(); },
+    setDirLocal(d){ st.dir = d; save(); draw(); },
+    // take yourself off the map: no direction, no saved location, stop sharing, and tell the party
+    async clearMe(){
+      clearGen++; pending = false;
+      st.dir = null; st.saved = null; st.share = false; preview = null; save(); draw();
+      if(st.code && key){ try{ await post({id:st.id, leave:true, t:Date.now()}); st.leavePending = false; save(); return true; }catch(e){ st.leavePending = true; save(); return false; } }
+      return null;
+    },
+    preview(d, sp, locked){ preview = d; if(sp) previewSpread = sp; previewLocked = !!locked; draw(); },
+    getSpread: () => st.spread || 15,
+    setSpread(sp){ st.spread = sp; save(); },
+    // the side game talks over the same encrypted party channel
+    game: {
+      send(o){ return post(Object.assign({}, o, {id:st.id, n:st.name || "Someone", t:Date.now()})); },
+      me: () => ({id:st.id, n:st.name || "", code:st.code}),
+      hook(fn){ gameHook = fn; }
+    },
+    open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
+})();
+function shareTick(){ party.tick(); }
+document.getElementById("party").onclick = () => party.open();
+
+// ---------- Shooting direction: aim, Set it, then Save your location (with it, or without) ----------
+let aimDraft = 0, aimMode = "slide", aimTimer = null, aimWasFollowing = false;
+const aimCard = document.getElementById("aimCard"), aimBtn = document.getElementById("aimBtn");
+const aimRange = document.getElementById("aimRange"), aimVal = document.getElementById("aimVal"), aimNote = document.getElementById("aimNote");
+const aimWidth = document.getElementById("aimWidth"), aimWidthVal = document.getElementById("aimWidthVal");
+const aimSave = document.getElementById("aimSave"), aimSet = document.getElementById("aimSet"), aimClear = document.getElementById("aimClear");
+function aimRender(){
+  const set = party.getDir();
+  const matches = set != null && Math.round(set) === Math.round(aimDraft) && party.getSpread() === +aimWidth.value;
+  aimVal.textContent = compassName(aimDraft) + " " + Math.round(aimDraft) + "°";
+  aimWidthVal.textContent = (+aimWidth.value * 2) + "°";
+  aimSet.textContent = matches ? "Direction set ✓" : set != null ? "Update direction" : "Set direction";
+  aimSet.classList.toggle("done", matches);
+  aimClear.disabled = set == null && !(party.inParty() && party.isShown());
+  aimSave.textContent = set != null ? "Save location + direction (" + compassName(set) + ")" : "Save location (no direction)";
+  party.preview(aimDraft, +aimWidth.value, matches);   // solid once set, dashed while you're still adjusting
+}
+function aimShow(d){ aimDraft = d; aimRender(); }
+aimWidth.addEventListener("input", aimRender);
+function aimSetMode(m){
+  aimMode = m;
+  document.getElementById("aimPhone").classList.toggle("on", m === "phone");
+  document.getElementById("aimSlide").classList.toggle("on", m === "slide");
+  aimRange.disabled = m === "phone";
+  clearInterval(aimTimer);
+  if(m === "phone"){
+    startCompass();
+    aimNote.textContent = "Hold the phone flat and point its top where you'll shoot, then tap Set direction.";
+    aimTimer = setInterval(() => {
+      const h = compass != null ? compass : gpsCourse;
+      if(h == null){ aimNote.textContent = "No compass reading yet. If nothing shows, use the slider."; return; }
+      aimRange.value = Math.round(h); aimShow(Math.round(h));
+    }, 150);
+  } else {
+    aimNote.textContent = "Drag to aim, then tap Set direction. The dashed wedge shows it live.";
+  }
+}
+function openAim(){
+  if(typeof setPanel === "function") setPanel("");
+  document.getElementById("sheet").hidden = true;
+  if(!last){ setStatus(false, "Waiting for your location", "Your shooting direction starts from where you are. Tap the locate button first."); }
+  const cur = party.getDir();
+  aimDraft = cur == null ? 0 : Math.round(cur);
+  aimRange.value = aimDraft;
+  aimWidth.value = party.getSpread();
+  aimCard.hidden = false;
+  aimWasFollowing = following;
+  if(last){ setFollow(false); map.setView(last, Math.max(map.getZoom(), 15), {animate:false}); map.panBy([0, Math.round(aimCard.offsetHeight / 2 + 30)], {animate:false}); }
+  aimSetMode("slide");
+  aimRender();
+}
+function closeAim(){
+  clearInterval(aimTimer); aimCard.hidden = true; party.preview(null);
+  if(aimWasFollowing && last){ setFollow(true); map.setView(last, map.getZoom()); }
+}
+function showAimBtn(){
+  const d = party.getDir();
+  aimBtn.classList.toggle("set", d != null);
+  document.getElementById("aimTxt").textContent = d == null ? "" : compassName(d);
+  aimBtn.setAttribute("aria-label", d == null ? "Shooting direction" : "Shooting direction " + compassName(d) + ", tap to change");
+  aimBtn.querySelector("svg").style.transform = "rotate(" + (d == null ? 0 : d) + "deg)";   // the beam is drawn pointing north
+}
+aimRange.addEventListener("input", () => aimShow(+aimRange.value));
+document.getElementById("aimPhone").onclick = () => aimSetMode("phone");
+document.getElementById("aimSlide").onclick = () => aimSetMode("slide");
+aimSet.onclick = () => {
+  // lock it: stop following the phone's compass so the wedge stays put
+  if(aimMode === "phone"){ clearInterval(aimTimer); aimSetMode("slide"); }
+  aimRange.value = Math.round(aimDraft);
+  party.setSpread(+aimWidth.value); party.setDirLocal(Math.round(aimDraft)); aimDraft = Math.round(aimDraft);
+  showAimBtn(); aimRender();
+  aimNote.textContent = "Direction set. Save to share it, or move the slider to change it.";
+};
+aimClear.onclick = async () => {
+  closeAim();                          // stops the compass preview first, so nothing redraws the wedge
+  const p = party.clearMe(); showAimBtn();
+  const sent = await p;
+  if(sent === null) setStatus("ok", "Cleared", "Your shooting direction is removed from the map.");
+  else setStatus("ok", "Removed from the map", sent
+    ? "Your icon and shooting direction are gone for you and your party. Save your location again to reappear."
+    : "Your icon and shooting direction are gone. Your party will see the change when you get signal. Save your location again to reappear.");
+};
+document.getElementById("aimCancel").onclick = closeAim;
+aimSave.onclick = async () => {
+  const d = party.getDir();
+  closeAim(); showAimBtn();
+  const what = d != null ? "shooting " + compassName(d) + " (" + Math.round(party.getSpread() * 2) + "° wide)" : "with no shooting direction";
+  if(!party.inParty()){ setStatus("ok", "Saved on your map", "Saved " + what + ". Join a party (Party tab) to share it."); return; }
+  const pend = await party.postNow();
+  setStatus("ok", pend ? "Location saved" : "Location sent to your party", pend ? "No signal right now: it sends as soon as you get service." : "Your party sees you here, " + what + ".");
+};
+aimBtn.onclick = () => aimCard.hidden ? openAim() : closeAim();
+showAimBtn();
+
+// ---------- "Add to home screen" banner (hidden once installed) ----------
+{
+  const box = document.getElementById("install"), txt = document.getElementById("installText"), go = document.getElementById("installGo");
+  const standalone = () => matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  // closing the banner only snoozes it for 3 days: deleting the home-screen icon doesn't clear Safari's memory of it,
+  // so a "forever" would hide it for good on a phone that removed the app. Also always reachable from Layers.
+  let dismissed = false, prompted = null;
+  try{ dismissed = Date.now() - (+localStorage.getItem("installSnooze") || 0) < 3 * 86400000; localStorage.removeItem("installDismissed"); }catch(e){}
+  const hide = (snooze) => { box.hidden = true; if(snooze){ try{ localStorage.setItem("installSnooze", String(Date.now())); }catch(e){} } };
+  const iosSteps = () => { txt.innerHTML = "<b>Two taps</b>Tap Share in the toolbar, then “Add to Home Screen”."; go.hidden = true; };
+  const showBanner = () => { txt.innerHTML = "<b>NS Hunting app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
+    go.onclick = prompted ? async () => { prompted.prompt(); const r = await prompted.userChoice.catch(() => null); if(r && r.outcome === "accepted") hide(false); } : iosSteps; };
+  const addLink = document.getElementById("addHome");
+  if(standalone()){ if(addLink) addLink.hidden = true; }
+  else {
+    if(addLink) addLink.onclick = () => { if(typeof setPanel === "function") setPanel(""); showBanner(); if(isIOS && !prompted) iosSteps(); };
+    if(isIOS && !dismissed) showBanner();
+    addEventListener("beforeinstallprompt", e => { e.preventDefault(); prompted = e; if(!dismissed) showBanner(); });
+  }
+  addEventListener("appinstalled", () => hide(false));
+  matchMedia("(display-mode: standalone)").addEventListener?.("change", ev => { if(ev.matches) hide(false); });
+  document.getElementById("installX").onclick = () => hide(true);
+}
+
+// ---------- The app's new home: carry markers, party and settings across (all inside the link, never sent to a server) ----------
+{
+const NEW_HOME = "https://ns-crown-land.nscl-f057734a.workers.dev/";
+const OLD_HOST = /\.github\.io$/.test(location.hostname);
+const MOVE_KEYS = ["markers", "target", "party", "partyRecent", "layers", "base", "deerHi", "deerRun", "deerName", "deerPlan"];
+const enc = str => { let b = ""; for(const x of new TextEncoder().encode(str)) b += String.fromCharCode(x); return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
+const dec = t => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/")); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); };
+function exportCode(){
+  const d = {};
+  for(const k of MOVE_KEYS){ try{ const v = localStorage.getItem(k); if(v != null) d[k] = v; }catch(e){} }
+  return "NSCL1." + enc(JSON.stringify(d));
+}
+// shows exactly what would be brought in and asks first, so a link from someone else can't quietly put you in their party
+function importCode(code){
+  code = String(code || "").trim().replace(/^.*#import=/, "");
+  if(!code.startsWith("NSCL1.")) return alert("That doesn't look like a transfer code from the old app.");
+  let d;
+  try{ d = JSON.parse(dec(code.slice(6))); }catch(e){ return alert("That transfer code is damaged. Copy it again from the old app."); }
+  const clean = {};
+  for(const k of MOVE_KEYS) if(typeof d[k] === "string" && d[k].length < 400000) clean[k] = d[k];
+  const lines = [];
+  try{ const m = JSON.parse(clean.markers || "[]"); if(m.length) lines.push("• " + m.length + " of your markers"); }catch(e){}
+  try{ const pa = JSON.parse(clean.party || "{}"); if(pa.name) lines.push("• Your name: " + pa.name);
+    if(pa.code){ const rec = JSON.parse(clean.partyRecent || "[]").find(x => x.code === pa.code); lines.push("• Hunting party: " + (rec ? rec.name : "Party") + " (code " + pa.code.slice(0, 4) + "…)"); } }catch(e){}
+  try{ const r = JSON.parse(clean.partyRecent || "[]"); if(r.length > 1) lines.push("• " + r.length + " recent parties"); }catch(e){}
+  if(clean.deerHi) lines.push("• Oh Deer! trophy wall");
+  if(clean.layers || clean.base) lines.push("• Map and layer settings");
+  if(!lines.length) return alert("There was nothing to bring over in that code.");
+  if(!confirm("Bring this over from the old app?\n\n" + lines.join("\n") + "\n\nThis replaces what's on this copy of the app. Shared party markers come back from the party when you're online. Save the offline map again from the Offline tab.")) return;
+  for(const k in clean){ try{ localStorage.setItem(k, clean[k]); }catch(e){} }
+  history.replaceState(null, "", location.pathname);
+  location.reload();
+}
+const hashImport = /#import=([A-Za-z0-9._-]+)/.exec(location.hash);
+if(hashImport && !OLD_HOST) setTimeout(() => importCode(hashImport[1]), 800);
+
+const mv = document.getElementById("moveData");
+if(OLD_HOST){
+  mv.textContent = "Move to the app's new address";
+  const go = async () => {
+    const code = exportCode();
+    try{ await navigator.clipboard.writeText(code); }catch(e){}
+    location.href = NEW_HOME + "#import=" + code;
+  };
+  mv.onclick = go;
+  // a one-time card pointing to the new home
+  let seen = false; try{ seen = localStorage.getItem("movedNotice") === "1"; }catch(e){}
+  if(!seen){
+    const card = document.createElement("div");
+    card.className = "install"; card.style.top = "calc(env(safe-area-inset-top,0px) + 112px)"; card.style.bottom = "auto"; card.style.right = "10px";
+    const inst = document.getElementById("install"); if(inst) inst.remove();   // don't offer to install the old address
+    card.innerHTML = '<img src="icon-192.png" alt=""><span><b>The app has a new home</b>Tap Move: your markers, party and scores come with you.</span><button class="go">Move</button><button class="xbtn" aria-label="Close">×</button>';
+    card.querySelector(".go").onclick = go;
+    card.querySelector(".xbtn").onclick = () => { card.remove(); try{ localStorage.setItem("movedNotice", "1"); }catch(e){} };
+    document.body.appendChild(card);
+  }
+} else {
+  mv.onclick = () => { const c = prompt("Paste the transfer code from the old app (it was copied when you tapped Move there):"); if(c) importCode(c); };
+}
+}
+
+if("serviceWorker" in navigator){
+  // pick up new versions right away: check on open, reload once when a new version takes over
+  const hadController = !!navigator.serviceWorker.controller;
+  let reloaded = false;
+  const busy = () => !document.getElementById("sheet").hidden || !document.getElementById("layers").hidden || !document.getElementById("aimCard").hidden || !!document.querySelector(".gm:not([hidden])");
+  const reloadWhenIdle = () => { if(reloaded) return; if(document.visibilityState === "hidden" || !busy()){ reloaded = true; location.reload(); } else setTimeout(reloadWhenIdle, 2000); };
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if(hadController) reloadWhenIdle(); });
+  navigator.serviceWorker.register("sw.js", {updateViaCache:"none"}).then(reg => {
+    reg.update().catch(() => {});
+    document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") reg.update().catch(() => {}); });
+  }).catch(() => {});
+}
+}

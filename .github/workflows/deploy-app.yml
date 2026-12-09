@@ -23,9 +23,9 @@ jobs:
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER: npx --yes wrangler@4.168.0
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
 
@@ -42,7 +42,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir dist
-          cp index.html game.js sw.js manifest.json config.json *.png *.geojson dist/
+          cp index.html app.js game.js sw.js site/_headers manifest.json config.json *.png *.geojson dist/
           cp -r vendor basemap dist/
           # every file must be under Cloudflare's 25 MiB limit
           big=$(find dist -type f -size +26214400c)

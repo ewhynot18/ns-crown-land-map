@@ -7,3 +7,14 @@ workers_dev = true
 [[kv_namespaces]]
 binding = "MARKERS"
 id = "KV_ID_PLACEHOLDER"
+
+# Free per-IP rate limits (counted per Cloudflare location). Phones sync a few times a minute at most.
+[[ratelimits]]
+name = "WRITE_LIMIT"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }
+
+[[ratelimits]]
+name = "READ_LIMIT"
+namespace_id = "1002"
+simple = { limit = 120, period = 60 }

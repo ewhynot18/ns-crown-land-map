@@ -12,6 +12,17 @@ const ID = /^[A-Za-z0-9_-]{4,40}$/;
 const MAX_BODY = 256 * 1024;      // per request
 const MAX_ENTRIES = 3000;         // per party
 const MAX_BLOB = 4000;            // per marker
+// What the app's seal() produces: base64 12-byte IV, a dot, base64 AES-GCM ciphertext (16-byte tag minimum).
+const BLOB = /^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{22,}={0,2}$/;
+const T_MIN = 1577836800000;      // 2020-01-01: older timestamps can't come from the app
+const T_SKEW = 24 * 3600 * 1000;  // allow phones whose clocks run up to a day fast
+
+// Per-IP limits (Cloudflare's free rate-limiting binding). Missing binding = no limit, so a local test still works.
+async function limited(binding, req, kind){
+  if(!binding) return false;
+  const ip = req.headers.get("CF-Connecting-IP") || "unknown";
+  try{ const {success} = await binding.limit({key: kind + ":" + ip}); return !success; }catch(e){ return false; }
+}
 
 function cors(req){
   const o = req.headers.get("Origin") || "";
@@ -34,21 +45,27 @@ export default {
     const key = "p:" + m[1];
 
     if(req.method === "GET"){
+      if(await limited(env.READ_LIMIT, req, "r")) return json(req, {error: "slow down"}, 429);
       const cur = await env.MARKERS.get(key, "json");
       return json(req, {e: (cur && cur.e) || {}});
     }
 
     if(req.method === "POST"){
+      if(await limited(env.WRITE_LIMIT, req, "w")) return json(req, {error: "slow down"}, 429);
+      if(!/^application\/json\b/i.test(req.headers.get("Content-Type") || "")) return json(req, {error: "json only"}, 415);
       const len = +req.headers.get("Content-Length") || 0;
       if(len > MAX_BODY) return json(req, {error: "too big"}, 413);
       let body;
       try{ const txt = await req.text(); if(txt.length > MAX_BODY) return json(req, {error: "too big"}, 413); body = JSON.parse(txt); }
       catch(e){ return json(req, {error: "bad json"}, 400); }
       const incoming = Array.isArray(body && body.e) ? body.e : [];
+      const now = Date.now();
+      const valid = incoming.slice(0, 500).filter(x => x && ID.test(x.id || "") && Number.isFinite(x.t) && x.t > T_MIN && x.t < now + T_SKEW
+        && typeof x.b === "string" && x.b.length <= MAX_BLOB && BLOB.test(x.b));
+      if(!valid.length) return json(req, {error: "nothing valid"}, 400);
       const cur = (await env.MARKERS.get(key, "json")) || {e: {}};
       let changed = false;
-      for(const x of incoming.slice(0, 500)){
-        if(!x || !ID.test(x.id || "") || typeof x.t !== "number" || typeof x.b !== "string" || x.b.length > MAX_BLOB) continue;
+      for(const x of valid){
         const old = cur.e[x.id];
         if(old && old.t >= x.t) continue;
         if(!old && Object.keys(cur.e).length >= MAX_ENTRIES) continue;
