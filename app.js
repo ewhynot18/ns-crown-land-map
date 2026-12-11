@@ -306,7 +306,12 @@ fetch("protected.geojson").then(r => r.json()).then(data => {
     const st = PROT[f.properties.g]; if(!st) continue;
     const lyr = L.geoJSON(f, {interactive:false, style:{color:st.color, weight:2, fillColor:st.color, fillOpacity:st.fill, dashArray:st.dash || null}});
     lyr.addTo(protLayers[f.properties.g]);
-    protAreas.push({f, bb: bboxOf(f.geometry)});
+    const bb = bboxOf(f.geometry);
+    if(f.properties.t === "Game sanctuary"){
+      const has = (x, y) => x >= bb[0] && x <= bb[2] && y >= bb[1] && y <= bb[3];
+      if(has(-62.5, 45.15)) f.properties.sp = "liscomb"; else if(has(-64.43, 45.56)) f.properties.sp = "chignecto";
+    }
+    protAreas.push({f, bb});
   }
   for(const k in PROT) applyLayer(k);
   if(last) check(last[0], last[1], "You're");
@@ -454,6 +459,7 @@ function onPos(p){
   if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
   updateNav();
   if(typeof shareTick === "function") shareTick();
+  if(typeof areaAlerts === "function") areaAlerts(ll);
   if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
 }
 let watchId = null, lastFix = null;
@@ -608,6 +614,7 @@ function openSheet(mode, arg){
     sheet.innerHTML = '<h2>New marker <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
       '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
       '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[ICONS[0]]) + '</p>' +
+      '<p class="warnnote" id="mBait" hidden></p>' +
       '<input type="text" id="mName" placeholder="Name or note (optional)" maxlength="60" autocomplete="off">' +
       (partyOn() ? '<label class="sw2"><input type="checkbox" id="mShare" checked> Share with my party</label>' : '<p class="note">Join a party (Party tab) to share markers with others.</p>') +
       '<p style="margin:0 0 10px;color:#555;font-size:14px">' + draft.lat.toFixed(5) + ', ' + draft.lng.toFixed(5) + '</p>' +
@@ -616,6 +623,7 @@ function openSheet(mode, arg){
       sheet.querySelectorAll(".icons button").forEach(x => x.classList.remove("sel"));
       b.classList.add("sel"); draft.icon = ICONS[+b.dataset.i];
       sheet.querySelector("#mKind").textContent = ICON_NAMES[draft.icon];
+      baitNote(sheet.querySelector("#mBait"), draft);
     });
     const save = go => {
       const name = sheet.querySelector("#mName").value.trim() || ICON_NAMES[draft.icon] || "Marker";
@@ -634,7 +642,9 @@ function openSheet(mode, arg){
     const onCrown = parcels.length && findParcel(m.lat, m.lng) ? "On crown land" : "Not on crown land";
     sheet.innerHTML = '<h2>' + esc(m.icon) + ' ' + esc(m.name) + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
       '<p style="margin:0 0 10px;color:#555">' + esc(dist) + '<br>' + onCrown + '<br>' + m.lat.toFixed(5) + ', ' + m.lng.toFixed(5) + '<br>Added ' + esc(m.made || "") + (m.shared ? '<br>Shared with your party · added by ' + esc(m.by || "someone") : '') + '</p>' +
+      '<p class="warnnote" id="mBait" hidden></p>' +
       '<div class="row"><button class="primary" id="dGo">' + (m.id === targetId ? "Going there" : "Go") + '</button><button id="dDel" class="danger">Delete</button></div>';
+    baitNote(sheet.querySelector("#mBait"), m);
     sheet.querySelector("#dGo").onclick = () => goTo(m.id);
     const del = sheet.querySelector("#dDel");
     del.onclick = () => {
@@ -1031,7 +1041,38 @@ var party = (() => {
     return infoHtml({n: st.name || "You", lat:last[0], lng:last[1], acc:f.acc, alt:f.alt, spd:f.spd, dir: st.code ? st.dir : null, t: f.t || Date.now(),
       tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp ? temp.el : null}, true);
   }
+  // Shooting arc warnings. Uses each member's last known spot, so it keeps working with no signal.
+  const ARC_M = 400;   // same length as the wedge drawn on the map
+  const inArc = (from, dir, spread, pt) => {
+    const d = distM(from, pt); if(d > ARC_M || d < 3) return false;
+    const off = Math.abs(((bearing(from, pt) - dir) % 360 + 540) % 360 - 180);
+    return off <= spread;
+  };
+  function arcCheck(){
+    const keys = new Set(), inMine = [];
+    if(st.code && last){
+      const myDir = preview != null ? preview : st.dir, mySp = preview != null ? previewSpread : st.spread;
+      for(const [id, m] of Object.entries(members)){
+        if(id === st.id) continue;
+        const who = m.n || "Someone", pt = [m.lat, m.lng], d = distM(last, pt);
+        const age = Date.now() - m.t, when = age > 5 * 60000 ? "Last known spot, " + ago(m.t) + "." : "Live.";
+        if(m.dir != null && inArc(pt, m.dir, m.sp || 15, last)){
+          keys.add("arc:in:" + id);
+          setAlert("arc:in:" + id, "You're in " + who + "'s shooting arc", who + " is " + fmtD(d) + " " + compassName(bearing(last, pt)) + " of you, aiming " + compassName(m.dir) + ". " + when);
+        }
+        if(myDir != null && inArc(last, myDir, mySp, pt)){
+          keys.add("arc:out:" + id);
+          setAlert("arc:out:" + id, who + " is in your shooting arc", fmtD(d) + " " + compassName(bearing(last, pt)) + " of you. " + when);
+          inMine.push(who + " (" + fmtD(d) + ")");
+        }
+      }
+    }
+    const aw = document.getElementById("aimWarn");   // shown on the aiming card, which covers the warnings
+    if(aw){ aw.textContent = inMine.length ? "In this arc: " + inMine.join(", ") : ""; aw.hidden = !inMine.length; }
+    clearAlerts("arc:", keys);
+  }
   function draw(){
+    arcCheck();
     layer.clearLayers();
     const now = Date.now();
     const all = Object.entries(members);
@@ -1314,7 +1355,7 @@ var party = (() => {
       me: () => ({id:st.id, n:st.name || "", code:st.code}),
       hook(fn){ gameHook = fn; }
     },
-    open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); if(st.dir != null) draw(); }, myInfo};
+    open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); draw(); }, myInfo};
 })();
 function shareTick(){ party.tick(); }
 document.getElementById("party").onclick = () => party.open();
@@ -1511,4 +1552,94 @@ if("serviceWorker" in navigator){
     document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") reg.update().catch(() => {}); });
   }).catch(() => {});
 }
+
+// ---- Warnings (on screen only: no sound or vibration, so nothing spooks deer) ----
+// Each warning shows when it starts. Closing it hides it until the situation ends and happens again.
+const alertBox = document.getElementById("alerts"), alertsOn = {}, alertsHidden = new Set();
+function setAlert(key, title, sub){
+  if(alertsHidden.has(key)) return;
+  let el = alertsOn[key];
+  if(!el){
+    el = alertsOn[key] = document.createElement("div"); el.className = "alert" + (key.startsWith("arc:") ? " arc" : "");
+    const x = document.createElement("button"); x.className = "ax"; x.setAttribute("aria-label", "Dismiss"); x.textContent = "×";
+    x.onclick = () => { alertsHidden.add(key); el.remove(); delete alertsOn[key]; };
+    el.append(document.createElement("b"), document.createElement("small"), x);
+    alertBox.append(el);
+  }
+  el.querySelector("b").textContent = title; el.querySelector("small").textContent = sub;
+}
+function clearAlerts(prefix, keep){
+  for(const k of Object.keys(alertsOn)) if(k.startsWith(prefix) && !keep.has(k)){ alertsOn[k].remove(); delete alertsOn[k]; }
+  for(const k of [...alertsHidden]) if(k.startsWith(prefix) && !keep.has(k)) alertsHidden.delete(k);
+}
+
+// Rules that come with being inside a particular area (where you are, not general rules)
+function areaRules(lat, lng){
+  const out = [];
+  for(const a of protectedAt(lat, lng)){
+    const n = a.n, k = "area:" + a.t + ":" + n;
+    if(a.t === "Provincial park") out.push([k, "Inside " + n, "Hunting is prohibited or restricted in provincial parks."]);
+    else if(a.t === "National park") out.push([k, "Inside " + n, "No hunting in national parks. Federal firearm rules apply."]);
+    else if(a.t === "Nature reserve") out.push([k, "Inside " + n, "Hunting is prohibited or restricted in nature reserves."]);
+    else if(a.t === "National wildlife area") out.push([k, "Inside " + n, "Hunting and trapping gear isn't allowed in national wildlife areas."]);
+    else if(a.t === "Migratory bird sanctuary") out.push([k, "Inside " + n, "No migratory bird hunting here."]);
+    else if(a.t === "Game sanctuary") out.push([k, a.sp === "liscomb" ? "Inside the Liscomb Game Sanctuary" : a.sp === "chignecto" ? "Inside the Chignecto Game Sanctuary" : "Inside a game sanctuary",
+      a.sp === "liscomb" ? "Only a one-week hunt from the third Monday in October: muzzleloader, bow or crossbow." :
+      a.sp === "chignecto" ? "Bows only, during deer season." : "Hunting is prohibited in game sanctuaries."]);
+    else if(n === "Tobeatic Wildlife Management Area") out.push([k, "Inside the Tobeatic Wildlife Management Area", "Only a one-week hunt from the third Monday in October: muzzleloader, bow or crossbow, no motors. No deer baiting."]);
+  }
+  return out;
+}
+let areaAt = null;
+function areaAlerts(ll){
+  if(!protAreas.length) return;
+  if(areaAt && distM(areaAt, ll) < 15) return;   // only re-check after you've moved a bit
+  areaAt = ll.slice();
+  const keys = new Set();
+  for(const [k, t, s] of areaRules(ll[0], ll[1])){ keys.add(k); setAlert(k, t, s); }
+  clearAlerts("area:", keys);
+}
+
+// Bait pile rules that depend on where the pile is
+function baitNote(el, m){
+  if(!el) return;
+  const msgs = [];
+  if(m.icon === "🌽"){
+    const pa = protectedAt(m.lat, m.lng);
+    if(pa.some(a => a.t === "Wilderness area")) msgs.push("Bear baiting isn't allowed in wilderness areas.");
+    if(pa.some(a => /Tobeatic/.test(a.n))) msgs.push("Deer baiting isn't allowed in the Tobeatic.");
+  }
+  el.textContent = msgs.join(" "); el.hidden = !msgs.length;
+}
+
+// Sunset / sunrise countdown, worked out on the phone (no signal needed)
+function sunTimes(ms, lat, lng){
+  const rad = Math.PI / 180, J1970 = 2440588, J2000 = 2451545, J0 = 0.0009, e = rad * 23.4397;
+  const d = ms / 864e5 - 0.5 + J1970 - J2000, lw = rad * -lng, phi = rad * lat;
+  const n = Math.round(d - J0 - lw / (2 * Math.PI));
+  const ds = J0 + lw / (2 * Math.PI) + n;
+  const M = rad * (357.5291 + 0.98560028 * ds);
+  const L = M + rad * (1.9148 * Math.sin(M) + 0.02 * Math.sin(2 * M) + 0.0003 * Math.sin(3 * M)) + rad * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L));
+  const transit = a => J2000 + a + 0.0053 * Math.sin(M) - 0.0069 * Math.sin(2 * L);
+  const noon = transit(ds);
+  const cosw = (Math.sin(-0.833 * rad) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec));
+  if(cosw < -1 || cosw > 1) return null;
+  const set = transit(J0 + (Math.acos(cosw) + lw) / (2 * Math.PI) + n), rise = noon - (set - noon);
+  const toMs = j => (j + 0.5 - J1970) * 864e5;
+  return {rise: toMs(rise), set: toMs(set)};
+}
+const sunChip = document.getElementById("sunChip");
+function sunTick(){
+  const c = last || (() => { const m = map.getCenter(); return [m.lat, m.lng]; })();
+  const now = Date.now(), t = sunTimes(now, c[0], c[1]);
+  if(!t){ sunChip.hidden = true; return; }
+  const span = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m"; };
+  let txt;
+  if(now < t.rise) txt = "Sunrise in " + span(t.rise - now);
+  else if(now < t.set) txt = "Sunset in " + span(t.set - now);
+  else { const t2 = sunTimes(now + 864e5, c[0], c[1]); txt = t2 ? "Sunrise in " + span(t2.rise - now) : ""; }
+  sunChip.textContent = "☀ " + txt; sunChip.hidden = !txt;
+}
+sunTick(); setInterval(sunTick, 30000);
 }

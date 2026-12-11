@@ -79,6 +79,13 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
 #windCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
+.alert{pointer-events:auto;position:relative;margin-top:6px;background:#fff7ed;border-left:6px solid #ea580c;border-radius:10px;padding:8px 34px 8px 12px;box-shadow:0 1px 6px rgba(0,0,0,.25)}
+.alert.arc{background:#b91c1c;border-left-color:#7f1d1d;color:#fff}
+.alert b{display:block;font-size:15px;line-height:1.25}
+.alert small{display:block;font-size:13px;line-height:1.35}
+.alert .ax{position:absolute;right:4px;top:4px;border:0;background:none;color:inherit;font-size:22px;line-height:1;padding:4px 8px;cursor:pointer}
+.warnnote.arcnote{background:#b91c1c;color:#fff;border-left-color:#7f1d1d;font-weight:600}
+.warnnote{margin:0 0 8px;padding:6px 10px;border-radius:8px;background:#fff7ed;border-left:4px solid #ea580c;font-size:14px}
 .windchip{pointer-events:auto;display:inline-block;margin-top:6px;margin-left:6px;background:rgba(19,36,46,.85);color:#fff;font-size:12px;border-radius:8px;padding:4px 8px}
 .windscale{display:flex;align-items:center;gap:4px;font-size:12px}
 .windscale i{display:inline-block;width:14px;height:8px;border-radius:2px}
@@ -209,7 +216,9 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 <div id="loading">Loading crown land parcels…</div>
 <div class="bar">
   <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
+  <div id="alerts" aria-live="polite"></div>
   <div class="net" id="net"></div>
+  <span class="windchip" id="sunChip" hidden></span>
   <span class="windchip" id="windChip" hidden></span>
   <div class="nav" id="nav" hidden>
     <svg class="arrow" id="arrow" viewBox="0 0 44 44"><path d="M22 3 L36 39 L22 31 L8 39 Z" fill="#fff"/></svg>
@@ -303,6 +312,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     <input type="range" id="aimWidth" min="5" max="60" step="1" value="15" aria-label="Wedge width">
   </div>
   <p class="aimnote" id="aimNote">Drag to aim. The dashed wedge shows it live.</p>
+  <p class="warnnote arcnote" id="aimWarn" hidden></p>
   <div class="aimrow"><button id="aimSet">Set direction</button><button id="aimClear">Clear</button></div>
   <button id="aimSave" class="aimsave primary">Save location (no direction)</button>
 </div>
