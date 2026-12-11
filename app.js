@@ -110,7 +110,7 @@ L.TileLayer.addInitHook(function(){
     setTimeout(() => { const s = t.src; if(s) t.src = s + (s.includes("?") ? "&" : "?") + "retry=1"; }, 3000);
   });
 });
-const ESRI_KEY = "";   // ArcGIS Location Platform API key (referrer-restricted); see README
+const ESRI_KEY = "AAPTaiIlMzl654UBelOgd6yoA3w..XcL17wGFCbnGv0jMxWo8CaBTGrwqawjd5VY96EZll1FIKKqwsVDXS6Gk85cdcDTw0_1P6es_lAI3CEdOLteGvmQ8Rf2ERapPtAAannJCxeOsGXf1LjhL8nxfIIkylLMvmp99t6K6BqngIY6ewSzqRXuqkRWE1HdN5shZtzoDtpDgg4GmKrOciA9t1tdI6z1JqJKhX1-0gAa1HfsWwu2zcaBbr-thmKrppnx-QYqSQ-zskB2-qy0Wlg..AT1_fhcNAekE";   // ArcGIS Location Platform API key (referrer-restricted); see README
 const bases = [
   ["Street", streetMap],
   ["Satellite", L.layerGroup(ESRI_KEY ? [
