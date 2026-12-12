@@ -1096,7 +1096,7 @@ var party = (() => {
       if(m.dir != null) L.polygon(wedge(m.lat, m.lng, m.dir, 400, m.sp || 15), {interactive:false, color:"#ea580c", weight:1.5, fillColor:"#f97316", fillOpacity: stale && !m.me ? 0.12 : 0.3}).addTo(layer);
       if(m.noIcon) continue;
       L.marker([m.lat, m.lng], {zIndexOffset:400, icon:L.divIcon({className:"", iconSize:[32,58], iconAnchor:[16,55], popupAnchor:[0,-52],
-        html:'<div class="pfig"><span class="pring" style="border-color:' + col + '"></span>' + avatarSvg(m.av, 56) + '</div>'})})
+        html:'<div class="pfig"><span class="phalo" style="border-color:' + col + '"></span><span class="pring" style="border-color:' + col + '"></span>' + avatarSvg(m.av, 56) + '</div>'})})
         .bindPopup(pop)
         .addTo(layer);
       L.marker([m.lat, m.lng], {interactive:false, keyboard:false, icon:L.divIcon({className:"", html:'<span class="mlabel' + (stale && !m.me ? ' stale' : '') + '">' + esc(m.n) + '</span>', iconSize:[0,0]})}).addTo(layer);
