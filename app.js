@@ -206,7 +206,41 @@ addEventListener("online", showNet); addEventListener("offline", showNet); showN
 // Layer toggles
 let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
+// The Province's NSPRD licence: people must accept its disclaimer before the property lines service is turned on,
+// and the app links to the licence (the copy GeoNOVA sent, kept offline, plus the Province's own copy)
+const NSPRD_LICENCE = "nsprd-licence.pdf";
+const NSPRD_LICENCE_PROV = "https://nsgiwa.novascotia.ca/documents/licenses/MapService/Restricted%20Map%20Services%20License%20-%20NSPRD%20v1.pdf";
+let nsprdOk = false;
+try{ nsprdOk = localStorage.getItem("nsprdOk") === "1"; }catch(e){}
+function askNsprd(){
+  if(document.getElementById("nsprdBox")) return;
+  const box = document.createElement("div");
+  box.id = "nsprdBox"; box.className = "nsprd";
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "nsprdTitle");
+  box.innerHTML = '<div class="nsprdcard"><b id="nsprdTitle">Property lines: please read first</b>' +
+    '<p>\u201cThe Province of Nova Scotia makes no representations, expressed or implied, as to the accuracy, completeness and timeliness of the information, maps and other data, including PID numbers or property boundaries, which are displayed in this map that is presented in this application.</p>' +
+    '<p>The map is provided on the understanding that it is not guaranteed to be correct or complete or current, is subject to change, and conclusions drawn or decisions made, based on an interpretation of the data, are the responsibility of the user.</p>' +
+    '<p>By continuing to use this application, you agree to the terms of this disclaimer.\u201d</p>' +
+    '<p class="nsprdsmall">Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions. ' +
+    '<a href="' + NSPRD_LICENCE + '" target="_blank" rel="noopener">Read the licence</a> (<a href="' + NSPRD_LICENCE_PROV + '" target="_blank" rel="noopener noreferrer">Province\u2019s copy</a>).</p>' +
+    '<div class="nsprdbtns"><button class="no">Not now</button><button class="go">I agree, show property lines</button></div></div>';
+  const done = ok => {
+    box.remove();
+    if(ok){ nsprdOk = true; try{ localStorage.setItem("nsprdOk", "1"); }catch(e){} }
+    else{
+      layerOn.lots = false;
+      try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
+      const cb = document.querySelector('#layers input[data-k="lots"]'); if(cb) cb.checked = false;
+    }
+    applyLayer("lots");
+  };
+  box.querySelector(".go").onclick = () => done(true);
+  box.querySelector(".no").onclick = () => done(false);
+  document.body.appendChild(box);
+  box.querySelector(".go").focus();
+}
 function applyLayer(k){
+  if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
   const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;

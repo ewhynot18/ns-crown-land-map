@@ -1,10 +1,10 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v58";
+const APP = "crown-app-v59";
 const TILES = "crown-tiles-v1";
 const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "deer.geojson", "gold.geojson", "manifest.json",
-  "icon-192.png", "icon-512.png", "icon-180.png",
+  "icon-192.png", "icon-512.png", "icon-180.png", "nsprd-licence.pdf",
   "app.js", "game.js", "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
   "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png"];
 
