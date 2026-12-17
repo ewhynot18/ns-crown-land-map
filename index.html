@@ -84,6 +84,19 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .nsprdcard a{color:#1a73e8}
 .nsprdbtns{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap;margin-top:6px}
 .nsprdbtns .go{background:#1a73e8;color:#fff}
+.nsprdcard b.discsub{font-size:15px;margin:12px 0 4px}
+.tour{position:fixed;inset:0;z-index:4500;background:rgba(0,0,0,.55)}
+.tour.spot{background:transparent}
+.tourhole{position:fixed;border-radius:14px;box-shadow:0 0 0 3px #fff,0 0 0 9999px rgba(0,0,0,.6);pointer-events:none;transition:all .25s}
+.tourcard{position:fixed;left:50%;width:calc(100% - 24px);max-width:420px;background:#fff;border-radius:16px;padding:14px 16px 10px;box-shadow:0 4px 20px rgba(0,0,0,.35);font:15px/1.45 system-ui,sans-serif;color:#13242e}
+.tourcard b{display:block;font-size:18px;margin-bottom:4px}
+.tourcard p{margin:0 0 8px}
+.tourstep{display:block;font-size:12px;color:#555;margin-bottom:2px}
+.tourbtns{display:flex;align-items:center;gap:8px;justify-content:flex-end}
+.tourbtns .tskip{margin-right:auto}
+.tourbtns button:not(.linkbtn){box-shadow:none;border:1px solid var(--line,#d5dbdf);min-height:44px}
+.tourbtns .go{background:#13242e;color:#fff;border-color:#13242e}
+@media (prefers-reduced-motion:reduce){.tourhole{transition:none}}
 .sheet label.sw2{display:flex;align-items:center;gap:10px;min-height:44px;font-size:16px}
 .sheet input[type=range]{width:100%}
 #windCanvas{position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:450}
@@ -305,7 +318,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
   <label><input type="checkbox" data-k="residential" checked><span class="sw" style="background:rgba(245,158,11,.4);border-color:#c27803"></span>Residential</label>
   <label><input type="checkbox" data-k="commercial" checked><span class="sw" style="background:rgba(37,99,235,.35);border-color:#2563eb"></span>Commercial</label>
   <label><input type="checkbox" data-k="industrial" checked><span class="sw" style="background:rgba(124,58,237,.35);border-color:#7c3aed"></span>Industrial</label>
-  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button> · <button id="addHome" class="linkbtn">Add to home screen</button> · <button id="moveData" class="linkbtn">Bring over data from the old app</button></div>
+  <div class="hint"><button id="reloadApp" class="linkbtn">Reload app</button> · <button id="addHome" class="linkbtn">Add to home screen</button> · <button id="tourAgain" class="linkbtn">Take the tour</button> · <button id="moveData" class="linkbtn">Bring over data from the old app</button></div>
   </div>
 </div>
 <div class="sheet" id="sheet" hidden></div>

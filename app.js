@@ -1,5 +1,14 @@
 // NS Hunting: the map app (kept out of index.html so the page can forbid inline scripts).
 {
+// First open: a skippable tour, then the disclaimer, once only (see the end of this file).
+// Checked before anything else runs, since startup saves some settings. Anyone who has used the app before is treated as having seen it, so they aren't sent through it again.
+let firstRun = false;
+try{
+  if(localStorage.getItem("welcomeDone") !== "1"){
+    const used = ["nsprdOk", "layers", "markers", "party", "panelTab", "deerHi", "installSnooze"].some(k => localStorage.getItem(k) != null);
+    if(used) localStorage.setItem("welcomeDone", "1"); else firstRun = true;
+  }
+}catch(e){}
 const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
@@ -212,35 +221,38 @@ const NSPRD_LICENCE = "nsprd-licence.pdf";
 const NSPRD_LICENCE_PROV = "https://nsgiwa.novascotia.ca/documents/licenses/MapService/Restricted%20Map%20Services%20License%20-%20NSPRD%20v1.pdf";
 let nsprdOk = false;
 try{ nsprdOk = localStorage.getItem("nsprdOk") === "1"; }catch(e){}
+// the Province's disclaimer, word for word (used by the first-open disclaimer and the property lines pop-up)
+const NSPRD_TEXT =
+  '<p>\u201cThe Province of Nova Scotia makes no representations, expressed or implied, as to the accuracy, completeness and timeliness of the information, maps and other data, including PID numbers or property boundaries, which are displayed in this map that is presented in this application.</p>' +
+  '<p>The map is provided on the understanding that it is not guaranteed to be correct or complete or current, is subject to change, and conclusions drawn or decisions made, based on an interpretation of the data, are the responsibility of the user.</p>' +
+  '<p>By continuing to use this application, you agree to the terms of this disclaimer.\u201d</p>' +
+  '<p class="nsprdsmall">Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions. ' +
+  '<a href="' + NSPRD_LICENCE + '" target="_blank" rel="noopener">Read the licence</a> (<a href="' + NSPRD_LICENCE_PROV + '" target="_blank" rel="noopener noreferrer">Province\u2019s copy</a>).</p>';
+// agree: property lines can show. Not now: the layer is switched off, and switching it back on asks again.
+function nsprdAnswer(ok){
+  if(ok){ nsprdOk = true; try{ localStorage.setItem("nsprdOk", "1"); }catch(e){} }
+  else{
+    layerOn.lots = false;
+    try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
+    const cb = document.querySelector('#layers input[data-k="lots"]'); if(cb) cb.checked = false;
+  }
+  applyLayer("lots");
+}
 function askNsprd(){
   if(document.getElementById("nsprdBox")) return;
   const box = document.createElement("div");
   box.id = "nsprdBox"; box.className = "nsprd";
   box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "nsprdTitle");
-  box.innerHTML = '<div class="nsprdcard"><b id="nsprdTitle">Property lines: please read first</b>' +
-    '<p>\u201cThe Province of Nova Scotia makes no representations, expressed or implied, as to the accuracy, completeness and timeliness of the information, maps and other data, including PID numbers or property boundaries, which are displayed in this map that is presented in this application.</p>' +
-    '<p>The map is provided on the understanding that it is not guaranteed to be correct or complete or current, is subject to change, and conclusions drawn or decisions made, based on an interpretation of the data, are the responsibility of the user.</p>' +
-    '<p>By continuing to use this application, you agree to the terms of this disclaimer.\u201d</p>' +
-    '<p class="nsprdsmall">Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions. ' +
-    '<a href="' + NSPRD_LICENCE + '" target="_blank" rel="noopener">Read the licence</a> (<a href="' + NSPRD_LICENCE_PROV + '" target="_blank" rel="noopener noreferrer">Province\u2019s copy</a>).</p>' +
+  box.innerHTML = '<div class="nsprdcard"><b id="nsprdTitle">Property lines: please read first</b>' + NSPRD_TEXT +
     '<div class="nsprdbtns"><button class="no">Not now</button><button class="go">I agree, show property lines</button></div></div>';
-  const done = ok => {
-    box.remove();
-    if(ok){ nsprdOk = true; try{ localStorage.setItem("nsprdOk", "1"); }catch(e){} }
-    else{
-      layerOn.lots = false;
-      try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
-      const cb = document.querySelector('#layers input[data-k="lots"]'); if(cb) cb.checked = false;
-    }
-    applyLayer("lots");
-  };
+  const done = ok => { box.remove(); nsprdAnswer(ok); };
   box.querySelector(".go").onclick = () => done(true);
   box.querySelector(".no").onclick = () => done(false);
   document.body.appendChild(box);
   box.querySelector(".go").focus();
 }
 function applyLayer(k){
-  if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); askNsprd(); return; }
+  if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); if(!firstRun) askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
   const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
@@ -1676,4 +1688,88 @@ function sunTick(){
   sunChip.textContent = "☀ " + txt; sunChip.hidden = !txt;
 }
 sunTick(); setInterval(sunTick, 30000);
+
+// ---------- First open: a short tour (skippable at any step), then the disclaimer. Neither shows again. ----------
+{
+const TOUR = [
+  {el:"status", t:"Crown land check", d:"This tells you if the spot you're standing on is crown land, private, a park or a reserve. Tap anywhere on the map to check another spot."},
+  {el:"follow", t:"Find me", d:"Live GPS. Tap it to put the map back on you and keep it following you as you walk."},
+  {el:"layBtn", t:"Layers", d:"Switch between Street, Satellite and Topo, and turn on property lines, deer zones, wind and gold spots. The legend and data sources are in here too."},
+  {el:"mk", t:"Markers", d:"Press and hold the map to drop a marker, like your stand or the truck. Pick one here and an arrow points you back to it."},
+  {el:"party", t:"Hunting party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
+  {el:"aimBtn", t:"Shooting direction", d:"Set the direction you're shooting so your party sees your lane on the map. You get a warning if someone is in it, or if you walk into theirs."},
+  {el:"dl", t:"Offline", d:"Save the map before you head out, so it still works with no cell signal."},
+  {el:"gameBtn", t:"No deer?", d:"Play Oh Deer! while you wait."}
+];
+const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); }catch(e){} };
+let box = null, card = null, hole = null, step = -1, afterTour = null;
+const shown = el => el && !el.hidden && el.getClientRects().length > 0;
+const steps = () => TOUR.filter(s => shown(document.getElementById(s.el)));
+function place(){
+  if(!box) return;
+  const list = steps(), s = list[step];
+  box.classList.toggle("spot", !!s);
+  if(!s){ hole.hidden = true; card.style.top = "50%"; card.style.bottom = "auto"; card.style.transform = "translate(-50%,-50%)"; return; }
+  const r = document.getElementById(s.el).getBoundingClientRect(), pad = 6;
+  hole.hidden = false;
+  Object.assign(hole.style, {left:(r.left - pad) + "px", top:(r.top - pad) + "px", width:(r.width + pad * 2) + "px", height:(r.height + pad * 2) + "px"});
+  card.style.transform = "translateX(-50%)";
+  if(r.top + r.height / 2 > innerHeight / 2){ card.style.top = "auto"; card.style.bottom = (innerHeight - r.top + pad + 12) + "px"; }
+  else { card.style.bottom = "auto"; card.style.top = (r.bottom + pad + 12) + "px"; }
+}
+function render(){
+  const list = steps(), s = list[step];
+  if(step < 0){
+    card.innerHTML = '<b id="tourTitle">Welcome to NS Hunting</b><p>Want a quick look around? It takes about a minute.</p>' +
+      '<div class="tourbtns"><button class="linkbtn tskip">Skip the tour</button><button class="go tnext">Show me around</button></div>';
+  } else {
+    card.innerHTML = '<small class="tourstep">' + (step + 1) + ' of ' + list.length + '</small><b id="tourTitle">' + s.t + '</b><p>' + s.d + '</p>' +
+      '<div class="tourbtns"><button class="linkbtn tskip">Skip the tour</button>' + (step > 0 ? '<button class="tback">Back</button>' : '') +
+      '<button class="go tnext">' + (step === list.length - 1 ? 'Done' : 'Next') + '</button></div>';
+  }
+  card.querySelector(".tskip").onclick = endTour;
+  card.querySelector(".tnext").onclick = () => { if(step >= list.length - 1) endTour(); else { step++; render(); } };
+  const back = card.querySelector(".tback"); if(back) back.onclick = () => { step--; render(); };
+  place();
+  card.querySelector(".tnext").focus();
+}
+function startTour(then){
+  if(box) return;
+  afterTour = then || null; step = -1;
+  if(typeof setPanel === "function") setPanel("");
+  box = document.createElement("div"); box.className = "tour";
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "tourTitle");
+  hole = document.createElement("div"); hole.className = "tourhole"; hole.hidden = true;
+  card = document.createElement("div"); card.className = "tourcard"; card.setAttribute("aria-live", "polite");
+  box.append(hole, card); document.body.appendChild(box);
+  addEventListener("resize", place); addEventListener("keydown", onKey);
+  render();
+}
+function onKey(e){ if(e.key === "Escape") endTour(); }
+function endTour(){
+  if(!box) return;
+  box.remove(); box = card = hole = null;
+  removeEventListener("resize", place); removeEventListener("keydown", onKey);
+  const then = afterTour; afterTour = null;
+  if(then) then();
+}
+// shown once, after the tour (finished or skipped): how to use the map, then the Province's property lines disclaimer
+function showDisclaimer(){
+  const d = document.createElement("div");
+  d.className = "nsprd"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "discTitle");
+  d.innerHTML = '<div class="nsprdcard"><b id="discTitle">Before you head out</b>' +
+    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules.</p>' +
+    '<b class="discsub">Property lines</b>' + NSPRD_TEXT +
+    '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca, which pays the app a small commission. More under Layers \u203a Legend \u203a Data sources.</p>' +
+    '<div class="nsprdbtns"><button class="no">Continue without property lines</button><button class="go">I agree</button></div></div>';
+  const done = ok => { d.remove(); setDone(); firstRun = false; nsprdAnswer(ok); };
+  d.querySelector(".go").onclick = () => done(true);
+  d.querySelector(".no").onclick = () => done(false);
+  document.body.appendChild(d);
+  d.querySelector(".go").focus();
+}
+const again = document.getElementById("tourAgain");
+if(again) again.onclick = () => startTour();
+if(firstRun) startTour(showDisclaimer);
+}
 }
