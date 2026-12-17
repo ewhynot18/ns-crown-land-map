@@ -1710,8 +1710,9 @@ function place(){
   const list = steps(), s = list[step];
   box.classList.toggle("spot", !!s);
   if(!s){ hole.hidden = true; card.style.top = "50%"; card.style.bottom = "auto"; card.style.transform = "translate(-50%,-50%)"; return; }
-  const r = document.getElementById(s.el).getBoundingClientRect(), pad = 6;
+  const el = document.getElementById(s.el), r = el.getBoundingClientRect(), pad = 6;
   hole.hidden = false;
+  hole.style.borderRadius = getComputedStyle(el).borderRadius === "50%" ? "50%" : "14px";   // round buttons get a round spotlight
   Object.assign(hole.style, {left:(r.left - pad) + "px", top:(r.top - pad) + "px", width:(r.width + pad * 2) + "px", height:(r.height + pad * 2) + "px"});
   card.style.transform = "translateX(-50%)";
   if(r.top + r.height / 2 > innerHeight / 2){ card.style.top = "auto"; card.style.bottom = (innerHeight - r.top + pad + 12) + "px"; }
