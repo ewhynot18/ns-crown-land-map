@@ -31,6 +31,160 @@
     "clss",
     "statcan"
    ]
+  },
+  "on": {
+   "n": "Ontario",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 195747,
+    "protected": 6786643,
+    "reserves": 1371811,
+    "zones": 1836511,
+    "crown": 14308646,
+    "refuges": 134355
+   },
+   "credits": [
+    "on",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "mb": {
+   "n": "Manitoba",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 15840,
+    "protected": 762290,
+    "reserves": 1533027,
+    "zones": 897258
+   },
+   "credits": [
+    "mb",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "sk": {
+   "n": "Saskatchewan",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 3889,
+    "protected": 3352095,
+    "reserves": 1244302,
+    "zones": 676138
+   },
+   "credits": [
+    "sk",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "ab": {
+   "n": "Alberta",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 19373,
+    "protected": 1489590,
+    "reserves": 607023,
+    "zones": 1781020
+   },
+   "credits": [
+    "ab",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "bc": {
+   "n": "British Columbia",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 348074,
+    "protected": 8775631,
+    "reserves": 1173025,
+    "zones": 5806352
+   },
+   "credits": [
+    "bc",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "yt": {
+   "n": "Yukon",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 18191,
+    "protected": 518580,
+    "reserves": 313465,
+    "zones": 5414838
+   },
+   "credits": [
+    "yt",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "nt": {
+   "n": "Northwest Territories",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 256726,
+    "protected": 1107858,
+    "reserves": 533165
+   },
+   "credits": [
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "nu": {
+   "n": "Nunavut",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 1624361,
+    "protected": 1463399,
+    "reserves": 2080847
+   },
+   "credits": [
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "nl": {
+   "n": "Newfoundland and Labrador",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 387481,
+    "protected": 293989,
+    "reserves": 5923
+   },
+   "credits": [
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "qc": {
+   "n": "Quebec",
+   "built": "2026-12-18",
+   "files": {
+    "outline": 294630,
+    "protected": 8510171,
+    "reserves": 322106
+   },
+   "credits": [
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
   }
  },
  "ver": "20261218a",
