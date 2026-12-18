@@ -1,0 +1,34 @@
+# Manual check of the live party relay: a stand-in second phone joins a party by its code for a few minutes,
+# prints what it hears from the party and sends a test spot ("Dad (test)") the real phone should list.
+# Use a throwaway test party's code: the log shows what the party sends (positions included).
+name: Test the party relay
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Code of a throwaway test party"
+        required: true
+      seconds:
+        description: "How long to stay in the party"
+        default: "240"
+
+permissions:
+  contents: read
+
+jobs:
+  bot:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Join the party as a second phone
+        env:
+          CODE: ${{ inputs.code }}
+          SECS: ${{ inputs.seconds }}
+        run: |
+          store=$(jq -r .store config.json)
+          case "$SECS" in ''|*[!0-9]*) SECS=240;; esac
+          node tools/partybot.mjs "$CODE" "$store" "$SECS"
