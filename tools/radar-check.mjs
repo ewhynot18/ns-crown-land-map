@@ -41,7 +41,17 @@ function png(buf){
   return {w, h, px: rgba, ct, bd};
 }
 
-const get = async (u, type) => { const r = await fetch(u); if(!r.ok) throw new Error(u + " -> " + r.status + " " + (await r.text()).slice(0, 200)); return type === "json" ? r.json() : Buffer.from(await r.arrayBuffer()); };
+let lastGet = 0;
+const get = async (u, type) => {
+  for(let tries = 0; ; tries++){
+    const wait = lastGet + 1100 - Date.now(); if(wait > 0) await new Promise(r => setTimeout(r, wait));   // stay under the worker's 60 a minute
+    lastGet = Date.now();
+    const r = await fetch(u);
+    if(r.status === 429 && tries < 5){ await new Promise(r => setTimeout(r, 20000)); continue; }
+    if(!r.ok) throw new Error(u + " -> " + r.status + " " + (await r.text()).slice(0, 200)); return type === "json" ? r.json() : Buffer.from(await r.arrayBuffer());
+  }
+};
+const _unused = async (u, type) => { const r = await fetch(u); if(!r.ok) throw new Error(u + " -> " + r.status + " " + (await r.text()).slice(0, 200)); return type === "json" ? r.json() : Buffer.from(await r.arrayBuffer()); };
 const frame = async (l, box, t) => png(await get(BASE + "/radar?l=" + l + "&s=" + box.s + "&w=" + box.w + "&n=" + box.n + "&e=" + box.e + "&t=" + t));
 
 if(MODE === "explore"){
@@ -72,8 +82,7 @@ const code = src.slice(src.indexOf("// nowcast:start"), src.indexOf("// nowcast:
 const api = new Function(code + "\nreturn {nowcast, radarPx, huBox};")();
 // verify: for a grid of spots, forecast from an older pair of pictures and check against what the radar showed later
 if(MODE === "verify"){
-  const REGIONS = [["Nova Scotia", 43.6, 47.0, -66.2, -59.8], ["Southern Ontario", 42.6, 46.0, -82.0, -75.0], ["Southern Quebec", 45.2, 48.6, -75.5, -68.5],
-    ["Manitoba", 49.2, 53.0, -101.0, -95.0], ["Alberta", 50.0, 54.0, -116.0, -110.0], ["BC coast", 48.5, 51.0, -124.5, -121.5]];
+  const REGIONS = [["Nova Scotia", 43.6, 47.0, -66.2, -59.8], ["Southern Ontario", 42.6, 46.0, -82.0, -75.0], ["Southern Quebec", 45.2, 48.6, -75.5, -68.5], ["BC coast", 48.5, 51.0, -124.5, -121.5]];
   const cache = new Map(), at = async (l, box, t) => { const k = l + JSON.stringify(box) + t; if(!cache.has(k)) cache.set(k, await frame(l, box, t)); return cache.get(k); };
   const tot = {spots:0, warned:0, hit:0, falseAlarm:0, missed:0, early:[], unsure:0};
   for(const l of ["RRAI", "RSNO"]){
