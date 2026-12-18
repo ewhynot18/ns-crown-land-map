@@ -106,17 +106,18 @@ for(let i = out.length - 1; i >= 0; i--){
 
 // 4. First Nations reserves (CLSS, OGL-Canada), inside Nova Scotia
 console.log("CLSS reserves");
-const nsOutline = JSON.parse(fs.readFileSync("prov/canada.geojson", "utf8")).features.find(f => f.properties.c === "ns");
+// in Nova Scotia = inside the box and not inside a neighbouring province's outline (the coarse NS outline leaves out
+// lake shores such as the Bras d'Or, so testing against it would drop reserves like Eskasoni)
+const others = JSON.parse(fs.readFileSync("prov/canada.geojson", "utf8")).features.filter(f => ["nb", "pe", "qc", "nl"].includes(f.properties.c));
+const inside = (x, y, g) => (g.type === "Polygon" ? [g.coordinates] : g.coordinates).some(p => inRing(x, y, p[0]));
 const inNs = g => { const polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates; const r = polys[0][0]; let x = 0, y = 0; for(const c of r){ x += c[0]; y += c[1]; } x /= r.length; y /= r.length;
-  if(!nsOutline) return x > -66.5 && x < -59.6 && y > 43.3 && y < 47.1 && !(y > 45.9 && x < -63.7);
-  const P = nsOutline.geometry.type === "Polygon" ? [nsOutline.geometry.coordinates] : nsOutline.geometry.coordinates;
-  return P.some(p => inRing(x, y, p[0])) || P.some(p => inRing(r[0][0], r[0][1], p[0])); };
+  return x > NS_BBOX[0] && x < NS_BBOX[2] && y > NS_BBOX[1] && y < NS_BBOX[3] && !others.some(o => inside(x, y, o.geometry)); };
 let res = [];
 try{ res = (await query(SRC.clss, {bbox:NS_BBOX, offset:0.00005, page:500})).filter(f => inNs(f.geometry)); }catch(e){ console.log("  CLSS not reachable:", e.message); }
 if(res[0]) console.log("  fields", JSON.stringify(res[0].properties).slice(0, 400));
 for(const f of res) out.push({type:"Feature", properties:{g:"fn", t:"First Nations reserve", n:String(f.properties.adminAreaNameEng || f.properties.ADMINAREANAMEENG || "").trim()}, geometry:f.geometry});
 console.log("  reserves in Nova Scotia:", res.length);
-if(res.length < 20){ const k = old.filter(f => f.properties.g === "fn"); console.log("  CLSS gave too few; keeping the existing", k.length, "reserves"); out.push(...k); }
+if(res.length < 40){ const k = old.filter(f => f.properties.g === "fn"); console.log("  CLSS gave too few; keeping the existing", k.length, "reserves"); out.push(...k); }
 
 for(const f of out) delete f.__pas;
 const all = {}; for(const f of out) tally(all, f.properties.g + " / " + f.properties.t);
