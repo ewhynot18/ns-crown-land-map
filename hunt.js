@@ -927,7 +927,7 @@ async function elevAt(c){
   if(k in elevCache) return elevCache[k];
   try{
     const j = await fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + c[0].toFixed(3) + "&lon=" + c[1].toFixed(3),
-      {referrerPolicy:"no-referrer", credentials:"omit"}).then(r => r.json());
+      {referrerPolicy:"no-referrer", credentials:"omit", signal:AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined}).then(r => r.json());
     if(j && typeof j.altitude === "number") return elevCache[k] = j.altitude;
   }catch(e){}
   return null;
@@ -1093,7 +1093,7 @@ function openWeather(){
     '<div class="seg inpanel" id="rdKind" role="group" aria-label="Radar type" style="margin:4px 0 6px">' + kinds.map(([k, n]) => '<button data-k="' + k + '"' + (radarKind === k ? ' class="active"' : "") + ">" + n + "</button>").join("") + "</div>" +
     '<p class="psub">Auto shows snow when it\u2019s about freezing or colder. New pictures every 6 minutes.</p>' +
     '<div class="row"><button id="rdPlay">Play the last hour</button> <span id="rdMsg" class="psub"></span></div>' +
-    '<h3 class="psub">Next 24 hours at ' + esc(label) + '</h3>' +
+    '<h3 class="psub">Next 24 hours ' + esc(label) + '</h3>' +
     '<p id="wxPress" class="note"></p>' +
     '<table class="wxt" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="text-align:left">Time</th><th>Temp</th><th style="text-align:left">Sky</th><th style="text-align:left">Next 3 h</th></tr></thead><tbody id="wxRows"><tr><td colspan="4">Getting the forecast…</td></tr></tbody></table>' +
     '<h3 class="psub">Moon</h3>' +
@@ -1114,21 +1114,24 @@ function openWeather(){
     q("#rdOn").checked = true; q("#rdPlay").disabled = true;
     radarPlay(txt => { const m = q("#rdMsg"); if(m) m.textContent = txt; }).finally(() => { const b = q("#rdPlay"); if(b) b.disabled = false; });
   };
-  let z = null;
-  elevAt(c).then(v => { z = v; });
+  let z = null, lastRows = null;
+  const pressLine = rows => {
+    const p = rows.filter(r => r.P0 != null).map(r => ({ms:r.ms, k:seaKPa(r.P0, z, r.TT)}));
+    const pe = q("#wxPress");
+    if(!pe || !p.length) return;
+    const a = p[0], b = p.find(x => x.ms >= a.ms + 3 * HOUR) || null, d = b ? b.k - a.k : 0;
+    const trend = !b ? "" : Math.abs(d) < 0.1 ? ", steady over the next 3 hours" : (d < 0 ? ", falling " : ", rising ") + Math.abs(d).toFixed(1) + " kPa over the next 3 hours" + (Math.abs(d) >= 0.4 ? " (fast)" : "");
+    pe.innerHTML = "<b>Air pressure " + (z == null ? "" : "about ") + a.k.toFixed(1) + " kPa</b>" + esc(trend) + ' <span class="psub">(' + (z == null ? "at ground level" : "at sea level, like weather reports") + ")</span>";
+  };
+  elevAt(c).then(v => { z = v; if(lastRows && v != null) pressLine(lastRows); });
   wxForecast(c, (rows, done) => {
+    lastRows = rows;
     const body = q("#wxRows"); if(!body) return;
     const any = rows.some(r => r.TT != null);
     if(!any){ body.innerHTML = '<tr><td colspan="4">' + (done ? (navigator.onLine ? "Couldn't reach Environment Canada. Try again in a minute." : "Needs signal once to get the forecast.") : "Getting the forecast…") + "</td></tr>"; return; }
     body.innerHTML = rows.map(r => '<tr style="border-top:1px solid rgba(0,0,0,.08)"><td>' + esc(when(r.ms, Date.now())) + '</td><td style="text-align:center">' +
       (r.TT != null ? Math.round(r.TT) + "°" : "") + "</td><td>" + skyWord(r.NT) + "</td><td>" + precipWord(r.mm, r.TT) + "</td></tr>").join("");
-    const p = rows.filter(r => r.P0 != null).map(r => ({ms:r.ms, k:seaKPa(r.P0, z, r.TT)}));
-    const pe = q("#wxPress");
-    if(pe && p.length){
-      const a = p[0], b = p.find(x => x.ms >= a.ms + 3 * HOUR) || null, d = b ? b.k - a.k : 0;
-      const trend = !b ? "" : Math.abs(d) < 0.1 ? ", steady over the next 3 hours" : (d < 0 ? ", falling " : ", rising ") + Math.abs(d).toFixed(1) + " kPa over the next 3 hours" + (Math.abs(d) >= 0.3 ? " (fast)" : "");
-      pe.innerHTML = "<b>Air pressure " + a.k.toFixed(1) + " kPa</b>" + esc(trend) + (z == null ? ' <span class="psub">(at ground level)</span>' : "");
-    }
+    pressLine(rows);
   });
 }
 H.openWeather = openWeather;
