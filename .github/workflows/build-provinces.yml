@@ -1,0 +1,41 @@
+# Builds the per-province data packs (prov/) from open government map services and commits them.
+# Runs when the build script or its argument file changes; the arguments are in tools/build-args.txt.
+name: Build province data
+
+on:
+  push:
+    paths: ["tools/build-provinces.mjs", "tools/build-args.txt", ".github/workflows/build-provinces.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-provinces-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install mapshaper (pinned)
+        run: npm install --no-save --ignore-scripts mapshaper@0.8.23
+
+      - name: Build
+        run: node tools/build-provinces.mjs $(cat tools/build-args.txt)
+
+      - name: Commit the packs
+        run: |
+          set -euo pipefail
+          git add -A prov
+          if git diff --cached --quiet; then echo "No data changes"; exit 0; fi
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "Province data packs: $(cat tools/build-args.txt)"
+          git push
+          du -ah prov | sort -h | tail -20
