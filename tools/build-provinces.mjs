@@ -147,24 +147,33 @@ function cpcadKind(a){
 
 const credits = {nb:["nb", "cpcad", "clss", "statcan"], pe:["cpcad", "clss", "statcan"]};
 
+// big provinces and territories: coarser shapes so a pack stays a reasonable download on a phone
+const BIG = new Set(["nl", "qc", "on", "mb", "sk", "ab", "bc", "yt", "nt", "nu"]);
+const failed = [];
 for(const c of want){
   const P = PROVINCES[c]; if(!P) throw new Error("unknown province " + c);
   console.log("== " + P.n);
+  try{ await buildOne(c, P); }catch(e){ console.log("  FAILED " + c + ": " + e.message); failed.push(c); }
+}
+if(failed.length) console.log("Failed: " + failed.join(" "));
+
+async function buildOne(c, P){
+  const big = BIG.has(c);
   const dir = path.join(OUT, c); fs.mkdirSync(dir, {recursive:true});
   const files = {};
-  if(!survey) files.outline = shape(writeTmp(c + "-outline", [{type:"Feature", properties:{c}, geometry:outline[c]}]), dir + "/outline.geojson", {interval:150, extra:["-filter-islands", "min-area=0.5km2", "remove-empty"]});
+  if(!survey) files.outline = shape(writeTmp(c + "-outline", [{type:"Feature", properties:{c}, geometry:outline[c]}]), dir + "/outline.geojson", {interval:big ? 300 : 150, extra:["-filter-islands", "min-area=" + (big ? "5km2" : "0.5km2"), "remove-empty"]});
   const bb = bboxOf([{geometry:outline[c]}]).map((v, i) => +(v + (i < 2 ? -0.05 : 0.05)).toFixed(3));
 
   // protected and conserved areas (national database, all governments)
   if(c !== "ns"){
-    const {feats} = await query(SRC.cpcad, {where:"LOC=" + P.loc + " AND BIOME='T'", fields:"NAME_E,TYPE_E,OWNER_TYPE,PA_OECM_DF,MGMT_E", offset:0.00005, page:200});
+    const {feats} = await query(SRC.cpcad, {where:"LOC=" + P.loc + " AND BIOME='T'", fields:"NAME_E,TYPE_E,OWNER_TYPE,PA_OECM_DF,MGMT_E", offset:big ? 0.0001 : 0.00005, page:200});
     const kinds = {};
     const out = feats.map(f => { const a = f.properties, k = cpcadKind(a); kinds[k] = (kinds[k] || 0) + 1;
       return {type:"Feature", properties:{k, t:a.TYPE_E || "", n:a.NAME_E || ""}, geometry:f.geometry}; });
     console.log("  kinds", JSON.stringify(kinds));
     const types = {}; for(const f of feats) types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] = (types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] || 0) + 1;
     console.log("  types", JSON.stringify(types));
-    if(!survey) files.protected = shape(writeTmp(c + "-prot", out), dir + "/protected.geojson");
+    if(!survey) files.protected = shape(writeTmp(c + "-prot", out), dir + "/protected.geojson", {interval:big ? 30 : 12});
   }
 
   // First Nations reserves and other Indigenous lands (Canada Lands Survey System)
@@ -174,7 +183,7 @@ for(const c of want){
     const mine = feats.filter(f => provinceOf(f.geometry) === c);
     const out = mine.map(f => ({type:"Feature", properties:{n:f.properties.adminAreaNameEng || f.properties.ADMINAREANAMEENG || "", t:f.properties.distributionTypeEng || ""}, geometry:f.geometry}));
     console.log("  reserves in province:", out.length);
-    if(!survey && out.length) files.reserves = shape(writeTmp(c + "-res", out), dir + "/reserves.geojson");
+    if(!survey && out.length) files.reserves = shape(writeTmp(c + "-res", out), dir + "/reserves.geojson", {interval:big ? 20 : 12});
   }
 
   if(c === "nb"){
