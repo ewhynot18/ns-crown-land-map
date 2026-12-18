@@ -83,6 +83,59 @@ function wxUrl(q){
     ")" + time + "&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + v.nx + "),y(" + v.ny + ")&FORMAT=image/x-aaigrid";
 }
 
+// Some GeoMet layers (pressure, precipitation, cloud) only come as GeoTIFF. Turn a small single-band GeoTIFF
+// into the same ASCII-grid text the other layers send, so the app reads every field the same way.
+// Handles classic TIFF, either byte order, strips or tiles, no compression or deflate, 8/16/32/64-bit numbers.
+async function tiffToGrid(buf){
+  let b = new Uint8Array(buf), at = -1;
+  for(let i = 0; i + 3 < b.length && i < 65536; i++){
+    if((b[i] === 0x49 && b[i + 1] === 0x49 && b[i + 2] === 42 && b[i + 3] === 0) || (b[i] === 0x4d && b[i + 1] === 0x4d && b[i + 2] === 0 && b[i + 3] === 42)){ at = i; break; }
+  }
+  if(at < 0) throw new Error("not a tiff");
+  b = b.slice(at);
+  const dv = new DataView(b.buffer), le = b[0] === 0x49;
+  const u16 = o => dv.getUint16(o, le), u32 = o => dv.getUint32(o, le);
+  const ifd = u32(4), n = u16(ifd), tag = {};
+  const size = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 6: 1, 7: 1, 8: 2, 9: 4, 10: 8, 11: 4, 12: 8, 16: 8};
+  for(let i = 0; i < n; i++){
+    const e = ifd + 2 + i * 12, id = u16(e), type = u16(e + 2), count = u32(e + 4), bytes = (size[type] || 1) * count;
+    const off = bytes > 4 ? u32(e + 8) : e + 8;
+    if(type === 2){ tag[id] = new TextDecoder().decode(b.slice(off, off + count)).replace(/\0.*$/, ""); continue; }
+    const vals = [];
+    for(let j = 0; j < count && j < 100000; j++) vals.push(type === 3 ? u16(off + j * 2) : u32(off + j * 4));
+    tag[id] = vals;
+  }
+  const W = tag[256][0], H = tag[257][0], bits = (tag[258] || [32])[0], comp = (tag[259] || [1])[0];
+  const fmt = (tag[339] || [1])[0], pred = (tag[317] || [1])[0], spp = (tag[277] || [1])[0];
+  if(spp !== 1 || pred !== 1 || (comp !== 1 && comp !== 8 && comp !== 32946)) throw new Error("tiff kind " + comp + "/" + pred + "/" + spp);
+  const tiled = !!tag[322];
+  const tw = tiled ? tag[322][0] : W, th = tiled ? tag[323][0] : (tag[278] || [H])[0];
+  const offs = tiled ? tag[324] : tag[273], lens = tiled ? tag[325] : tag[279];
+  const bpp = bits / 8, across = Math.ceil(W / tw);
+  const read = (v, o) => fmt === 3 ? (bits === 64 ? v.getFloat64(o, le) : v.getFloat32(o, le))
+    : fmt === 2 ? (bits === 8 ? v.getInt8(o) : bits === 16 ? v.getInt16(o, le) : v.getInt32(o, le))
+    : (bits === 8 ? v.getUint8(o) : bits === 16 ? v.getUint16(o, le) : v.getUint32(o, le));
+  const out = new Float64Array(W * H).fill(NaN);
+  for(let k = 0; k < offs.length; k++){
+    let chunk = b.slice(offs[k], offs[k] + lens[k]);
+    if(comp !== 1) chunk = new Uint8Array(await new Response(new Blob([chunk]).stream().pipeThrough(new DecompressionStream("deflate"))).arrayBuffer());
+    const v = new DataView(chunk.buffer);
+    const x0 = tiled ? (k % across) * tw : 0, y0 = tiled ? Math.floor(k / across) * th : k * th;
+    for(let y = 0; y < th; y++) for(let x = 0; x < tw; x++){
+      const o = (y * tw + x) * bpp, X = x0 + x, Y = y0 + y;
+      if(X < W && Y < H && o + bpp <= chunk.length) out[Y * W + X] = read(v, o);
+    }
+  }
+  const nd = tag[42113] != null ? +tag[42113] : NaN;
+  const rows = [];
+  for(let y = 0; y < H; y++){
+    const r = [];
+    for(let x = 0; x < W; x++){ const v = out[y * W + x]; r.push(!isFinite(v) || v === nd || Math.abs(v) > 1e30 ? "-9999" : String(+v.toPrecision(6))); }
+    rows.push(r.join(" "));
+  }
+  return "ncols " + W + "\nnrows " + H + "\nNODATA_value -9999\n" + rows.join("\n") + "\n";
+}
+
 async function weather(req, env, ctx, url){
   if(req.method !== "GET") return json(req, {error: "method"}, 405);
   const src = wxUrl(url.searchParams);
@@ -101,7 +154,14 @@ async function weather(req, env, ctx, url){
   for(let i = 0; i < 2; i++){
     try{
       const r = await fetch(src, {signal: AbortSignal.timeout(20000), headers: {"User-Agent": "NS-Hunting-app (free; wind layer)"}});
-      const text = await r.text();
+      let text = await r.text();
+      if(r.ok && !text.includes("ncols") && /FORMAT/.test(text)){
+        // this layer has no ASCII grid output: ask for GeoTIFF and convert it here
+        const t2 = await fetch(src.replace("image/x-aaigrid", "image/tiff"), {signal: AbortSignal.timeout(20000), headers: {"User-Agent": "NS-Hunting-app (free; wind layer)"}});
+        const buf = await t2.arrayBuffer();
+        try{ text = await tiffToGrid(buf); }
+        catch(e){ text = new TextDecoder().decode(buf.slice(0, 600)); if(!/ExceptionText/.test(text)) text = "<ExceptionText>tiff: " + e.message + "</ExceptionText>"; }
+      }
       if(r.ok && text.includes("ncols")){
         const now = Date.now();
         if(cache) ctx.waitUntil(cache.put(key, new Response(text, {headers: {"Content-Type": "text/plain", "Cache-Control": "public, max-age=21600", "X-Fetched": String(now)}})).catch(() => {}));
