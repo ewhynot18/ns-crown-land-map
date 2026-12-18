@@ -1367,6 +1367,7 @@ var party = (() => {
   function recentHtml(){
     const l = loadRecent();
     if(st.code && !l.some(x => x.code === st.code)) l.unshift({code:st.code, name:partyName(), last:Date.now()});
+    l.sort((a, b) => (b.code === st.code) - (a.code === st.code)); // the party you're in shows first
     const addRow = st.code ? '<div class="paddrow"><input type="text" id="pAddCode" placeholder="Paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="pAdd">Add</button></div>' +
       '<p class="note warn" id="pAddWarn" hidden></p>' : '';
     const help = '<details class="phelp"><summary>How My parties works</summary><p>' +
@@ -1375,7 +1376,7 @@ var party = (() => {
     if(!l.length) return st.code ? '<h3 class="psub">My parties</h3><div class="pcard">' + addRow + '</div>' : '';
     return '<h3 class="psub">My parties</h3><div class="pcard plistcard"><ul class="plist">' + l.map(x => x.code === st.code ?
       '<li class="cur"><span class="nm">' + esc(partyName()) + '<small><span class="pbadge">On now</span>' + esc(x.code.slice(0, 4)) + '…</small></span>' + copyBtn(x.code) + '</li>' :
-      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · ' + (x.last ? 'last on ' + ago(x.last) : 'not joined yet') + '</small></span>' +
+      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · ' + (x.last ? 'last used ' + ago(x.last) : 'not joined yet') + '</small></span>' +
       copyBtn(x.code) + '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : (x.last ? "Rejoin" : "Join")) + '</button>' +
       '<button class="danger" data-forget="' + esc(x.code) + '">Delete</button></li>').join("") + '</ul>' + addRow + '</div>' + help;
   }
@@ -1464,6 +1465,7 @@ var party = (() => {
       st.av = +b.dataset.av; save();
       sheet.querySelectorAll("[data-av]").forEach(x => x.classList.toggle("sel", x === b));
       sheet.querySelectorAll(".pavsum").forEach(x => x.innerHTML = avSum());
+      sheet.querySelectorAll(".pmerow .pav").forEach(x => x.innerHTML = avatarSvg(st.av, 34));
       if(st.code) send(true);
     });
   }
