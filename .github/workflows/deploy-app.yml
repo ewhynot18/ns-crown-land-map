@@ -68,7 +68,14 @@ jobs:
             echo "waiting ($i)"; sleep 15
           done
           [ -n "$ok" ] || { echo "::error::The app page didn't load"; exit 1; }
-          curl -fsS -o sw.txt "$u/sw.js" && grep -o 'crown-app-v[0-9]*' sw.txt
+          # the new version can take a minute to reach every edge: wait for this commit's cache name before checking the rest
+          want=$(grep -o 'crown-app-v[0-9]*' sw.js)
+          for i in $(seq 1 20); do
+            curl -fsS -o sw.txt "$u/sw.js?t=$(date +%s)" && grep -q "$want" sw.txt && break
+            echo "waiting for $want ($i)"; sleep 15
+          done
+          grep -o 'crown-app-v[0-9]*' sw.txt
+          grep -q "$want" sw.txt || { echo "::error::The new version didn't go live"; exit 1; }
           size=$(curl -fsS -o /dev/null -w '%{size_download}' "$u/basemap/ns.pmtiles.0")
           echo "First map piece: $size bytes"
           [ "$size" = "262144" ] || { echo "::error::Map piece is the wrong size"; exit 1; }
