@@ -669,6 +669,7 @@ function reliefHint(){
   if(!show && reliefChip){ reliefChip.remove(); reliefChip = null; }
 }
 H.applyLayer = k => {
+  if(k === "scent"){ if(NSH.layerOn.scent) scentGroup.addTo(map); else map.removeLayer(scentGroup); if(H.drawScent) H.drawScent(true); return true; }
   const lyr = reliefLayers[k]; if(!lyr) return false;
   if(NSH.layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
   reliefHint();
@@ -676,6 +677,163 @@ H.applyLayer = k => {
 };
 map.on("zoomend", reliefHint);
 Object.keys(reliefLayers).forEach(H.applyLayer);
+
+// ---------- Wind forecast and scent cones (ECCC HRDPS model, hourly, up to 24 hours ahead) ----------
+// Uses the same Nova Scotia-wide 10 km grid as the wind layer, so the request never says where you are, every phone
+// in the party shares the same cached answers, and saved hours work with no signal.
+const FG = {lat0:43.4, lng0:-66.4, step:0.1, nLat:37, nLng:68};
+const FC_KEY = "huntWindFc1", FC_KEEP = 3 * HOUR;   // a saved forecast hour is refreshed after 3 hours
+const STANDS = {"🪜":1, "🛖":1};
+let fcHour = 0;                                     // hours ahead the scent cones show (0 = now)
+let fc = {};
+try{ fc = JSON.parse(localStorage.getItem(FC_KEY) || "{}") || {}; }catch(e){ fc = {}; }
+const hourStart = ms => { const d = new Date(ms); d.setMinutes(0, 0, 0); return d.getTime(); };
+const utcKey = ms => new Date(ms).toISOString().slice(0, 13);   // 2026-12-18T21
+function fcTidy(){
+  const cut = utcKey(hourStart(Date.now()));
+  for(const k of Object.keys(fc)) if(k < cut) delete fc[k];
+  try{ localStorage.setItem(FC_KEY, JSON.stringify(fc)); }catch(e){
+    const ks = Object.keys(fc).sort(); while(ks.length > 6) delete fc[ks.pop()];
+    try{ localStorage.setItem(FC_KEY, JSON.stringify(fc)); }catch(e2){}
+  }
+}
+const fcBusy = {};
+// wind grid for a forecast hour (ms at the top of the hour); null when it can't be had
+async function fcGet(ms){
+  const k = utcKey(ms), have = fc[k];
+  if(have && (Date.now() - have.t < FC_KEEP || !navigator.onLine)) return have;
+  if(!navigator.onLine) return have || null;
+  if(!fcBusy[k]) fcBusy[k] = (async () => {
+    const hs = FG.step / 2, box = [FG.lat0 - hs, FG.lng0 - hs, FG.lat0 + (FG.nLat - 1) * FG.step + hs, FG.lng0 + (FG.nLng - 1) * FG.step + hs];
+    try{
+      const [ws, wd] = await Promise.all(["WSPD", "WD"].map(f => NSH.ecGrid(f, ...box, FG.nLng, FG.nLat, k)));
+      fc[k] = {t:Date.now(), sp:ws.map(v => Math.round((v || 0) * 36) / 10), dr:wd.map(v => Math.round(v || 0))};
+      fcTidy();
+    }catch(e){}
+    delete fcBusy[k];
+    return fc[k] || null;
+  })();
+  return fcBusy[k];
+}
+// wind at a point from one grid: {k km/h, from degrees}
+function fcAt(f, lat, lng){
+  const fy = (lat - FG.lat0) / FG.step, fx = (lng - FG.lng0) / FG.step;
+  if(!f || fx < 0 || fy < 0 || fx > FG.nLng - 1 || fy > FG.nLat - 1) return null;
+  const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(x0 + 1, FG.nLng - 1), y1 = Math.min(y0 + 1, FG.nLat - 1), tx = fx - x0, ty = fy - y0;
+  const uv = (y, x) => { const i = y * FG.nLng + x, s = f.sp[i], a = (f.dr[i] + 180) * Math.PI / 180; return [s * Math.sin(a), s * Math.cos(a)]; };
+  const a = uv(y0, x0), b = uv(y0, x1), c = uv(y1, x0), d = uv(y1, x1);
+  const mix = n => (a[n] * (1 - tx) + b[n] * tx) * (1 - ty) + (c[n] * (1 - tx) + d[n] * tx) * ty;
+  const u = mix(0), v = mix(1);
+  return {k:Math.hypot(u, v), from:(Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360};
+}
+H.fcAt = fcAt;
+// wind for "hours ahead" (0 = the live wind layer's current field)
+function windAt(lat, lng, f){
+  if(!fcHour){ const w = NSH.windLayer && NSH.windLayer.at(lat, lng); return w ? {k:w.k, from:w.from, g:w.g} : null; }
+  return fcAt(f, lat, lng);
+}
+// scent cone: a wedge from the stand pointing downwind. Calm air pools scent all around.
+function cone(lat, lng, w){
+  const km = w.k, len = Math.min(600, 150 + 15 * km);
+  const half = km < 5 ? 60 : km < 10 ? 35 : 22, to = (w.from + 180) % 360;
+  const off = (d, b) => { const r = b * Math.PI / 180; return [lat + d * Math.cos(r) / 111320, lng + d * Math.sin(r) / (111320 * Math.cos(lat * Math.PI / 180))]; };
+  const pts = [[lat, lng]];
+  for(let b = -half; b <= half; b += half / 6) pts.push(off(len, to + b));
+  return pts;
+}
+// pink and dashed, so it never looks like an orange shooting-direction wedge
+const coneStyle = {color:"#be185d", weight:1.5, dashArray:"4 4", fillColor:"#f9a8d4", fillOpacity:.35, interactive:false, pane:"hunt-scent"};
+const scentPane = map.createPane("hunt-scent"); scentPane.style.zIndex = 420; scentPane.style.pointerEvents = "none";
+const scentGroup = L.layerGroup();
+let scentSig = "", scentNote = null;
+const stands = () => NSH.allMarkers().filter(m => !m.del && STANDS[m.icon] && isFinite(m.lat) && isFinite(m.lng));
+const aheadMs = () => hourStart(Date.now()) + fcHour * HOUR;
+async function drawScent(force){
+  if(!NSH.layerOn.scent){ scentGroup.clearLayers(); scentSig = ""; scentNoteSet(""); return; }
+  const f = fcHour ? await fcGet(aheadMs()) : null;
+  const ws = NSH.windLayer && NSH.windLayer._state().field;
+  const list = stands();
+  const sig = fcHour + "|" + (fcHour ? (f ? f.t : 0) : (ws ? ws.t : 0)) + "|" + list.map(m => m.id + m.lat + m.lng + m.icon).join(",");
+  if(sig === scentSig && !force) return;
+  scentSig = sig; scentGroup.clearLayers();
+  let missing = 0;
+  for(const m of list){
+    const w = windAt(m.lat, m.lng, f);
+    if(!w){ missing++; continue; }
+    if(w.k < 3) L.circle([m.lat, m.lng], {...coneStyle, radius:120}).addTo(scentGroup);
+    else L.polygon(cone(m.lat, m.lng, w), coneStyle).addTo(scentGroup);
+  }
+  scentNoteSet(!list.length ? "Scent cones: add a Tree stand or Ground blind marker"
+    : missing === list.length ? (fcHour && !navigator.onLine ? "Scent cones: that hour isn't saved, needs signal" : "Scent cones: no wind yet for your stands")
+    : fcHour ? "Scent cones for " + when(aheadMs(), Date.now()) : "");
+}
+function scentNoteSet(t){
+  if(t && !scentNote){
+    scentNote = document.createElement("span"); scentNote.className = "windchip";
+    const w = document.getElementById("windChip"); if(w) w.after(scentNote); else NSH.alertBox.appendChild(scentNote);
+  }
+  if(scentNote){ if(t) scentNote.textContent = t; else { scentNote.remove(); scentNote = null; } }
+}
+setInterval(() => drawScent(false), 20000);   // picks up new or moved stands and fresh wind
+H.drawScent = drawScent;
+
+function openWindFc(){
+  if(typeof setPanel === "function") setPanel(""); sheet.dataset.mode = "windfc"; sheet.hidden = false;
+  const now = Date.now(), {c, label} = where();
+  const ns = c[0] > 43.3 && c[0] < 47.1 && c[1] > -66.5 && c[1] < -59.6;
+  const saved = Object.keys(fc).length;
+  sheet.innerHTML = '<h2>Wind forecast and scent <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    (ns ? "" : '<p class="warnnote">The wind forecast covers Nova Scotia only for now.</p>') +
+    '<label class="psub" for="fcH">Hour: <b id="fcWhen"></b></label>' +
+    '<input type="range" id="fcH" min="0" max="24" step="1" value="' + fcHour + '" style="width:100%">' +
+    '<div id="fcBody" class="note"></div>' +
+    '<label class="row"><input type="checkbox" id="fcCone"' + (NSH.layerOn.scent ? " checked" : "") + '> Show scent cones at my stands on the map</label>' +
+    '<p class="psub">Cones point downwind from each Tree stand and Ground blind marker. They are a guide: scent swirls in light wind and follows valleys.</p>' +
+    '<p><button class="btnlink" id="fcSave">Save the next 24 hours for no signal</button> <span id="fcSaveMsg" class="psub">' + (saved ? saved + " hours saved" : "") + '</span></p>' +
+    '<p class="credits">Forecast: Environment and Climate Change Canada (HRDPS model), 10 km grid, refreshed every few hours.</p>';
+  const q = s => sheet.querySelector(s);
+  q("#shClose").onclick = closeSheet;
+  const show = async () => {
+    const ms = fcHour ? hourStart(Date.now()) + fcHour * HOUR : Date.now();
+    q("#fcWhen").textContent = fcHour ? when(ms, Date.now()) + " (" + fcHour + " h ahead)" : "now";
+    const body = q("#fcBody"); if(!body) return;
+    body.textContent = fcHour ? "Getting the forecast…" : "";
+    const f = fcHour ? await fcGet(ms) : null;
+    if(!q("#fcBody") || +q("#fcH").value !== fcHour) return;
+    if(fcHour && !f){ body.innerHTML = navigator.onLine ? "Couldn't get that hour from Environment Canada. Try again in a minute." : "That hour isn't saved on this phone. It needs signal once."; return; }
+    const line = (name, lat, lng) => { const w = windAt(lat, lng, f); if(!w) return "<li>" + esc(name) + ": no wind data here</li>";
+      return "<li><b>" + esc(name) + "</b>: " + (w.k < 3 ? "calm, scent pools around you" : Math.round(w.k) + " km/h from " + NSH.compassName(w.from) +
+        (w.g ? ", gusts " + Math.round(w.g) : "") + ". Scent drifts " + NSH.compassName((w.from + 180) % 360)) + "</li>"; };
+    const st = stands();
+    body.innerHTML = '<ul class="plist">' + line(label, c[0], c[1]) + st.map(m => line(m.name || ICON_LABEL[m.icon], m.lat, m.lng)).join("") + "</ul>" +
+      (st.length ? "" : '<p class="psub">Add a Tree stand or Ground blind marker to see where its scent goes.</p>');
+  };
+  q("#fcH").oninput = () => { fcHour = +q("#fcH").value; show(); drawScent(true); };
+  q("#fcCone").onchange = () => {
+    const on = q("#fcCone").checked; NSH.layerOn.scent = on;
+    try{ localStorage.setItem("layers", JSON.stringify(NSH.layerOn)); }catch(e){}
+    const cb = document.querySelector('#layers input[data-k="scent"]'); if(cb) cb.checked = on;
+    H.applyLayer("scent");
+  };
+  q("#fcSave").onclick = async () => {
+    const b = q("#fcSave"), msg = q("#fcSaveMsg"); b.disabled = true;
+    let got = 0;
+    // one hour about every 2.5 s, to stay well inside the weather server's limit
+    for(let h = 1; h <= 24; h++){
+      if(!q("#fcSaveMsg")) return;
+      msg.textContent = "Saving " + h + " of 24…";
+      const had = fc[utcKey(hourStart(Date.now()) + h * HOUR)];
+      if(await fcGet(hourStart(Date.now()) + h * HOUR)) got++;
+      else if(!navigator.onLine) break;
+      if(!had) await new Promise(r => setTimeout(r, 2500));
+    }
+    if(q("#fcSaveMsg")){ msg.textContent = got ? got + " hours saved on this phone" : "Couldn't reach Environment Canada"; b.disabled = false; }
+  };
+  show();
+}
+const ICON_LABEL = {"🪜":"Tree stand", "🛖":"Ground blind"};
+H.openWindFc = openWindFc;
+H.addTool({id:"windfc", ic:"🍃", t:"Wind forecast and scent", d:"Hour by hour wind for the next day, and which way your scent goes from each stand", run:openWindFc});
 
 if(typeof sunTick === "function") sunTick();
 })();

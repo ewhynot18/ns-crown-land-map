@@ -1239,12 +1239,14 @@ const wxProxy = Promise.race([
     .then(c => (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""),
   new Promise(r => setTimeout(() => r(""), 5000))
 ]).catch(() => "");
-async function ecGrid(field, s, w, n, e, nx, ny){
+// hour (optional): a forecast hour in UTC, written like 2026-12-18T21. Left out, ECCC gives the current hour.
+async function ecGrid(field, s, w, n, e, nx, ny, hour){
+  const time = hour ? '&SUBSET=time("' + hour + ':00:00Z")' : "";
   const direct = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
-    ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
+    ")" + time + "&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
   const base = await wxProxy;
-  const viaWorker = base ? base + "/wx?f=" + field + "&s=" + s.toFixed(4) + "&w=" + w.toFixed(4) + "&n=" + n.toFixed(4) + "&e=" + e.toFixed(4) + "&nx=" + nx + "&ny=" + ny : "";
+  const viaWorker = base ? base + "/wx?f=" + field + "&s=" + s.toFixed(4) + "&w=" + w.toFixed(4) + "&n=" + n.toFixed(4) + "&e=" + e.toFixed(4) + "&nx=" + nx + "&ny=" + ny + (hour ? "&h=" + hour : "") : "";
   const urls = viaWorker ? [viaWorker, direct] : [direct, direct];
   // A failed request moves straight on to the next source. If a request stalls with no answer in 12 s, the next one
   // goes out anyway and the first good answer wins. Everything is given up after 40 s.
@@ -2450,7 +2452,7 @@ if(again) again.onclick = () => startTour();
 if(firstRun) startTour(showDisclaimer);
 }
 // read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
-var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers,
+var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer,
   get last(){ return last; }, get lastFix(){ return lastFix; }, get layerOn(){ return layerOn; },
   get markers(){ return markers; }, set markers(v){ markers = v; }};
 }

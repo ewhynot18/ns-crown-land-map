@@ -12,6 +12,7 @@
 //   GET  /wx?f=WSPD&s=&w=&n=&e=&nx=&ny=  -> Environment Canada HRDPS grid (ASCII grid text), fetched from MSC GeoMet
 //        and kept in Cloudflare's cache for 15 minutes, so phones get wind even when GeoMet can't be called from a
 //        browser, and GeoMet sees one request per area instead of one per phone. Only Nova Scotia-sized boxes allowed.
+//        Optional h=2026-12-18T21 asks for that forecast hour (UTC) instead of the current one.
 
 const ALLOWED_ORIGINS = ["https://ns-crown-land.nscl-f057734a.workers.dev", "https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
 const TOPIC = /^nscl_[0-9a-f]{24}$/;
@@ -65,9 +66,18 @@ function wxUrl(q){
   // Nova Scotia and a margin; small grids only.
   if(v.s < 42.5 || v.n > 48 || v.w < -67.5 || v.e > -59 || v.s >= v.n || v.w >= v.e) return null;
   if(v.nx < 1 || v.ny < 1 || v.nx > 100 || v.ny > 60) return null;
+  // optional forecast hour, UTC, as 2026-12-18T21: from 3 hours ago to 48 hours ahead (the model's reach)
+  let time = "";
+  const h = q.get("h");
+  if(h != null){
+    if(!/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(h)) return null;
+    const t = Date.parse(h + ":00:00Z");
+    if(!(t > Date.now() - 3 * 3600e3 && t < Date.now() + 48 * 3600e3)) return null;
+    time = '&SUBSET=time("' + h + ':00:00Z")';
+  }
   return "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + f +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + v.w.toFixed(4) + "," + v.e.toFixed(4) + ")&SUBSET=y(" + v.s.toFixed(4) + "," + v.n.toFixed(4) +
-    ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + v.nx + "),y(" + v.ny + ")&FORMAT=image/x-aaigrid";
+    ")" + time + "&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + v.nx + "),y(" + v.ny + ")&FORMAT=image/x-aaigrid";
 }
 
 async function weather(req, env, ctx, url){
