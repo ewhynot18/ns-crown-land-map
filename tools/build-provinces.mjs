@@ -24,7 +24,27 @@ const SRC = {
   clss: "https://proxyinternet.nrcan-rncan.gc.ca/arcgis/rest/services/CLSS-SATC/CLSS_Administrative_Boundaries/MapServer/0",
   nbCrown: "https://gis-erd-der.gnb.ca/server/rest/services/OpenData/Crown_Lands/FeatureServer/0",
   nbWmz: "https://gis-erd-der.gnb.ca/server/rest/services/OpenData/WMZ/FeatureServer/0",
-  nbRefuge: "https://gis-erd-der.gnb.ca/server/rest/services/OpenData/WildlifeRefuge/FeatureServer"
+  nbRefuge: "https://gis-erd-der.gnb.ca/server/rest/services/OpenData/WildlifeRefuge/FeatureServer",
+  // Ontario (Open Government Licence - Ontario)
+  onWmu: "https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/LIO_Open05/MapServer/5",
+  onCgp: "https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/LIO_Open05/MapServer/7",
+  onCrown: "https://ws.lioservices.lrc.gov.on.ca/arcgis2/rest/services/LIO_OPEN_DATA/LIO_Open08/MapServer/34",
+  // Manitoba (OpenMB Information and Data Use Licence)
+  mbGha: "https://services.arcgis.com/mMUesHYPkXjaFGfS/arcgis/rest/services/Manitoba_Game_Hunting_Areas/FeatureServer/0",
+  // Saskatchewan (Standard Unrestricted Use Data Licence v2.0)
+  skWmz: "https://services3.arcgis.com/zcv98lgAl8xQ04cW/arcgis/rest/services/Wildlife_Management_Zones/FeatureServer/0",
+  // Alberta (Open Government Licence - Alberta)
+  abWmu: "https://geospatial.alberta.ca/mimas/rest/services/boundaries/fishwild_wildlife_mgmt_unit_public/FeatureServer/0",
+  // British Columbia (Open Government Licence - British Columbia)
+  bcWmu: "https://delivery.maps.gov.bc.ca/arcgis/rest/services/mpcm/bcgwpub/MapServer/205",
+  // Yukon (Open Government Licence - Yukon)
+  ytGma: "https://mapservices.gov.yk.ca/arcgis/rest/services/GeoYukon/GY_AdministrativeBoundaries/MapServer/7"
+};
+// hunting zones per province: layer and the field that holds the zone's number
+const ZONES = {
+  on:{url:SRC.onWmu, field:"OFFICIAL_NAME"}, mb:{url:SRC.mbGha, field:"GHA"}, sk:{url:SRC.skWmz, field:"ZONE_NUM"},
+  ab:{url:SRC.abWmu, field:"WMUNIT_CODE", fix:v => String(parseInt(v, 10))}, bc:{url:SRC.bcWmu, field:"WILDLIFE_MGMT_UNIT_ID"},
+  yt:{url:SRC.ytGma, field:"GAME_MGMT_AREA_ID"}
 };
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
@@ -145,9 +165,12 @@ function cpcadKind(a){
   return "priv";
 }
 
-const credits = {nb:["nb", "cpcad", "clss", "statcan"], pe:["cpcad", "clss", "statcan"]};
+const credits = {nb:["nb", "cpcad", "clss", "statcan"], pe:["cpcad", "clss", "statcan"],
+  on:["on", "cpcad", "clss", "statcan"], mb:["mb", "cpcad", "clss", "statcan"], sk:["sk", "cpcad", "clss", "statcan"],
+  ab:["ab", "cpcad", "clss", "statcan"], bc:["bc", "cpcad", "clss", "statcan"], yt:["yt", "cpcad", "clss", "statcan"]};
 
 // big provinces and territories: coarser shapes so a pack stays a reasonable download on a phone
+const NORTH = new Set(["yt", "nt", "nu"]);
 const BIG = new Set(["nl", "qc", "on", "mb", "sk", "ab", "bc", "yt", "nt", "nu"]);
 const failed = [];
 for(const c of want){
@@ -173,7 +196,7 @@ async function buildOne(c, P){
     console.log("  kinds", JSON.stringify(kinds));
     const types = {}; for(const f of feats) types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] = (types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] || 0) + 1;
     console.log("  types", JSON.stringify(types));
-    if(!survey) files.protected = shape(writeTmp(c + "-prot", out), dir + "/protected.geojson", {interval:big ? 30 : 12});
+    if(!survey) files.protected = shape(writeTmp(c + "-prot", out), dir + "/protected.geojson", {interval:c === "bc" ? 90 : big ? 45 : 12});
   }
 
   // First Nations reserves and other Indigenous lands (Canada Lands Survey System)
@@ -183,7 +206,7 @@ async function buildOne(c, P){
     const mine = feats.filter(f => provinceOf(f.geometry) === c);
     const out = mine.map(f => ({type:"Feature", properties:{n:f.properties.adminAreaNameEng || f.properties.ADMINAREANAMEENG || "", t:f.properties.distributionTypeEng || ""}, geometry:f.geometry}));
     console.log("  reserves in province:", out.length);
-    if(!survey && out.length) files.reserves = shape(writeTmp(c + "-res", out), dir + "/reserves.geojson", {interval:big ? 20 : 12});
+    if(!survey && out.length) files.reserves = shape(writeTmp(c + "-res", out), dir + "/reserves.geojson", {interval:NORTH.has(c) ? 200 : big ? 25 : 12});
   }
 
   if(c === "nb"){
@@ -208,6 +231,25 @@ async function buildOne(c, P){
         ref.push({type:"Feature", properties:{k:wma ? "wma" : "wr", t:wma ? "Wildlife management area" : "Wildlife refuge", n}, geometry:f.geometry}); }
     }
     if(!survey && ref.length) files.refuges = shape(writeTmp("nb-ref", ref), dir + "/refuges.geojson");
+  }
+
+  // hunting zones (provincial open licences, see SRC)
+  if(ZONES[c]){
+    const Z = ZONES[c];
+    const r = await query(Z.url, {fields:Z.field, offset:0.0002, page:500});
+    const out = r.feats.map(f => { const v = f.properties[Z.field]; return {type:"Feature", properties:{z:String(Z.fix ? Z.fix(v) : v).trim()}, geometry:f.geometry}; });
+    console.log("  zones", out.length, out.slice(0, 8).map(f => f.properties.z).join(" "));
+    if(!survey) files.zones = shape(writeTmp(c + "-zones", out), dir + "/zones.geojson", {interval:big ? 60 : 30, extra:["-dissolve2", "z"]});
+  }
+
+  if(c === "on"){
+    // Crown land: Ministry of Natural Resources unpatented land. Adjacent parcels are merged, then split back
+    // into separate pieces so the app can test only the pieces near you.
+    const crown = await query(SRC.onCrown, {fields:"OBJECTID", offset:0.0001, page:1000});
+    if(!survey) files.crown = shape(writeTmp("on-crown", crown.feats.map(f => ({type:"Feature", properties:{}, geometry:f.geometry}))), dir + "/crown.geojson", {interval:25, extra:["-dissolve2", "-explode", "-filter-slivers", "min-area=2000m2"]});
+    // Crown game preserves (no hunting)
+    const cgp = await query(SRC.onCgp, {fields:"OFFICIAL_NAME", offset:0.00005});
+    if(!survey) files.refuges = shape(writeTmp("on-cgp", cgp.feats.map(f => ({type:"Feature", properties:{k:"cgp", t:"Crown game preserve", n:f.properties.OFFICIAL_NAME || ""}, geometry:f.geometry}))), dir + "/refuges.geojson");
   }
 
   if(!survey){
