@@ -107,7 +107,9 @@ async function weather(req, env, ctx, url){
         if(cache) ctx.waitUntil(cache.put(key, new Response(text, {headers: {"Content-Type": "text/plain", "Cache-Control": "public, max-age=21600", "X-Fetched": String(now)}})).catch(() => {}));
         return send(text, now, "geomet");
       }
-      why = "geomet " + r.status;
+      // GeoMet answers some refusals with 200 and an XML exception: pass its reason on, so the app's chip can say it
+      const ex = /<(?:ows:)?ExceptionText>([^<]{1,200})/.exec(text);
+      why = "geomet " + r.status + (ex ? ": " + ex[1].replace(/[^\w .,:()-]/g, "").trim() : "");
     }catch(e){ why = "geomet " + (e && e.name === "TimeoutError" ? "timeout" : "unreachable"); }
   }
   if(old && Date.now() - oldAt < WX_STALE) return send(await old.text(), oldAt, "stale");
