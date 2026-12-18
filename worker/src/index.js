@@ -16,6 +16,8 @@
 //   GET  /live/<topic>?since=<ms>  (WebSocket, protocols "nscl.v1" and "k.<party key>")
 //        -> live party messages: first everything kept since <ms> (12 hours at most), then each new one as it's sent.
 //           Each frame is {"t": <server ms>, "m": "<sealed blob>"}; "ping" gets "pong" (answered by Cloudflare, free).
+//   GET  /live/<topic>?since=<ms>  (plain HTTPS, header X-Party-Key)  -> {"t": <ms>, "m": [{"t", "m"}, ...]}
+//        the same messages for phones on networks that block WebSockets; the app checks every 15 s then.
 //   POST /live/<topic>  body: one sealed blob (text), header X-Party-Key  -> {"ok": true, "t": <ms>}
 //        Live sharing runs on the app's own relay (a Durable Object per party, free plan, hibernating sockets),
 //        not a third-party service. It only ever sees sealed blobs, keeps them 12 hours, and logs nothing.
@@ -299,6 +301,13 @@ export class PartyRelay extends DurableObject {
       pair[1].send(JSON.stringify({ready: true, t: Date.now()}));
       return new Response(null, {status: 101, webSocket: pair[0], headers: {"Sec-WebSocket-Protocol": "nscl.v1"}});
     }
+    if(url.pathname === "/poll"){
+      // for phones on networks that block WebSockets: what was sent after "since" (12 hours at most)
+      let since = +url.searchParams.get("since") || 0;
+      since = Math.max(since, Date.now() - LIVE_KEEP);
+      const rows = this.sql.exec("SELECT t, b FROM (SELECT seq, t, b FROM msg WHERE t > ? ORDER BY seq DESC LIMIT ?) ORDER BY seq", since, LIVE_MAX).toArray();
+      return new Response(JSON.stringify({t: Date.now(), m: rows.map(r => ({t: r.t, m: r.b}))}), {headers: {"Content-Type": "application/json"}});
+    }
     if(url.pathname === "/pub"){
       const b = await req.text();
       if(!b || b.length > LIVE_BLOB || !LIVE_BLOB_RE.test(b)) return new Response("bad message", {status: 400});
@@ -337,7 +346,17 @@ async function live(req, env, topic){
     return r;
   };
   if(req.method === "GET"){
-    if((req.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return json(req, {error: "websocket only"}, 426);
+    if((req.headers.get("Upgrade") || "").toLowerCase() !== "websocket"){
+      // plain HTTPS check for new messages, used when a network blocks WebSockets
+      if(await limited(env.POLL_LIMIT, req, "g")) return json(req, {error: "slow down"}, 429);
+      const pk = await partyKey(req);
+      if(!pk) return json(req, {error: "not a member"}, 403);
+      let since = new URL(req.url).searchParams.get("since") || "0";
+      if(!/^\d{1,15}$/.test(since)) since = "0";
+      const r = await call(known => new Request("https://relay/poll?since=" + since, {headers: Object.assign({"X-PK": pk}, known != null ? {"X-Known": known} : {})}));
+      if(!r.ok) return json(req, {error: await r.text()}, r.status);
+      return json(req, await r.json());
+    }
     const o = req.headers.get("Origin") || "";
     if(o && !ALLOWED_ORIGINS.includes(o)) return json(req, {error: "origin"}, 403);
     if(await limited(env.SUB_LIMIT, req, "s")) return json(req, {error: "slow down"}, 429);

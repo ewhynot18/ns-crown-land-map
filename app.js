@@ -1731,18 +1731,58 @@ var party = (() => {
     if(s < 86400) return Math.round(s / 3600) + " h ago"; const d = Math.round(s / 86400); return d === 1 ? "yesterday" : d + " days ago"; };
   // Listening: a WebSocket to the party's relay. It first replays what was sent while this phone was away
   // (12 hours at most), then passes each new message along. Reconnects by itself, backing off when it can't get through.
+  // Some networks and blocker apps stop WebSockets; after two sockets in a row fail to open, the app checks the same
+  // relay over plain HTTPS every 15 s instead, and tries a socket again every 5 minutes.
   let ws = null, wsTimer = null, wsPing = null, wsTries = 0, wsLastFrame = 0, relayUpAt = 0;
+  let wsFails = 0, pollTimer = null, pollGen = -1, pollOkAt = 0, pollSince = 0;
   const seen = new Map();   // messages already handled (a reconnect replays a few seconds twice)
+  function stopPoll(){ clearTimeout(pollTimer); pollTimer = null; pollGen = -1; pollOkAt = 0; }
   function stopListen(){
     clearTimeout(wsTimer); clearInterval(wsPing); wsTimer = wsPing = null;
     if(ws){ const s = ws; ws = null; try{ s.close(1000); }catch(e){} }
-    relayUpAt = 0;
+    relayUpAt = 0; stopPoll();
   }
+  const pollingOk = () => pollGen === gen && pollOkAt && Date.now() - pollOkAt < 60000;
   function listen(){
     if(!st.code){ stopListen(); return; }
     // already connected to this party and hearing from the relay: keep it
     if(ws && ws.readyState === 1 && ws._topic === topic && Date.now() - wsLastFrame < 90000){ try{ ws.send("ping"); }catch(e){} return; }
-    stopListen(); wsTries = 0; connect(gen, key);
+    // on the slower HTTPS checks and they're working: check now rather than wait
+    if(pollingOk()){ clearTimeout(pollTimer); poll(gen, key); return; }
+    stopListen(); wsTries = 0;
+    if(wsFails >= 2){ startPoll(gen, key); retry(gen, key); } else connect(gen, key);
+  }
+  function startPoll(g, k){
+    if(pollGen === g && pollTimer) return;
+    stopPoll(); pollGen = g;
+    pollSince = lastHeard ? lastHeard - 5000 : 0;
+    poll(g, k);
+  }
+  async function poll(g, k){
+    pollTimer = null;
+    if(g !== gen || pollGen !== g || !st.code) return;
+    if(ws && ws.readyState === 1){ stopPoll(); return; }
+    try{
+      await storeReady;
+      if(!STORE) throw new Error("setup");
+      const ctl = new AbortController(), tm = setTimeout(() => ctl.abort(), 15000);
+      let r;
+      try{ r = await fetch(STORE + "/live/" + topic + "?since=" + Math.max(0, pollSince), {headers: {"X-Party-Key": storeKey}, cache: "no-store", signal: ctl.signal}); }
+      finally{ clearTimeout(tm); }
+      if(!r.ok) throw new Error("status " + r.status);
+      const j = await r.json();
+      if(g !== gen || pollGen !== g) return;
+      const first = !pollOkAt;
+      pollOkAt = Date.now(); listenErrAt = 0;
+      for(const x of (j.m || [])){
+        if(typeof x.m === "string" && typeof x.t === "number"){ pollSince = Math.max(pollSince, x.t - 1); handle(x.m, x.t, g, k); }
+      }
+      if(first) refreshLive();
+    }catch(e){
+      if(g !== gen || pollGen !== g) return;
+      pollOkAt = 0; if(!listenErrAt) listenErrAt = Date.now();
+    }
+    if(g === gen && pollGen === g) pollTimer = setTimeout(() => poll(g, k), document.visibilityState === "visible" ? 15000 : 60000);
   }
   async function connect(g, k){
     await storeReady;
@@ -1755,7 +1795,8 @@ var party = (() => {
     s._topic = topic; ws = s;
     s.onopen = () => {
       if(ws !== s) return;
-      wsTries = 0; listenErrAt = 0; relayUpAt = wsLastFrame = Date.now();
+      s._opened = true; wsTries = 0; wsFails = 0; stopPoll();
+      listenErrAt = 0; relayUpAt = wsLastFrame = Date.now();
       clearInterval(wsPing);
       // a ping every 40 s keeps the line open (answered by Cloudflare itself, free); no answer for 2 minutes = reconnect
       wsPing = setInterval(() => { if(ws !== s) return; if(Date.now() - wsLastFrame > 120000){ try{ s.close(); }catch(e){} drop(s, g, k); return; } try{ s.send("ping"); }catch(e){} }, 40000);
@@ -1774,13 +1815,14 @@ var party = (() => {
   function drop(s, g, k){
     if(ws !== s) return;
     ws = null; relayUpAt = 0; clearInterval(wsPing);
-    if(!listenErrAt) listenErrAt = Date.now();
+    if(!s._opened && ++wsFails >= 2 && g === gen) startPoll(g, k);
+    if(!listenErrAt && !pollingOk()) listenErrAt = Date.now();
     refreshLive(); retry(g, k);
   }
   function retry(g, k){
     clearTimeout(wsTimer);
     if(g !== gen || !st.code) return;
-    const wait = [2, 5, 10, 30, 60][Math.min(wsTries++, 4)] * 1000;
+    const wait = pollGen === g ? 300000 : [2, 5, 10, 30, 60][Math.min(wsTries++, 4)] * 1000;
     wsTimer = setTimeout(() => { if(g === gen) connect(g, k); }, navigator.onLine ? wait : 60000);
   }
   async function handle(sealed, time, g, k){
@@ -1969,6 +2011,7 @@ var party = (() => {
     const sent = lastSentAt ? syncPill("Sent", lastSentAt, "") : !st.share ? syncPill("Sent", 0, "sharing off")
       : !last ? syncPill("Sent", 0, "waiting for GPS") : syncPill("Sent", 0, pending ? "not yet" : "sending…");
     const relay = relayUpAt ? '<span title="Connected at ' + clock(relayUpAt) + '"><i class="ok"></i>Party relay <b>connected</b></span>'
+      : pollingOk() ? '<span title="This network blocks the live link, so the app checks for news every 15 seconds"><i class="ok"></i>Party relay <b>checks every 15 s</b></span>'
       : listenErrAt && Date.now() - listenErrAt > 20000 ? '<span><i class="old"></i>Party relay <b>can\'t reach</b></span>'
       : '<span><i></i>Party relay <b>connecting…</b></span>';
     return relay + sent + syncPill("Heard from party", got, "nothing yet") +

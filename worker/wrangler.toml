@@ -48,3 +48,8 @@ simple = { limit = 60, period = 60 }
 name = "SUB_LIMIT"
 namespace_id = "1005"
 simple = { limit = 20, period = 60 }
+
+[[ratelimits]]
+name = "POLL_LIMIT"
+namespace_id = "1006"
+simple = { limit = 60, period = 60 }
