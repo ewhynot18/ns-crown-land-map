@@ -13,9 +13,17 @@
 //        and kept in Cloudflare's cache for 15 minutes, so phones get wind even when GeoMet can't be called from a
 //        browser, and GeoMet sees one request per area instead of one per phone. Only Nova Scotia-sized boxes allowed.
 //        Optional h=2026-12-18T21 asks for that forecast hour (UTC) instead of the current one.
+//   GET  /live/<topic>?since=<ms>  (WebSocket, protocols "nscl.v1" and "k.<party key>")
+//        -> live party messages: first everything kept since <ms> (12 hours at most), then each new one as it's sent.
+//           Each frame is {"t": <server ms>, "m": "<sealed blob>"}; "ping" gets "pong" (answered by Cloudflare, free).
+//   POST /live/<topic>  body: one sealed blob (text), header X-Party-Key  -> {"ok": true, "t": <ms>}
+//        Live sharing runs on the app's own relay (a Durable Object per party, free plan, hibernating sockets),
+//        not a third-party service. It only ever sees sealed blobs, keeps them 12 hours, and logs nothing.
 //   GET  /radar?l=RRAI&list=1                  -> {"times": [...]}: the radar frames ECCC has now (last few hours, UTC)
 //   GET  /radar?l=RRAI&s=&w=&n=&e=&t=          -> one radar picture (PNG, web mercator) for a box on a 2-degree grid,
 //        so the request only says roughly which region is on screen. l=RRAI is rain, l=RSNO is snow.
+
+import { DurableObject } from "cloudflare:workers";
 
 const ALLOWED_ORIGINS = ["https://ns-crown-land.nscl-f057734a.workers.dev", "https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
 const TOPIC = /^nscl_[0-9a-f]{24}$/;
@@ -246,6 +254,124 @@ async function radar(req, env, ctx, url){
   }catch(e){ return json(req, {error: "geomet unreachable"}, 502); }
 }
 
+// ---------- Live party relay ----------
+const LIVE_KEEP = 12 * 3600 * 1000;   // how long a party's messages are kept for phones that were out of signal
+const LIVE_MAX = 400;                 // and at most this many
+const LIVE_BLOB = 48 * 1024;          // a marker snapshot (40 markers) is the biggest message the app sends
+const LIVE_SOCKETS = 40;              // phones listening to one party at once
+const LIVE_BLOB_RE = /^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{22,}={0,2}$/;
+
+// One of these per party (named by its topic). Phones listen on hibernating WebSockets, so an idle party
+// costs nothing; messages are kept in the object's own SQLite storage for 12 hours, then deleted.
+export class PartyRelay extends DurableObject {
+  constructor(ctx, env){
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS msg (seq INTEGER PRIMARY KEY AUTOINCREMENT, t INTEGER NOT NULL, b TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT NOT NULL)");
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair("ping", "pong"));
+  }
+  // the party's member key hash. The first phone to reach this party registers it; if the marker backup already
+  // knows this party, its key is used instead (the worker looks that up only the first time, when asked to).
+  member(pk, req){
+    const row = this.sql.exec("SELECT v FROM meta WHERE k = 'pk'").toArray()[0];
+    if(row) return same(pk, row.v) ? "ok" : "no";
+    if(!req.headers.has("X-Known")) return "ask";
+    const known = req.headers.get("X-Known");
+    if(known && !same(pk, known)) return "no";
+    this.sql.exec("INSERT INTO meta (k, v) VALUES ('pk', ?)", pk);
+    return "ok";
+  }
+  async fetch(req){
+    const url = new URL(req.url);
+    const pk = req.headers.get("X-PK") || "";
+    const m = pk ? this.member(pk, req) : "no";
+    if(m === "ask") return new Response("register", {status: 428});
+    if(m !== "ok") return new Response("not a member", {status: 403});
+    if(url.pathname === "/sub"){
+      if(this.ctx.getWebSockets().length >= LIVE_SOCKETS) return new Response("too many phones", {status: 429});
+      const pair = new WebSocketPair();
+      this.ctx.acceptWebSocket(pair[1]);
+      let since = +url.searchParams.get("since") || 0;
+      since = Math.max(since, Date.now() - LIVE_KEEP);
+      const rows = this.sql.exec("SELECT t, b FROM (SELECT seq, t, b FROM msg WHERE t > ? ORDER BY seq DESC LIMIT ?) ORDER BY seq", since, LIVE_MAX).toArray();
+      for(const r of rows) pair[1].send(JSON.stringify({t: r.t, m: r.b}));
+      pair[1].send(JSON.stringify({ready: true, t: Date.now()}));
+      return new Response(null, {status: 101, webSocket: pair[0], headers: {"Sec-WebSocket-Protocol": "nscl.v1"}});
+    }
+    if(url.pathname === "/pub"){
+      const b = await req.text();
+      if(!b || b.length > LIVE_BLOB || !LIVE_BLOB_RE.test(b)) return new Response("bad message", {status: 400});
+      const t = Date.now();
+      this.sql.exec("INSERT INTO msg (t, b) VALUES (?, ?)", t, b);
+      const frame = JSON.stringify({t, m: b});
+      for(const ws of this.ctx.getWebSockets()){ try{ ws.send(frame); }catch(e){} }
+      if(await this.ctx.storage.getAlarm() == null) await this.ctx.storage.setAlarm(t + 3600 * 1000);
+      return new Response(String(t));
+    }
+    return new Response("not found", {status: 404});
+  }
+  // hourly clean-up while the party has messages: older than 12 hours, or past the cap, are deleted
+  async alarm(){
+    const cut = Date.now() - LIVE_KEEP;
+    this.sql.exec("DELETE FROM msg WHERE t < ?", cut);
+    this.sql.exec("DELETE FROM msg WHERE seq <= (SELECT MAX(seq) FROM msg) - ?", LIVE_MAX);
+    const left = this.sql.exec("SELECT COUNT(*) AS n FROM msg").toArray()[0].n;
+    if(left > 0) await this.ctx.storage.setAlarm(Date.now() + 3600 * 1000);
+  }
+  webSocketMessage(ws, msg){}     // phones only listen; "ping" is answered automatically
+  webSocketClose(ws, code){ try{ ws.close(code === 1005 || code === 1006 ? 1000 : code, "bye"); }catch(e){} }
+  webSocketError(ws){ try{ ws.close(1011, "error"); }catch(e){} }
+}
+
+async function live(req, env, topic){
+  if(!env.RELAY) return json(req, {error: "relay not set up"}, 503);
+  const stub = env.RELAY.get(env.RELAY.idFromName(topic));
+  // ask the party's relay; the first time it's reached it asks for the key the marker backup already has, if any
+  const call = async make => {
+    let r = await stub.fetch(make(null));
+    if(r.status === 428){
+      const reg = await env.MARKERS.get("p:" + topic, "json");
+      r = await stub.fetch(make((reg && reg.v) || ""));
+    }
+    return r;
+  };
+  if(req.method === "GET"){
+    if((req.headers.get("Upgrade") || "").toLowerCase() !== "websocket") return json(req, {error: "websocket only"}, 426);
+    const o = req.headers.get("Origin") || "";
+    if(o && !ALLOWED_ORIGINS.includes(o)) return json(req, {error: "origin"}, 403);
+    if(await limited(env.SUB_LIMIT, req, "s")) return json(req, {error: "slow down"}, 429);
+    const prot = (req.headers.get("Sec-WebSocket-Protocol") || "").split(",").map(x => x.trim());
+    if(!prot.includes("nscl.v1")) return json(req, {error: "protocol"}, 400);
+    const k = (prot.find(x => x.startsWith("k.")) || "").slice(2);
+    if(!PKEY.test(k)) return json(req, {error: "not a member"}, 403);
+    const pk = await sha256hex(k);
+    let since = new URL(req.url).searchParams.get("since") || "0";
+    if(!/^\d{1,15}$/.test(since)) since = "0";
+    const r = await call(known => {
+      const h = new Headers(req.headers);
+      h.delete("Sec-WebSocket-Protocol"); h.set("X-PK", pk);
+      if(known != null) h.set("X-Known", known);
+      return new Request("https://relay/sub?since=" + since, {headers: h});
+    });
+    if(r.status !== 101) return json(req, {error: await r.text()}, r.status);
+    return r;
+  }
+  if(req.method === "POST"){
+    if(await limited(env.PUB_LIMIT, req, "p")) return json(req, {error: "slow down"}, 429);
+    const pk = await partyKey(req);
+    if(!pk) return json(req, {error: "not a member"}, 403);
+    const len = +req.headers.get("Content-Length") || 0;
+    if(len > LIVE_BLOB) return json(req, {error: "too big"}, 413);
+    const body = await req.text();
+    if(body.length > LIVE_BLOB) return json(req, {error: "too big"}, 413);
+    const r = await call(known => new Request("https://relay/pub", {method: "POST", headers: known != null ? {"X-PK": pk, "X-Known": known} : {"X-PK": pk}, body}));
+    if(!r.ok) return json(req, {error: await r.text()}, r.status);
+    return json(req, {ok: true, t: +(await r.text())});
+  }
+  return json(req, {error: "method"}, 405);
+}
+
 function cors(req){
   const o = req.headers.get("Origin") || "";
   return {
@@ -264,6 +390,8 @@ export default {
     const url = new URL(req.url);
     if(url.pathname === "/wx") return weather(req, env, ctx, url);
     if(url.pathname === "/radar") return radar(req, env, ctx, url);
+    const lv = /^\/live\/([^/]+)$/.exec(url.pathname);
+    if(lv){ if(!TOPIC.test(lv[1])) return json(req, {error: "not found"}, 404); return live(req, env, lv[1]); }
     const m = /^\/m\/([^/]+)$/.exec(url.pathname);
     if(!m || !TOPIC.test(m[1])) return json(req, {error: "not found"}, 404);
     const key = "p:" + m[1];

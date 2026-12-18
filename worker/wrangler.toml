@@ -28,3 +28,23 @@ simple = { limit = 60, period = 60 }
 # No request logs: party ids and weather boxes stay out of Cloudflare's log storage.
 [observability]
 enabled = false
+
+# Live party relay: one Durable Object per party (SQLite-backed, the kind the free plan includes).
+[[durable_objects.bindings]]
+name = "RELAY"
+class_name = "PartyRelay"
+
+[[migrations]]
+tag = "relay-v1"
+new_sqlite_classes = ["PartyRelay"]
+
+# Live relay limits per IP: a phone sends its spot at most about once a minute, and reconnects now and then.
+[[ratelimits]]
+name = "PUB_LIMIT"
+namespace_id = "1004"
+simple = { limit = 60, period = 60 }
+
+[[ratelimits]]
+name = "SUB_LIMIT"
+namespace_id = "1005"
+simple = { limit = 20, period = 60 }

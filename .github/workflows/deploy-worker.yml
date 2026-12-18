@@ -94,6 +94,15 @@ jobs:
           done
           echo "::error::The worker deployed but isn't answering yet. Re-run this workflow in a few minutes."; exit 1
 
+      - name: Check the live party relay answers (a phone with no party key must be turned away)
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -sS -o relay.txt -w '%{http_code}' -X POST --data-binary 'x' "${{ steps.deploy.outputs.url }}/live/nscl_000000000000000000000000" || true)
+            if [ "$code" = "403" ]; then echo "Relay is answering"; exit 0; fi
+            echo "Relay answered $code: $(head -c 200 relay.txt). Waiting 15 s ($i/10)"; sleep 15
+          done
+          echo "::error::The live party relay isn't answering as expected."; exit 1
+
       - name: Check Environment Canada wind (direct, as a phone would, and through the worker)
         continue-on-error: true
         run: |
