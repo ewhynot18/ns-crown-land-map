@@ -1006,13 +1006,14 @@ var party = (() => {
   let pm = {}, outbox = [], lastSnapSeen = 0, snapTimer = null, lastStoreSync = 0, lastRecv = 0;
   const pmKey = () => "partyMarkers:" + st.code;
   // the party's name travels with its markers (same encryption, same permanent storage); recent parties stay on this phone
-  const partyName = () => (pm._name && !pm._name.del && pm._name.name) || "Party " + st.code.slice(0, 4);
   const loadRecent = () => { try{ return JSON.parse(localStorage.getItem("partyRecent") || "[]"); }catch(e){ return []; } };
-  const saveRecent = l => { try{ localStorage.setItem("partyRecent", JSON.stringify(l.slice(0, 10))); }catch(e){} };
+  const partyName = () => (pm._name && !pm._name.del && pm._name.name) || (loadRecent().find(x => x.code === st.code) || {}).name || "Party " + st.code.slice(0, 4);
+  const saveRecent = l => { try{ localStorage.setItem("partyRecent", JSON.stringify(l.slice(0, 50))); }catch(e){} };
   function remember(){
     if(!st.code) return;
-    const l = loadRecent().filter(x => x.code !== st.code);
-    l.unshift({code:st.code, name:partyName(), last:Date.now()}); saveRecent(l);
+    const all = loadRecent(), had = all.find(x => x.code === st.code), l = all.filter(x => x.code !== st.code);
+    const synced = pm._name && !pm._name.del && pm._name.name;   // the party's own name wins over a label typed when adding it
+    l.unshift({code:st.code, name:synced || (had && had.name) || partyName(), last:Date.now()}); saveRecent(l);
   }
   function rename(n){
     n = n.trim().slice(0, 40); if(!n || !st.code) return;
@@ -1314,20 +1315,55 @@ var party = (() => {
   }
   async function switchTo(code){ if(code === st.code) return; if(st.code) await leave(); await start(code); }
   function renameShown(){ const t = !sheet.hidden && sheet.dataset.mode === "party" && sheet.querySelector(".pname"); if(t) t.textContent = partyName(); }
+  // My parties: every party this phone has joined or saved, kept only on this phone.
+  // One party is on at a time; the others wait here to be joined again.
+  function addToList(code, label){
+    const l = loadRecent();
+    if(l.some(x => x.code === code)) return false;
+    l.unshift({code, name:(label || "").trim().slice(0, 40) || "Party " + code.slice(0, 4), last:0}); saveRecent(l); return true;
+  }
+  // delete: off the list, and its saved markers and name off this phone (other members keep theirs)
+  function deleteParty(code){
+    if(!code || code === st.code) return;
+    saveRecent(loadRecent().filter(x => x.code !== code));
+    try{ localStorage.removeItem("partyMarkers:" + code); }catch(e){}
+  }
   function recentHtml(){
-    const l = loadRecent().filter(x => x.code !== st.code);
-    if(!l.length) return "";
-    return '<h3 class="psub">' + (st.code ? "Switch party" : "Recent parties") + '</h3><ul class="plist">' + l.map(x =>
-      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · last used ' + ago(x.last) + '</small></span>' +
-      '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : "Rejoin") + '</button><button class="xbtn" data-forget="' + esc(x.code) + '" aria-label="Remove from list">×</button></li>').join("") + '</ul>' +
-      (st.code ? '<p class="note">Switching takes you off this party\'s map. Its markers stay saved, so you can switch back any time.</p>' : '');
+    const l = loadRecent();
+    if(st.code && !l.some(x => x.code === st.code)) l.unshift({code:st.code, name:partyName(), last:Date.now()});
+    const addRow = st.code ? '<div class="row"><input type="text" id="pAddCode" placeholder="Add a party by its code" autocomplete="off" autocapitalize="characters" spellcheck="false" style="flex:1;margin:0"><button id="pAdd">Add</button></div>' +
+      '<p class="note warn" id="pAddWarn" hidden></p>' : '';
+    if(!l.length) return st.code ? '<h3 class="psub">My parties</h3>' + addRow : '';
+    return '<h3 class="psub">My parties</h3><ul class="plist">' + l.map(x => x.code === st.code ?
+      '<li><span class="nm">' + esc(partyName()) + '<small>On now · ' + esc(x.code.slice(0, 4)) + '…</small></span></li>' :
+      '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · ' + (x.last ? 'last on ' + ago(x.last) : 'not joined yet') + '</small></span>' +
+      '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : (x.last ? "Rejoin" : "Join")) + '</button>' +
+      '<button class="danger" data-forget="' + esc(x.code) + '">Delete</button></li>').join("") + '</ul>' + addRow +
+      '<p class="note">' + (st.code ? 'Only one party is on at a time. Switching takes you off this party\'s map and stops sharing with it; its markers stay saved for when you come back. ' : '') +
+      'Delete takes a party off this phone along with its saved markers. Others in the party keep theirs, and you can add it again with its code.</p>';
   }
   function wireRecent(){
     sheet.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => {
       if(!needName()) return;
-      b.disabled = true; b.textContent = "Switching…"; switchTo(b.dataset.sw).then(renderSheet);
+      b.disabled = true; b.textContent = st.code ? "Switching…" : "Joining…"; switchTo(b.dataset.sw).then(renderSheet);
     });
-    sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => { saveRecent(loadRecent().filter(x => x.code !== b.dataset.forget)); renderSheet(); });
+    sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => {
+      if(!b.dataset.sure){ b.dataset.sure = 1; b.textContent = "Tap to delete"; setTimeout(() => { if(b.isConnected){ delete b.dataset.sure; b.textContent = "Delete"; } }, 4000); return; }
+      deleteParty(b.dataset.forget); renderSheet();
+    });
+    const add = sheet.querySelector("#pAdd");
+    if(add){
+      const inp = sheet.querySelector("#pAddCode"), w = sheet.querySelector("#pAddWarn");
+      let warned = "";
+      inp.oninput = () => { w.hidden = true; warned = ""; };
+      add.onclick = () => {
+        const c = cleanCode(inp.value);
+        if(c.length < 8) return;
+        if(!appCode(c) && warned !== c){ warned = c; w.textContent = codeWarnText; w.hidden = false; return; }
+        if(c === st.code || !addToList(c)){ w.textContent = "That party is already on your list."; w.hidden = false; return; }
+        renderSheet();
+      };
+    }
   }
   // New parties get a random UUID (122 random bits), far beyond guessing.
   // Older parties keep their 16-letter code, so nobody has to re-join.
@@ -1343,6 +1379,7 @@ var party = (() => {
     if(/^[0-9A-F]{32}$/.test(c)) c = c.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
     return c;
   }
+  const codeWarnText = "This isn't a code the app made, so someone could guess it and see your party. Use a code from a new party instead, or tap again if your party really uses this code.";
   // codes this app has ever made: today's UUIDs and the older 16-letter ones
   const appCode = c => /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(c) ||
     /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(c);
@@ -1406,19 +1443,29 @@ var party = (() => {
         '<input type="text" id="pPartyName" placeholder="Party name (optional, e.g. Dad\'s camp)" maxlength="40">' +
         '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
         '<input type="text" id="pCode" placeholder="Or paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
-        '<p class="note warn" id="pCodeWarn" hidden>This isn\'t a code the app made, so someone could guess it and see your party. Start a new party instead, or tap Join again if your party really uses this code.</p>' +
-        '<div class="row"><button id="pJoin">Join</button></div>' + recentHtml();
+        '<p class="note warn" id="pCodeWarn" hidden></p>' +
+        '<div class="row"><button id="pJoin">Join</button><button id="pAddOnly">Add to my parties</button></div>' + recentHtml();
       wirePicker(); wireRecent();
       sheet.querySelector("#pStart").onclick = () => { if(!needName()) return; start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
       const codeIn = sheet.querySelector("#pCode"), warn = sheet.querySelector("#pCodeWarn");
       let warned = "";
       codeIn.oninput = () => { warn.hidden = true; warned = ""; };
-      sheet.querySelector("#pJoin").onclick = () => {
+      const checked = () => {
         const c = cleanCode(codeIn.value);
-        if(c.length < 8) return;
-        if(!appCode(c) && warned !== c){ warned = c; warn.hidden = false; return; }
+        if(c.length < 8) return "";
+        if(!appCode(c) && warned !== c){ warned = c; warn.textContent = codeWarnText; warn.hidden = false; return ""; }
+        return c;
+      };
+      sheet.querySelector("#pJoin").onclick = () => {
+        const c = checked(); if(!c) return;
         if(!needName()) return;
         start(c).then(renderSheet);
+      };
+      // save a party for later without joining it; the party name box above labels it
+      sheet.querySelector("#pAddOnly").onclick = () => {
+        const c = checked(); if(!c) return;
+        if(!addToList(c, sheet.querySelector("#pPartyName").value)){ warn.textContent = "That party is already on your list."; warn.hidden = false; return; }
+        renderSheet();
       };
     } else {
       sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
