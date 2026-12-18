@@ -62,7 +62,7 @@ async function limited(binding, req, kind){
 }
 
 // ---------- Environment Canada weather grids ----------
-const WX_FIELDS = ["WSPD", "WD", "WGE", "TT", "PN", "PR", "NT"];
+const WX_FIELDS = ["WSPD", "WD", "WGE", "TT", "P0", "PR", "NT"];
 const WX_FRESH = 15 * 60 * 1000;      // serve from cache this long
 const WX_STALE = 6 * 3600 * 1000;     // if GeoMet fails, an older copy up to this age is better than nothing
 const NUM = /^-?\d{1,3}(\.\d{1,4})?$/;
