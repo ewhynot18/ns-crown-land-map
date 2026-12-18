@@ -111,6 +111,17 @@ jobs:
           curl -sS -m 60 -o worker.txt -D worker.h -w 'HTTP %{http_code} in %{time_total}s\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/wx?$q" || echo "curl failed"
           grep -iE '^(HTTP|access-control|x-source|x-fetched)' worker.h || true
           head -c 300 worker.txt; echo
+          echo "== ECCC layer names the app uses (HRDPS fields and radar), from GeoMet's WMS capabilities =="
+          for l in HRDPS.CONTINENTAL_PN HRDPS.CONTINENTAL_PR HRDPS.CONTINENTAL_NT RADAR_1KM_RRAI RADAR_1KM_RSNO; do
+            curl -sS -m 60 "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0&REQUEST=GetCapabilities&LAYER=$l" -o cap.xml || true
+            echo "-- $l: $(grep -o '<Title>[^<]*</Title>' cap.xml | sed -n 2p) $(grep -o '<Dimension name="time"[^>]*>[^<]*' cap.xml | head -1)"
+          done
+          echo "== New fields and radar through the worker =="
+          for f in PN PR NT TT; do
+            curl -sS -m 60 -o f.txt -w "$f: HTTP %{http_code}\n" -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/wx?f=$f&s=43.3500&w=-66.4500&n=47.0500&e=-59.6500&nx=68&ny=37" || true
+            sed -n '7p' f.txt | cut -c1-200
+          done
+          curl -sS -m 60 -w ' (HTTP %{http_code})\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/radar?l=RRAI&list=1" | cut -c1-400 || true
 
       - name: Tell the app where the storage lives
         run: |

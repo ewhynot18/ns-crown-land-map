@@ -13,6 +13,9 @@
 //        and kept in Cloudflare's cache for 15 minutes, so phones get wind even when GeoMet can't be called from a
 //        browser, and GeoMet sees one request per area instead of one per phone. Only Nova Scotia-sized boxes allowed.
 //        Optional h=2026-12-18T21 asks for that forecast hour (UTC) instead of the current one.
+//   GET  /radar?l=RRAI&list=1                  -> {"times": [...]}: the radar frames ECCC has now (last few hours, UTC)
+//   GET  /radar?l=RRAI&s=&w=&n=&e=&t=          -> one radar picture (PNG, web mercator) for a box on a 2-degree grid,
+//        so the request only says roughly which region is on screen. l=RRAI is rain, l=RSNO is snow.
 
 const ALLOWED_ORIGINS = ["https://ns-crown-land.nscl-f057734a.workers.dev", "https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
 const TOPIC = /^nscl_[0-9a-f]{24}$/;
@@ -51,7 +54,7 @@ async function limited(binding, req, kind){
 }
 
 // ---------- Environment Canada weather grids ----------
-const WX_FIELDS = ["WSPD", "WD", "WGE", "TT"];
+const WX_FIELDS = ["WSPD", "WD", "WGE", "TT", "PN", "PR", "NT"];
 const WX_FRESH = 15 * 60 * 1000;      // serve from cache this long
 const WX_STALE = 6 * 3600 * 1000;     // if GeoMet fails, an older copy up to this age is better than nothing
 const NUM = /^-?\d{1,3}(\.\d{1,4})?$/;
@@ -72,7 +75,7 @@ function wxUrl(q){
   if(h != null){
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(h)) return null;
     const t = Date.parse(h + ":00:00Z");
-    if(!(t > Date.now() - 3 * 3600e3 && t < Date.now() + 48 * 3600e3)) return null;
+    if(!(t > Date.now() - 7 * 3600e3 && t < Date.now() + 48 * 3600e3)) return null;
     time = "&TIME=" + h + ":00:00Z";
   }
   return "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + f +
@@ -111,6 +114,74 @@ async function weather(req, env, ctx, url){
   return json(req, {error: why}, 502);
 }
 
+// ---------- Environment Canada weather radar (1 km composite, rain and snow) ----------
+const RADAR = {RRAI: "RADAR_1KM_RRAI", RSNO: "RADAR_1KM_RSNO"};
+const GEOMET_WMS = "https://geo.weather.gc.ca/geomet?SERVICE=WMS&VERSION=1.3.0";
+const RT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
+const EVEN = /^-?\d{1,3}$/;
+const merc = (lng, lat) => [lng * 20037508.34 / 180, Math.log(Math.tan((90 + lat) * Math.PI / 360)) * 6378137];
+
+// "2026-12-18T12:00:00Z/2026-12-18T15:00:00Z/PT6M" -> every frame time, newest last, as 2026-12-18T15:00
+function framesFrom(dim){
+  const m = /^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2})?Z\/(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?::\d{2})?Z\/PT(\d+)M$/.exec(dim.trim());
+  if(!m) return [];
+  const a = Date.parse(m[1] + ":00Z"), b = Date.parse(m[2] + ":00Z"), step = +m[3] * 60e3;
+  if(!(a <= b) || !(step >= 60e3)) return [];
+  const out = [];
+  for(let t = b; t >= a && out.length < 40; t -= step) out.unshift(new Date(t).toISOString().slice(0, 16));
+  return out;
+}
+
+async function radar(req, env, ctx, url){
+  if(req.method !== "GET") return json(req, {error: "method"}, 405);
+  const q = url.searchParams, layer = RADAR[q.get("l")];
+  if(!layer) return json(req, {error: "bad request"}, 400);
+  if(await limited(env.WX_LIMIT, req, "x")) return json(req, {error: "slow down"}, 429);
+  const cache = (typeof caches !== "undefined" && caches.default) || null;
+  const ua = {"User-Agent": "NS-Hunting-app (free; radar layer)"};
+
+  if(q.get("list") === "1"){
+    const src = GEOMET_WMS + "&REQUEST=GetCapabilities&LAYER=" + layer;
+    const key = new Request("https://radar-cache.invalid/list/" + layer);
+    if(cache){
+      try{ const old = await cache.match(key); if(old && Date.now() - (+old.headers.get("X-Fetched") || 0) < 2 * 60e3) return json(req, JSON.parse(await old.text())); }catch(e){}
+    }
+    try{
+      const r = await fetch(src, {signal: AbortSignal.timeout(20000), headers: ua});
+      const xml = await r.text();
+      const dim = /<Dimension[^>]*name="time"[^>]*>([^<]+)<\/Dimension>/i.exec(xml);
+      const times = dim ? framesFrom(dim[1]) : [];
+      if(!times.length) return json(req, {error: "geomet " + r.status}, 502);
+      const body = {times};
+      if(cache) ctx.waitUntil(cache.put(key, new Response(JSON.stringify(body), {headers: {"Cache-Control": "public, max-age=600", "X-Fetched": String(Date.now())}})).catch(() => {}));
+      return json(req, body);
+    }catch(e){ return json(req, {error: "geomet unreachable"}, 502); }
+  }
+
+  const v = {};
+  for(const k of ["s", "w", "n", "e"]){ const x = q.get(k) || ""; if(!EVEN.test(x) || +x % 2) return json(req, {error: "bad request"}, 400); v[k] = +x; }
+  const t = q.get("t") || "";
+  const tm = RT.test(t) ? Date.parse(t + ":00Z") : NaN;
+  if(v.s < 38 || v.n > 74 || v.w < -144 || v.e > -48 || v.n - v.s < 2 || v.n - v.s > 8 || v.e - v.w < 2 || v.e - v.w > 12 ||
+     !(tm > Date.now() - 5 * 3600e3 && tm < Date.now() + 10 * 60e3)) return json(req, {error: "bad request"}, 400);
+  const [x0, y0] = merc(v.w, v.s), [x1, y1] = merc(v.e, v.n);
+  const width = Math.round((v.e - v.w) * 80), height = Math.min(1200, Math.round(width * (y1 - y0) / (x1 - x0)));
+  const src = GEOMET_WMS + "&REQUEST=GetMap&LAYERS=" + layer + "&STYLES=&CRS=EPSG:3857&BBOX=" + [x0, y0, x1, y1].map(n => n.toFixed(1)).join(",") +
+    "&WIDTH=" + width + "&HEIGHT=" + height + "&FORMAT=image/png&TRANSPARENT=TRUE&TIME=" + t + ":00Z";
+  const key = new Request("https://radar-cache.invalid/" + encodeURIComponent(src));
+  const send = (body, how) => new Response(body, {headers: {"Content-Type": "image/png", "Cache-Control": "no-store", "X-Source": how, ...cors(req)}});
+  if(cache){ try{ const old = await cache.match(key); if(old) return send(await old.arrayBuffer(), "cache"); }catch(e){} }
+  try{
+    const r = await fetch(src, {signal: AbortSignal.timeout(20000), headers: ua});
+    const ct = r.headers.get("Content-Type") || "";
+    if(!r.ok || !ct.startsWith("image/png")) return json(req, {error: "geomet " + r.status}, 502);
+    const buf = await r.arrayBuffer();
+    // a past frame never changes, so keep it for the whole loop window
+    if(cache) ctx.waitUntil(cache.put(key, new Response(buf, {headers: {"Content-Type": "image/png", "Cache-Control": "public, max-age=18000"}})).catch(() => {}));
+    return send(buf, "geomet");
+  }catch(e){ return json(req, {error: "geomet unreachable"}, 502); }
+}
+
 function cors(req){
   const o = req.headers.get("Origin") || "";
   return {
@@ -128,6 +199,7 @@ export default {
     if(req.method === "OPTIONS") return new Response(null, {status: 204, headers: cors(req)});
     const url = new URL(req.url);
     if(url.pathname === "/wx") return weather(req, env, ctx, url);
+    if(url.pathname === "/radar") return radar(req, env, ctx, url);
     const m = /^\/m\/([^/]+)$/.exec(url.pathname);
     if(!m || !TOPIC.test(m[1])) return json(req, {error: "not found"}, 404);
     const key = "p:" + m[1];
