@@ -1042,12 +1042,12 @@ var party = (() => {
   let STORE = "";
   const storeReady = fetch("config.json", {cache:"no-cache"}).then(r => r.json()).then(c => { STORE = (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""; }).catch(() => {});
   async function storePut(list){
-    const k = key, tp = topic;   // the party this upload belongs to, even if you switch mid-way
+    const k = key, tp = topic, sk = storeKey;   // the party this upload belongs to, even if you switch mid-way
     await storeReady;
     if(!STORE || !list.length || !k) return;
     const e = [];
     for(const x of list) e.push({id:x.id, t:x.t, b: await seal(x, k)});
-    const r = await fetch(STORE + "/m/" + tp, {method:"POST", headers:{"Content-Type":"application/json"}, body: JSON.stringify({e})});
+    const r = await fetch(STORE + "/m/" + tp, {method:"POST", headers:{"Content-Type":"application/json", "X-Party-Key":sk}, body: JSON.stringify({e})});
     if(!r.ok) throw new Error(r.status);
   }
   async function storeSync(){
@@ -1055,7 +1055,7 @@ var party = (() => {
     if(!STORE || !key || !navigator.onLine) return;
     const g = gen, k = key;
     try{
-      const r = await fetch(STORE + "/m/" + topic, {cache:"no-store"});
+      const r = await fetch(STORE + "/m/" + topic, {cache:"no-store", headers:{"X-Party-Key":storeKey}});
       if(!r.ok || g !== gen) return;
       const j = await r.json(), server = j.e || {};
       if(g !== gen) return;
@@ -1096,9 +1096,12 @@ var party = (() => {
     for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
     lastHeard = saved.h || 0;
   }catch(e){}
-  const saveMembers = () => { try{ localStorage.setItem("partyMembers", JSON.stringify({m:members, h:lastHeard})); }catch(e){} };
+  // party members' last spots stay on this phone for 12 hours at most
+  const saveMembers = () => { try{ const cut = Date.now() - 12 * 3600000, m = {};
+    for(const id in members) if(members[id].t >= cut) m[id] = members[id];
+    localStorage.setItem("partyMembers", JSON.stringify({m, h:lastHeard})); }catch(e){} };
   const layer = L.layerGroup().addTo(map);
-  let key = null, topic = "", es = null, lastSent = null, lastSentAt = 0, sendTimer = null;
+  let key = null, storeKey = "", topic = "", es = null, lastSent = null, lastSentAt = 0, sendTimer = null;
 
   const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -1106,9 +1109,13 @@ var party = (() => {
     const enc = new TextEncoder();
     const h = await crypto.subtle.digest("SHA-256", enc.encode("ns-crown-party:" + st.code));
     topic = "nscl_" + Array.from(new Uint8Array(h)).slice(0, 12).map(x => x.toString(16).padStart(2, "0")).join("");
-    const base = await crypto.subtle.importKey("raw", enc.encode(st.code), "PBKDF2", false, ["deriveKey"]);
+    const base = await crypto.subtle.importKey("raw", enc.encode(st.code), "PBKDF2", false, ["deriveKey", "deriveBits"]);
     key = await crypto.subtle.deriveKey({name:"PBKDF2", salt:enc.encode("ns-crown-land-map"), iterations:100000, hash:"SHA-256"},
       base, {name:"AES-GCM", length:256}, false, ["encrypt","decrypt"]);
+    // a second secret from the code, separate from the encryption key: the marker backup only hands a party's
+    // (encrypted) markers to phones that can show it, and never sees the code or the key
+    const sk = await crypto.subtle.deriveBits({name:"PBKDF2", salt:enc.encode("ns-hunting-store-key"), iterations:100000, hash:"SHA-256"}, base, 256);
+    storeKey = btoa(String.fromCharCode(...new Uint8Array(sk))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
   async function seal(obj, k){
     const iv = crypto.getRandomValues(new Uint8Array(12));
@@ -1223,10 +1230,12 @@ var party = (() => {
   async function refreshTemp(){
     if(!last || !navigator.onLine || Date.now() - tempAt < 15 * 60000) return;
     try{
-      const la = last[0], ln = last[1], d = 0.02;
+      // only a rough area leaves the phone: weather for the 5 km square you're in (the same square for everyone
+      // in it), and elevation for a point rounded to about 100 m
+      const la = last[0], ln = last[1], c = 0.05, s0 = Math.floor(la / c) * c, w0 = Math.floor(ln / c) * c;
       const [w, el] = await Promise.all([
-        Promise.all(["TT", "WSPD", "WD"].map(f => ecGrid(f, la - d, ln - d, la + d, ln + d, 1, 1))),
-        fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + la.toFixed(5) + "&lon=" + ln.toFixed(5)).then(r => r.json()).catch(() => null)
+        Promise.all(["TT", "WSPD", "WD"].map(f => ecGrid(f, s0, w0, s0 + c, w0 + c, 1, 1))),
+        fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + la.toFixed(3) + "&lon=" + ln.toFixed(3), {referrerPolicy:"no-referrer", credentials:"omit"}).then(r => r.json()).catch(() => null)
       ]);
       const [tt, ws, wd] = w.map(a => a[0]);
       if(tt != null){ temp = {c:Math.round(tt * 10) / 10, w:ws != null ? ws * 3.6 : null, wd, el: el && typeof el.altitude === "number" ? el.altitude : null}; tempAt = Date.now(); }
@@ -1627,7 +1636,7 @@ function importCode(code){
   location.reload();
 }
 const hashImport = /#import=([A-Za-z0-9._-]+)/.exec(location.hash);
-if(hashImport && !OLD_HOST) setTimeout(() => importCode(hashImport[1]), 800);
+if(hashImport){ history.replaceState(null, "", location.pathname); if(!OLD_HOST) setTimeout(() => importCode(hashImport[1]), 800); }   // out of the address bar and history right away
 
 const mv = document.getElementById("moveData");
 if(OLD_HOST){
