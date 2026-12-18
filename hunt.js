@@ -1,6 +1,6 @@
 // NS Hunting: extra hunting tools, kept out of app.js (which it reads through the NSH object app.js leaves behind).
 //   Legal shooting hours and today's open seasons (Nova Scotia), with a harvest-report reminder after a deer-down marker.
-//   Measure (distance and area), Where am I (emergency card) and party check-in times.
+//   Measure (distance and area), Where am I (emergency card) and party check-in times, tracks and GPX.
 // Everything here works on the phone with no signal unless it says otherwise.
 (() => {
 "use strict";
@@ -220,7 +220,7 @@ repShow(); setInterval(repShow, 60000);
 // Each tool adds itself to this list; the Tools tab shows them in order.
 const tools = H.tools = [];
 H.addTool = t => tools.push(t);
-H.addTool({id:"today", t:"Today: legal hours and seasons", d:"Shooting hours, what's open, your deer zone", run:openToday});
+H.addTool({id:"today", ic:"📅", t:"Today: legal hours and seasons", d:"Shooting hours, what's open, your deer zone", run:openToday});
 function openTools(){
   if(typeof setPanel === "function") setPanel("");
   if(!sheet.hidden && sheet.dataset.mode === "tools"){ closeSheet(); return; }
@@ -478,8 +478,168 @@ function openOverdue(k){
 }
 dueAlerts(); setInterval(dueAlerts, 30000);
 
-H.addTool({id:"sos", t:"Where am I (emergency)", d:"Your spot as lat/long and UTM to copy or text, call 911, check-in time for your party", run:openSOS});
-H.addTool({id:"measure", t:"Measure", d:"Distance and area: tap points on the map", run:measureStart});
+H.addTool({id:"sos", ic:"🆘", t:"Where am I (emergency)", d:"Your spot as lat/long and UTM to copy or text, call 911, check-in time for your party", run:openSOS});
+H.addTool({id:"measure", ic:"📏", t:"Measure", d:"Distance and area: tap points on the map", run:measureStart});
+
+// ---------- Tracks: record where you walk, and GPX in and out ----------
+// Recording keeps a point every 10 m or so while the app is open (phones stop GPS when it's in the background,
+// so the line skips that part). Tracks and markers go out as GPX 1.1 for Garmin, onX, Gaia and the rest,
+// and GPX files come in as tracks and markers. All kept on this phone.
+const TR_KEY = "huntTracks", REC_KEY = "huntTrackRec";
+const trLoad = () => { try{ return JSON.parse(localStorage.getItem(TR_KEY) || "[]"); }catch(e){ return []; } };
+function trSave(l){ try{ localStorage.setItem(TR_KEY, JSON.stringify(l)); return true; }catch(e){ alert("This phone is out of room for tracks. Export and delete some old ones."); return false; } }
+let rec = null;   // {pts:[[lat,lng,t,alt]], paused, start, name}
+try{ rec = JSON.parse(localStorage.getItem(REC_KEY) || "null"); }catch(e){}
+const recSave = () => { try{ rec ? localStorage.setItem(REC_KEY, JSON.stringify(rec)) : localStorage.removeItem(REC_KEY); }catch(e){} };
+const trGrp = L.layerGroup().addTo(map);
+const recLine = L.polyline([], {color:"#e11d48", weight:4, opacity:.9, interactive:false}).addTo(map);
+let recBar = null, shown = {};
+try{ shown = JSON.parse(localStorage.getItem("huntTracksShown") || "{}"); }catch(e){}
+const TR_COLORS = ["#7c3aed", "#0369a1", "#b45309", "#15803d", "#be185d", "#334155"];
+function drawTracks(){
+  trGrp.clearLayers();
+  trLoad().forEach((t, i) => { if(shown[t.id]){
+    const line = L.polyline(t.pts.map(p => [p[0], p[1]]), {color:TR_COLORS[i % TR_COLORS.length], weight:4, opacity:.85}).addTo(trGrp);
+    line.bindPopup(() => esc(t.name) + "<br>" + esc(fmtLen(pathLen(t.pts))));
+  } });
+}
+window.huntOnFix = (ll, f) => {
+  if(!rec || rec.paused) return;
+  if(f && f.acc != null && f.acc > 50) return;      // skip rough fixes (they zig-zag)
+  const p = rec.pts[rec.pts.length - 1];
+  if(p && distM(p, ll) < Math.max(10, (f && f.acc) || 0)) return;
+  rec.pts.push([+ll[0].toFixed(6), +ll[1].toFixed(6), Date.now(), f && f.alt != null ? Math.round(f.alt) : null]);
+  recSave(); recDraw();
+};
+function recDraw(){
+  recLine.setLatLngs(rec ? rec.pts.map(p => [p[0], p[1]]) : []);
+  if(!rec){ if(recBar){ recBar.remove(); recBar = null; } return; }
+  if(!recBar) recBar = toolBar("recbar");
+  recBar.innerHTML = '<div class="info"><b></b><small></small></div><div class="hbtns"><button data-a="pause"></button><button data-a="stop">Stop</button></div>';
+  recBar.querySelector("b").textContent = (rec.paused ? "Paused · " : "● Recording · ") + fmtLen(pathLen(rec.pts));
+  recBar.querySelector("small").textContent = span(Date.now() - rec.start) + " since start · " + rec.pts.length + " points" + (NSH.last ? "" : " · waiting for GPS");
+  recBar.querySelector('[data-a="pause"]').textContent = rec.paused ? "Resume" : "Pause";
+  recBar.querySelector('[data-a="pause"]').onclick = () => { rec.paused = !rec.paused; recSave(); recDraw(); };
+  recBar.querySelector('[data-a="stop"]').onclick = recStop;
+}
+function recStart(){
+  closeSheet(); if(typeof setPanel === "function") setPanel("");
+  if(rec) return recDraw();
+  rec = {pts:[], paused:false, start:Date.now(), name:"Track " + new Date().toLocaleDateString([], {month:"short", day:"numeric"}) + " " + hm(Date.now())};
+  if(NSH.last){ const f = NSH.lastFix; rec.pts.push([+NSH.last[0].toFixed(6), +NSH.last[1].toFixed(6), Date.now(), f && f.alt != null ? Math.round(f.alt) : null]); }
+  recSave(); recDraw();
+}
+function recStop(){
+  if(!rec) return;
+  if(rec.pts.length >= 2){
+    const l = trLoad(), t = {id:Date.now().toString(36), name:rec.name, made:rec.start, pts:rec.pts};
+    l.unshift(t); if(!trSave(l.slice(0, 50))) return;
+    shown[t.id] = true; try{ localStorage.setItem("huntTracksShown", JSON.stringify(shown)); }catch(e){}
+  }
+  rec = null; recSave(); recDraw(); drawTracks();
+}
+setInterval(() => { if(rec) recDraw(); }, 30000);
+
+// GPX out
+const xesc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]));
+const iso = t => new Date(t).toISOString();
+function gpx(tracks, wpts){
+  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NS Hunting" xmlns="http://www.topografix.com/GPX/1/1">\n';
+  for(const w of wpts) x += '<wpt lat="' + (+w.lat).toFixed(6) + '" lon="' + (+w.lng).toFixed(6) + '"><name>' + xesc(w.name) + '</name>' +
+    (KIND[w.icon] ? '<type>' + xesc(KIND[w.icon]) + '</type>' : '') + '</wpt>\n';
+  for(const t of tracks){
+    x += '<trk><name>' + xesc(t.name) + '</name><trkseg>\n';
+    for(const p of t.pts) x += '<trkpt lat="' + p[0].toFixed(6) + '" lon="' + p[1].toFixed(6) + '">' + (p[3] != null ? '<ele>' + p[3] + '</ele>' : '') + (p[2] ? '<time>' + iso(p[2]) + '</time>' : '') + '</trkpt>\n';
+    x += '</trkseg></trk>\n';
+  }
+  return x + '</gpx>\n';
+}
+async function saveFile(name, text){
+  const f = new File([text], name, {type:"application/gpx+xml"});
+  try{ if(navigator.canShare && navigator.canShare({files:[f]})){ await navigator.share({files:[f], title:name}); return; } }catch(e){ if(e && e.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(f); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+}
+const fname = s => String(s).replace(/[^\w\- ]+/g, "").trim().replace(/\s+/g, "-").slice(0, 40) || "track";
+
+// GPX in: waypoints become your markers (on this phone), tracks and routes become tracks
+const ICON_GUESS = [[/stand|ladder|tree ?stand/i, "🪜"], [/blind/i, "🛖"], [/cam(era)?\b|trail ?cam/i, "📷"], [/truck|park(ing)?|car\b/i, "🚗"], [/camp/i, "⛺"],
+  [/deer|buck|doe/i, "🦌"], [/water|spring|creek/i, "💧"], [/scrape|rub|track/i, "🐾"]];
+function importGPX(text){
+  const doc = new DOMParser().parseFromString(text, "application/xml");
+  if(doc.getElementsByTagName("parsererror").length) throw new Error("That file isn't a GPX file the app can read.");
+  const num = v => { const n = parseFloat(v); return isFinite(n) ? n : null; };
+  const nameOf = (el, d) => { const n = [...el.children].find(c => c.localName === "name"); return (n ? n.textContent : d).trim().slice(0, 60) || d; };
+  const pt = el => { const lat = num(el.getAttribute("lat")), lng = num(el.getAttribute("lon"));
+    if(lat == null || lng == null || Math.abs(lat) > 90 || Math.abs(lng) > 180) return null;
+    const e = [...el.children].find(c => c.localName === "ele"), t = [...el.children].find(c => c.localName === "time");
+    const tm = t ? Date.parse(t.textContent) : NaN;
+    return [+lat.toFixed(6), +lng.toFixed(6), isFinite(tm) ? tm : null, e && num(e.textContent) != null ? Math.round(num(e.textContent)) : null]; };
+  const all = tag => [...doc.getElementsByTagNameNS("*", tag)];
+  const wps = [], trs = [];
+  for(const w of all("wpt").slice(0, 2000)){ const p = pt(w); if(!p) continue;
+    let nm = nameOf(w, "Waypoint"), icon = "📍";
+    const ty = [...w.children].find(c => c.localName === "type"), tyk = ty && Object.keys(KIND).find(k => KIND[k] === ty.textContent.trim());
+    const lead = ICONS_ALL.find(i => nm.startsWith(i));
+    if(tyk) icon = tyk;
+    else if(lead){ icon = lead; nm = nm.slice(lead.length).trim() || nm; }
+    else { const g = ICON_GUESS.find(([re]) => re.test(nm)); if(g) icon = g[1]; }
+    wps.push({id:Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name:nm, icon, lat:p[0], lng:p[1], made:new Date().toLocaleString() + " (imported)"}); }
+  for(const t of all("trk").concat(all("rte")).slice(0, 50)){
+    const pts = [...t.getElementsByTagNameNS("*", t.localName === "trk" ? "trkpt" : "rtept")].slice(0, 20000).map(pt).filter(Boolean);
+    if(pts.length >= 2) trs.push({id:Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name:nameOf(t, "Imported track"), made:Date.now(), pts});
+  }
+  return {wps, trs};
+}
+const ICONS_ALL = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+// marker kinds, written as the waypoint's <type> so other apps keep them as text (most GPS units can't show emoji)
+const KIND = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🌽":"Bait pile","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
+function pickGPX(){
+  const inp = document.createElement("input"); inp.type = "file"; inp.accept = ".gpx,application/gpx+xml,application/xml,text/xml";
+  inp.onchange = async () => {
+    const f = inp.files && inp.files[0]; if(!f) return;
+    if(f.size > 8e6){ alert("That file is too big (over 8 MB)."); return; }
+    let r; try{ r = importGPX(await f.text()); }catch(e){ alert(e.message || "Couldn't read that file."); return; }
+    if(!r.wps.length && !r.trs.length){ alert("No waypoints or tracks found in that file."); return; }
+    if(r.wps.length){ const m = NSH.markers; m.push(...r.wps); saveMarkers(); drawMarkers(); }
+    if(r.trs.length){ const l = trLoad(); for(const t of r.trs){ l.unshift(t); shown[t.id] = true; }
+      if(trSave(l.slice(0, 50))){ try{ localStorage.setItem("huntTracksShown", JSON.stringify(shown)); }catch(e){} } drawTracks();
+      const b = L.latLngBounds(r.trs.flatMap(t => t.pts.map(p => [p[0], p[1]]))); if(b.isValid()) map.fitBounds(b, {padding:[30, 30]}); }
+    openTracks("Added " + [r.trs.length ? r.trs.length + (r.trs.length === 1 ? " track" : " tracks") : "", r.wps.length ? r.wps.length + (r.wps.length === 1 ? " marker" : " markers") : ""].filter(Boolean).join(" and ") + " from " + f.name + ".");
+  };
+  inp.click();
+}
+function openTracks(msg){
+  if(typeof setPanel === "function") setPanel("");
+  sheet.dataset.mode = "tracks"; sheet.hidden = false;
+  const l = trLoad();
+  let h = '<h2>Tracks and GPX <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>';
+  if(msg) h += '<p class="note"><b>' + esc(msg) + '</b></p>';
+  h += '<div class="row"><button id="trRec" class="primary">' + (rec ? "Show recording" : "Record a track") + '</button><button id="trImp">Import GPX</button></div>';
+  h += '<div class="row"><button id="trAll"' + (l.length || NSH.markers.length ? '' : ' disabled') + '>Export all as GPX</button></div>';
+  h += '<p class="note">Keep the app open while recording: phones stop GPS when it\u2019s in the background. GPX works with Garmin, onX, Gaia and most mapping apps. Export all includes your markers.</p>';
+  if(!l.length) h += '<p class="note">No saved tracks yet.</p>';
+  else h += '<ul class="mlist trl">' + l.map(t => '<li data-id="' + esc(t.id) + '"><span class="nm">' + esc(t.name) + '<small>' + esc(new Date(t.made).toLocaleDateString([], {month:"short", day:"numeric", year:"numeric"})) + ' · ' + esc(fmtLen(pathLen(t.pts))) + '</small></span>' +
+    '<span class="tb"><button data-a="show">' + (shown[t.id] ? "Hide" : "Show") + '</button><button data-a="gpx">GPX</button><button data-a="ren" aria-label="Rename">✎</button><button data-a="del" class="danger" aria-label="Delete">🗑</button></span></li>').join("") + '</ul>';
+  sheet.innerHTML = h;
+  const q = s => sheet.querySelector(s);
+  q("#shClose").onclick = closeSheet;
+  q("#trRec").onclick = recStart;
+  q("#trImp").onclick = pickGPX;
+  q("#trAll").onclick = () => saveFile("ns-hunting-" + new Date().toISOString().slice(0, 10) + ".gpx", gpx(trLoad(), NSH.markers));
+  sheet.querySelectorAll(".trl li").forEach(li => li.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+    const all = trLoad(), t = all.find(x => x.id === li.dataset.id); if(!t) return;
+    const a = b.dataset.a;
+    if(a === "show"){ shown[t.id] = !shown[t.id]; try{ localStorage.setItem("huntTracksShown", JSON.stringify(shown)); }catch(e){} drawTracks();
+      if(shown[t.id]){ const bb = L.latLngBounds(t.pts.map(p => [p[0], p[1]])); if(bb.isValid()) map.fitBounds(bb, {padding:[30, 30]}); } openTracks(); }
+    if(a === "gpx") saveFile(fname(t.name) + ".gpx", gpx([t], []));
+    if(a === "ren"){ const n = prompt("Track name", t.name); if(n && n.trim()){ t.name = n.trim().slice(0, 60); trSave(all); drawTracks(); openTracks(); } }
+    if(a === "del"){ if(b.dataset.sure){ trSave(all.filter(x => x.id !== t.id)); delete shown[t.id]; drawTracks(); openTracks(); } else { b.dataset.sure = "1"; b.textContent = "Delete?"; } }
+  }));
+}
+H.openTracks = openTracks; H.gpx = gpx; H.importGPX = importGPX;
+drawTracks(); if(rec) recDraw();
+H.addTool({id:"tracks", ic:"🥾", t:"Tracks and GPX", d: () => rec ? "Recording now" : "Record where you walk; import and export GPX (Garmin, onX)", run:openTracks});
 
 if(typeof sunTick === "function") sunTick();
 })();

@@ -452,7 +452,7 @@ fetch("deer.geojson").then(r => r.json()).then(data => {
     if(!spot) continue;
     const lab = L.marker([spot[1], spot[0]], {keyboard:false, zIndexOffset:500,
       icon: L.divIcon({className:"", html:'<span class="deerlab">Zone ' + Number(z) + '</span>', iconSize:[0,0]})}).addTo(deerLayer);
-    lab.on("click", ev => { L.DomEvent.stop(ev); highlightZone(Number(z)); });
+    lab.on("click", ev => { L.DomEvent.stop(ev); if(window.NSHunt && NSHunt.onMapClick && NSHunt.onMapClick(ev)) return; highlightZone(Number(z)); });
   }
   applyLayer("deer");
   if(last) check(last[0], last[1], "You're");
@@ -916,6 +916,7 @@ function onPos(p){
   const ll = [p.coords.latitude, p.coords.longitude];
   const first = !last; last = ll;
   lastFix = {acc:p.coords.accuracy, alt:p.coords.altitude, altAcc:p.coords.altitudeAccuracy, spd:p.coords.speed, t:Date.now()};
+  if(typeof huntOnFix === "function") huntOnFix(ll, lastFix);   // track recording (hunt.js)
   if(!me){
     acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
     me = L.circleMarker(ll, {radius:10, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1}).addTo(map);
