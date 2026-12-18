@@ -4,7 +4,8 @@
    "n": "New Brunswick",
    "built": "2026-12-18",
    "files": {
-    "protected": 4710481,
+    "outline": 101171,
+    "protected": 4588971,
     "reserves": 68950,
     "crown": 11042424,
     "zones": 582688,
@@ -21,7 +22,8 @@
    "n": "Prince Edward Island",
    "built": "2026-12-18",
    "files": {
-    "protected": 570964,
+    "outline": 46449,
+    "protected": 546969,
     "reserves": 2962
    },
    "credits": [
@@ -32,5 +34,5 @@
   }
  },
  "ver": "20261218a",
- "canada": 2363415
+ "canada": 454038
 }
