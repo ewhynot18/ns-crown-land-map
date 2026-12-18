@@ -2,6 +2,10 @@
 // Stores each party's markers forever, so a party's map survives even if everyone leaves.
 // Marker contents are encrypted on the phones with the party code; this worker only ever
 // sees an opaque blob plus a random id and a timestamp, so it can't read anything.
+// Membership: phones also send X-Party-Key, a second secret worked out from the party code (never the code itself).
+// The first phone to send one for a party registers it (only its SHA-256 is kept); from then on reads and writes
+// for that party need it, so knowing a party's id alone gets nothing. Parties no updated phone has reached yet
+// still work without it, so older copies of the app keep syncing until they update.
 //
 //   GET  /m/<topic>          -> {"e": {"<id>": {"t": <ms>, "b": "<blob>"}, ...}}
 //   POST /m/<topic>  body    -> {"e": [{"id": "...", "t": <ms>, "b": "<blob>"}, ...]}  (newest wins per id)
@@ -17,6 +21,24 @@ const MAX_ENTRIES = 3000;         // per party
 const MAX_BLOB = 4000;            // per marker
 // What the app's seal() produces: base64 12-byte IV, a dot, base64 AES-GCM ciphertext (16-byte tag minimum).
 const BLOB = /^[A-Za-z0-9+/]{16}\.[A-Za-z0-9+/]{22,}={0,2}$/;
+const PKEY = /^[A-Za-z0-9_-]{43}$/;   // 32 bytes, base64url, no padding
+
+async function sha256hex(s){
+  const h = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(h), b => b.toString(16).padStart(2, "0")).join("");
+}
+// Same length every time, so the answer can't be guessed a character at a time.
+function same(a, b){
+  if(typeof a !== "string" || typeof b !== "string" || a.length !== b.length) return false;
+  let d = 0; for(let i = 0; i < a.length; i++) d |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return d === 0;
+}
+// null: no key sent; false: a key was sent but it's malformed; otherwise the key's hash.
+async function partyKey(req){
+  const k = req.headers.get("X-Party-Key");
+  if(k == null || k === "") return null;
+  return PKEY.test(k) ? sha256hex(k) : false;
+}
 const T_MIN = 1577836800000;      // 2020-01-01: older timestamps can't come from the app
 const T_SKEW = 24 * 3600 * 1000;  // allow phones whose clocks run up to a day fast
 
@@ -84,7 +106,7 @@ function cors(req){
   return {
     "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(o) ? o : ALLOWED_ORIGINS[0],
     "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type",
+    "Access-Control-Allow-Headers": "Content-Type, X-Party-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -100,9 +122,15 @@ export default {
     if(!m || !TOPIC.test(m[1])) return json(req, {error: "not found"}, 404);
     const key = "p:" + m[1];
 
+    const nope = () => json(req, {error: "not a member"}, 403);
+
     if(req.method === "GET"){
       if(await limited(env.READ_LIMIT, req, "r")) return json(req, {error: "slow down"}, 429);
+      const pk = await partyKey(req);
+      if(pk === false) return nope();
       const cur = await env.MARKERS.get(key, "json");
+      if(cur && cur.v){ if(!pk || !same(pk, cur.v)) return nope(); }
+      else if(cur && pk){ cur.v = pk; await env.MARKERS.put(key, JSON.stringify(cur)); }   // first updated phone registers the party
       return json(req, {e: (cur && cur.e) || {}});
     }
 
@@ -119,8 +147,12 @@ export default {
       const valid = incoming.slice(0, 500).filter(x => x && ID.test(x.id || "") && Number.isFinite(x.t) && x.t > T_MIN && x.t < now + T_SKEW
         && typeof x.b === "string" && x.b.length <= MAX_BLOB && BLOB.test(x.b));
       if(!valid.length) return json(req, {error: "nothing valid"}, 400);
+      const pk = await partyKey(req);
+      if(pk === false) return nope();
       const cur = (await env.MARKERS.get(key, "json")) || {e: {}};
       let changed = false;
+      if(cur.v){ if(!pk || !same(pk, cur.v)) return nope(); }
+      else if(pk){ cur.v = pk; changed = true; }
       for(const x of valid){
         const old = cur.e[x.id];
         if(old && old.t >= x.t) continue;

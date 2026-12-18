@@ -24,3 +24,7 @@ simple = { limit = 120, period = 60 }
 name = "WX_LIMIT"
 namespace_id = "1003"
 simple = { limit = 60, period = 60 }
+
+# No request logs: party ids and weather boxes stay out of Cloudflare's log storage.
+[observability]
+enabled = false
