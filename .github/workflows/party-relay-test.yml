@@ -32,3 +32,9 @@ jobs:
           store=$(jq -r .store config.json)
           case "$SECS" in ''|*[!0-9]*) SECS=240;; esac
           node tools/partybot.mjs "$CODE" "$store" "$SECS"
+      - name: Open the relay from the live app in a real Chrome
+        env:
+          CODE: ${{ inputs.code }}
+        run: |
+          store=$(jq -r .store config.json)
+          node tools/chromecheck.mjs "$CODE" "$store" "https://ns-crown-land.nscl-f057734a.workers.dev/"
