@@ -1,0 +1,39 @@
+# Manual check: a real Chrome acts as a friend's phone at a given spot (or with location blocked),
+# opens the live app, joins a throwaway test party by code, and the log shows what that phone sends
+# to the party relay and any errors in the page. Use a throwaway test party's code only.
+name: Test a phone joining a party
+
+on:
+  workflow_dispatch:
+    inputs:
+      code:
+        description: "Code of a throwaway test party"
+        required: true
+      where:
+        description: "lat,lng of the test phone, or deny for location blocked"
+        default: "46.81,-71.21"
+      seconds:
+        description: "How long the phone stays after joining"
+        default: "45"
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Join as a phone and watch what it sends
+        env:
+          CODE: ${{ inputs.code }}
+          WHERE: ${{ inputs.where }}
+          SECS: ${{ inputs.seconds }}
+        run: |
+          store=$(jq -r .store config.json)
+          case "$SECS" in ''|*[!0-9]*) SECS=45;; esac
+          case "$WHERE" in deny|-?[0-9]*.[0-9]*,-?[0-9]*.[0-9]*) ;; *) WHERE=deny;; esac
+          node tools/phonecheck.mjs "$CODE" "$store" "https://ns-crown-land.nscl-f057734a.workers.dev/" "$WHERE" "$SECS"
