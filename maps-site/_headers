@@ -1,0 +1,8 @@
+# Street map parts for NS Hunting (OpenStreetMap data via Protomaps). Public map data, readable by the app from any page.
+/*
+  Access-Control-Allow-Origin: *
+  X-Content-Type-Options: nosniff
+/v/*
+  Cache-Control: public, max-age=31536000, immutable
+/maps.json
+  Cache-Control: no-cache

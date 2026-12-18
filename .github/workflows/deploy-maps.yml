@@ -1,0 +1,65 @@
+# Builds province street maps from the Protomaps planet build and publishes them to their own free
+# static Cloudflare worker (ns-hunting-maps). Same CLOUDFLARE_API_TOKEN as the app. Regions: tools/maps-args.txt.
+name: Deploy province street maps
+
+on:
+  push:
+    paths: ["tools/build-maps.sh", "tools/maps-args.txt", "maps-site/**", ".github/workflows/deploy-maps.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-maps
+  cancel-in-progress: false
+
+jobs:
+  maps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      PMTILES_VERSION: "1.31.2"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Get the pmtiles tool (official Protomaps release, checksum-verified)
+        run: |
+          set -euo pipefail
+          base="https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}"
+          f="go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSLO "$base/$f"
+          curl -fsSL "$base/checksums.txt" -o checksums.txt
+          grep " $f\$" checksums.txt | sha256sum -c -
+          sha256sum "$f"
+          tar xzf "$f" pmtiles
+          ./pmtiles version
+
+      - name: Find the account
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            acct=$(curl -fsS -H "Authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts?per_page=5" | jq -r '.result[0].id // empty')
+            [ -n "$acct" ] || { echo "::error::The token can't see a Cloudflare account."; exit 1; }
+            echo "CLOUDFLARE_ACCOUNT_ID=$acct" >> "$GITHUB_ENV"
+          fi
+
+      - name: Build the maps
+        run: tools/build-maps.sh
+
+      - name: Deploy
+        run: |
+          set -euo pipefail
+          npx --yes wrangler@4.168.0 deploy --config maps-site/wrangler.toml 2>&1 | tee deploy.log
+          url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -n1)
+          echo "Maps address: $url"
+          sleep 15
+          curl -fsS "$url/maps.json" | head -c 600; echo
+          p=$(jq -r 'to_entries[0].value.path' mapsdist/maps.json)
+          curl -fsS -D - -o /dev/null "$url/${p}0" | grep -iE "^(HTTP|content-length|access-control|cache-control)"

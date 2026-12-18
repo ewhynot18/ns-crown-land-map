@@ -1,0 +1,8 @@
+# Street maps for provinces other than Nova Scotia (NS's map ships with the app). Static files only,
+# on Cloudflare's free Workers plan: no script, no bills. Deployed by .github/workflows/deploy-maps.yml.
+name = "ns-hunting-maps"
+compatibility_date = "2026-11-01"
+workers_dev = true
+
+[assets]
+directory = "../mapsdist"
