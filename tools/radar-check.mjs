@@ -69,7 +69,7 @@ if(MODE === "explore"){
 // ---- the app's own code ----
 const src = fs.readFileSync(new URL("../hunt.js", import.meta.url), "utf8");
 const code = src.slice(src.indexOf("// nowcast:start"), src.indexOf("// nowcast:end"));
-const api = new Function(code + "\nreturn {nowcast, radarPx, isWet};")();
+const api = new Function(code + "\nreturn {nowcast, radarPx, huBox};")();
 const SPOTS = [["Bridgewater", 44.38, -64.52], ["Truro", 45.36, -63.28], ["Sydney", 46.14, -60.19], ["Yarmouth", 43.84, -66.12], ["Antigonish", 45.62, -61.99]];
 const {times} = await get(BASE + "/radar?l=RRAI&list=1", "json");
 const t1 = times[times.length - 1], want = Date.parse(t1 + ":00Z") - 30 * 60000;
@@ -77,7 +77,7 @@ const t0 = times.reduce((b, t) => Math.abs(Date.parse(t + ":00Z") - want) < Math
 const dt = (Date.parse(t1 + ":00Z") - Date.parse(t0 + ":00Z")) / 60000;
 console.log("frames", t0, t1, dt + " min apart");
 for(const [name, lat, lng] of SPOTS){
-  const box = api.radarBox(lat, lng);
+  const box = api.huBox(lat, lng);
   const a = await frame("RRAI", box, t0), b = await frame("RRAI", box, t1);
   const p = api.radarPx(box, b.w, b.h, lat, lng);
   const t = performance.now();
