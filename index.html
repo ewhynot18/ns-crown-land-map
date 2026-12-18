@@ -301,6 +301,17 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .sheet .phelp summary{cursor:pointer;font-size:13px;font-weight:600;color:#1a73e8;padding:6px 0}
 .sheet .phelp p{margin:2px 0 6px;font-size:13px;line-height:1.45;color:#5b6870}
 .sheet .pleave{display:block;width:100%;min-height:46px;margin:14px 0 2px;border-radius:var(--r);background:#fff;color:var(--danger);border:1px solid #f0c4c4;box-shadow:none}
+/* ---- hunting tools (hunt.js) ---- */
+.windchip.warnchip{background:#c2410c}
+#sunChip{cursor:pointer}
+.alert.rep{background:#ecfdf5;border-left-color:#15803d;cursor:pointer}
+.sheet p.big{font:700 22px system-ui,sans-serif;margin:0 0 4px}
+.sheet a.btnlink{flex:1 1 140px;display:flex;align-items:center;justify-content:center;min-height:44px;border:1px solid var(--line);border-radius:var(--r);color:#13242e;font:600 15px system-ui,sans-serif;text-decoration:none;background:#fff}
+.sheet a.btnlink.primary{background:#13242e;color:#fff;border-color:#13242e}
+.sheet .credits a{color:#1a73e8}
+.mlist.tools li{padding:0;border-top:1px solid #edf0f2}
+.mlist.tools button.toolbtn{display:flex;align-items:center;gap:10px;width:100%;min-height:58px;border:0;border-radius:0;background:none;box-shadow:none;text-align:left;padding:6px 2px;font:600 15px system-ui,sans-serif}
+.mlist.tools .nm small{font-weight:400}
 </style>
 </head>
 <body>
@@ -426,6 +437,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
   <button id="mk"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22s7-7.2 7-12.5A7 7 0 0 0 5 9.5C5 14.8 12 22 12 22zM12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z"/></svg><span>Markers</span></button>
   <button id="party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16.5 11a3 3 0 1 0 0-6M18 14c2.4.5 4 2.5 4 5"/></svg><span>Party</span></button>
   <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Offline</span></button>
+  <button id="toolsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z"/></svg><span>Tools</span></button>
   <button id="gameBtn" aria-label="No deer? Play Oh Deer!"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-1.9 0-3.3-3-3.3-5.8 0-2 1.4-3.4 3.3-3.4s3.3 1.4 3.3 3.4C15.3 18 13.9 21 12 21zM9.3 12.6 5.5 11.8M14.7 12.6l3.8-.8M9.6 11.4 6.8 7.6M6.8 7.6 4.3 8.2M6.8 7.6 6.6 4.4M14.4 11.4l2.8-3.8M17.2 7.6l2.5.6M17.2 7.6l.2-3.2"/><path d="M10.8 15.4h.01M13.2 15.4h.01" stroke-width="2.4"/></svg><span>No deer?</span></button>
 </nav>
 
@@ -434,6 +446,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 <script src="vendor/pmtiles.js"></script>
 <script src="vendor/protomaps-leaflet.js"></script>
 <script src="app.js"></script>
+<script src="hunt.js"></script>
 <script src="game.js"></script>
 </body>
 </html>

@@ -678,6 +678,7 @@ function openSheet(mode, arg){
       if(share && share.checked) party.addMarker(m);
       else { markers.push(m); saveMarkers(); }
       drawMarkers();
+      if(typeof huntMarkerAdded === "function") huntMarkerAdded(m);
       if(go) goTo(m.id); else closeSheet();
     };
     sheet.querySelector("#mSave").onclick = () => save(false);
@@ -1867,6 +1868,8 @@ function sunTimes(ms, lat, lng){
 const sunChip = document.getElementById("sunChip");
 function sunTick(){
   const c = last || (() => { const m = map.getCenter(); return [m.lat, m.lng]; })();
+  // in Nova Scotia the chip counts down legal shooting hours instead (hunt.js)
+  if(typeof legalChip === "function" && legalChip(c)) return;
   const now = Date.now(), t = sunTimes(now, c[0], c[1]);
   if(!t){ sunChip.hidden = true; return; }
   const span = ms => { const m = Math.max(0, Math.round(ms / 60000)); return m >= 60 ? Math.floor(m / 60) + "h " + (m % 60) + "m" : m + "m"; };
@@ -1887,6 +1890,7 @@ const TOUR = [
   {el:"mk", t:"Markers", d:"Press and hold the map to drop a marker, like your stand or the truck. Pick one here and an arrow points you back to it."},
   {el:"party", t:"Hunting party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
   {el:"aimBtn", t:"Shooting direction", d:"Set the direction you're shooting so your party sees your lane on the map. You get a warning if someone is in it, or if you walk into theirs."},
+  {el:"toolsBtn", t:"Tools", d:"Today's legal shooting hours and open seasons for where you stand, and the other hunting tools."},
   {el:"dl", t:"Offline", d:"Save the map before you head out, so it still works with no cell signal."},
   {el:"gameBtn", t:"No deer?", d:"Play Oh Deer! while you wait."}
 ];
@@ -1962,4 +1966,8 @@ const again = document.getElementById("tourAgain");
 if(again) again.onclick = () => startTour();
 if(firstRun) startTour(showDisclaimer);
 }
+// read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
+var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers,
+  get last(){ return last; }, get lastFix(){ return lastFix; }, get layerOn(){ return layerOn; },
+  get markers(){ return markers; }, set markers(v){ markers = v; }};
 }
