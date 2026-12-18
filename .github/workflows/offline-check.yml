@@ -1,0 +1,32 @@
+# Opens the live app in a real Chrome and saves Nova Scotia and PEI offline twice, printing what each province's line says.
+name: Check offline saving in the live app
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Nova Scotia's layer files download whole
+        run: |
+          u="https://ns-crown-land.nscl-f057734a.workers.dev"
+          for f in crown.geojson protected.geojson deer.geojson gold.geojson canoe.geojson prov/index.json prov/canada.geojson; do
+            curl -sS -o got -w "$f: HTTP %{http_code}, %{size_download} bytes (repo $(stat -c %s $f))\n" "$u/$f" || echo "$f: curl failed"
+            curl -sSI "$u/$f" | grep -iE "^(content-length|content-encoding|content-type):" | tr -d '\r' | sed 's/^/   /'
+          done
+      - name: Save offline in Chrome
+        run: node tools/offline-chrome.mjs "https://ns-crown-land.nscl-f057734a.workers.dev/"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: offline-screens
+          path: "*.png"
+          retention-days: 3
