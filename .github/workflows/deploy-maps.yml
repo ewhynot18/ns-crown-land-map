@@ -1,10 +1,11 @@
-# Builds province street maps from the Protomaps planet build and publishes them to their own free
-# static Cloudflare worker (ns-hunting-maps). Same CLOUDFLARE_API_TOKEN as the app. Regions: tools/maps-args.txt.
+# Builds province street maps from the Protomaps planet build and publishes them to three free static Cloudflare
+# workers (ns-hunting-maps, -2, -3; a free worker holds up to 20,000 files). Same CLOUDFLARE_API_TOKEN as the app.
+# Regions, zooms and which worker holds each: tools/maps-regions.sh.
 name: Deploy province street maps
 
 on:
   push:
-    paths: ["tools/build-maps.sh", "tools/maps-args.txt", "maps-site/**", ".github/workflows/deploy-maps.yml"]
+    paths: ["tools/build-maps.sh", "tools/maps-regions.sh", "maps-site/**", ".github/workflows/deploy-maps.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,6 +17,10 @@ concurrency:
 
 jobs:
   maps:
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [1, 2, 3]
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -50,15 +55,20 @@ jobs:
           fi
 
       - name: Build the maps
-        run: tools/build-maps.sh
+        run: tools/build-maps.sh ${{ matrix.group }}
 
       - name: Deploy
         run: |
           set -euo pipefail
-          npx --yes wrangler@4.168.0 deploy --config maps-site/wrangler.toml 2>&1 | tee deploy.log
+          source tools/maps-regions.sh
+          name=${WORKER[${{ matrix.group }}]}
+          # one config per worker, same static-only settings as maps-site/wrangler.toml
+          sed -e "s/^name = .*/name = \"$name\"/" -e "s#^directory = .*#directory = \"../mapsdist-${{ matrix.group }}\"#" maps-site/wrangler.toml > maps-site/wrangler-${{ matrix.group }}.toml
+          cat maps-site/wrangler-${{ matrix.group }}.toml
+          npx --yes wrangler@4.168.0 deploy --config maps-site/wrangler-${{ matrix.group }}.toml 2>&1 | tee deploy.log
           url=$(grep -oE 'https://[a-zA-Z0-9.-]+\.workers\.dev' deploy.log | head -n1)
           echo "Maps address: $url"
           sleep 15
           curl -fsS "$url/maps.json" | head -c 600; echo
-          p=$(jq -r 'to_entries[0].value.path' mapsdist/maps.json)
+          p=$(jq -r 'to_entries[0].value.path' mapsdist-${{ matrix.group }}/maps.json)
           curl -fsS -D - -o /dev/null "$url/${p}0" | grep -iE "^(HTTP|content-length|access-control|cache-control)"

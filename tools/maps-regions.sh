@@ -17,3 +17,9 @@ declare -A BBOX=(
 declare -A NAME=( [nb]="New Brunswick" [pe]="Prince Edward Island" [nl]="Newfoundland and Labrador" [qc]="Quebec"
   [on]="Ontario" [mb]="Manitoba" [sk]="Saskatchewan" [ab]="Alberta" [bc]="British Columbia" [yt]="Yukon"
   [nt]="Northwest Territories" [nu]="Nunavut" )
+# Most detailed zoom kept: 14 shows every track and trail; the biggest areas stop a level or more earlier so
+# each map stays small enough to save on a phone (the map still zooms in, just with less detail).
+declare -A ZOOM=( [nb]=14 [pe]=14 [nl]=14 [qc]=13 [on]=13 [mb]=14 [sk]=14 [ab]=14 [bc]=14 [yt]=14 [nt]=12 [nu]=11 )
+# Which free map worker holds each map. A free worker takes at most 20,000 files, so the maps are spread over three.
+declare -A GROUP=( [nb]=1 [pe]=1 [nl]=1 [qc]=1 [mb]=1 [on]=2 [sk]=2 [ab]=2 [bc]=2 [yt]=3 [nt]=3 [nu]=3 )
+declare -A WORKER=( [1]="ns-hunting-maps" [2]="ns-hunting-maps-2" [3]="ns-hunting-maps-3" )
