@@ -1,4 +1,4 @@
-# Manual check: a real Chrome acts as a friend's phone at a given spot (or with location blocked),
+# Manual check: two real Chromes act as two phones (yours and a friend's) at a given spot (or with location blocked),
 # opens the live app, joins a throwaway test party by code, and the log shows what that phone sends
 # to the party relay and any errors in the page. Use a throwaway test party's code only.
 name: Test a phone joining a party
@@ -10,8 +10,8 @@ on:
         description: "Code of a throwaway test party"
         required: true
       where:
-        description: "lat,lng of the test phone, or deny for location blocked"
-        default: "46.81,-71.21"
+        description: "Spots of the two test phones, first;second (each lat,lng or deny)"
+        default: "44.38,-64.52;46.81,-71.21"
       seconds:
         description: "How long the phone stays after joining"
         default: "45"
@@ -35,5 +35,5 @@ jobs:
         run: |
           store=$(jq -r .store config.json)
           case "$SECS" in ''|*[!0-9]*) SECS=45;; esac
-          case "$WHERE" in deny|-?[0-9]*.[0-9]*,-?[0-9]*.[0-9]*) ;; *) WHERE=deny;; esac
+          case "$WHERE" in ''|*[!0-9.,\;denyDENY-]*) WHERE="44.38,-64.52;46.81,-71.21";; esac
           node tools/phonecheck.mjs "$CODE" "$store" "https://ns-crown-land.nscl-f057734a.workers.dev/" "$WHERE" "$SECS"
