@@ -2398,6 +2398,14 @@ if("serviceWorker" in navigator){
     reg.update().catch(() => {});
     document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") reg.update().catch(() => {}); });
   }).catch(() => {});
+  // satellite tiles: ask the service worker to refresh the ones that are 12+ hours old (it skips if it ran in the last 10 minutes)
+  if(ESRI_KEY){
+    const sweep = () => { const sw = navigator.serviceWorker.controller; if(sw && navigator.onLine !== false) sw.postMessage({type:"esri-sweep"}); };
+    setTimeout(sweep, 20000);
+    setInterval(sweep, 30 * 60e3);
+    addEventListener("online", sweep);
+    document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible") sweep(); });
+  }
 }
 
 // ---- Warnings (on screen only: no sound or vibration, so nothing spooks deer) ----
