@@ -1,7 +1,7 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v87";
+const APP = "crown-app-v88";
 const TILES = "crown-tiles-v1";
 // Satellite (Esri) tiles live in their own cache with their own rules, set by Esri's terms and its 24-hour cache time:
 // each is refreshed once it's 12 hours old and there's signal, never kept past 24 hours while the phone can fetch it again,

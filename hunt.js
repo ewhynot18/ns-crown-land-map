@@ -1080,6 +1080,152 @@ H.applyLayer = (k, sync) => {
 H.radar = rd;
 radarApply();
 
+// ----- rain and snow heads-up: a small banner when the radar shows rain or snow heading for your spot -----
+// Uses your GPS spot only (no banner from the middle of the map). Every 10 minutes while the app is open it compares
+// the newest radar picture with the one about 30 minutes older (same 2-degree box as the radar layer), works out
+// which way and how fast the weather is moving, and looks upwind of you for up to 90 minutes.
+// nowcast:start
+// Radar box for a spot: about a degree of latitude and a degree and a half of longitude around it, snapped to 2 degrees.
+function huBox(lat, lng){
+  const s = Math.floor((lat - 1) / 2) * 2, n = Math.ceil((lat + 1) / 2) * 2, w = Math.floor((lng - 1.5) / 2) * 2, e = Math.ceil((lng + 1.5) / 2) * 2;
+  return {s, w, n, e};
+}
+// where a spot falls on that box's radar picture (web mercator, w x h pixels), and kilometres per pixel there
+function radarPx(box, w, h, lat, lng){
+  const Y = la => Math.log(Math.tan((90 + la) * Math.PI / 360));
+  return {x:(lng - box.w) / (box.e - box.w) * w, y:(Y(box.n) - Y(lat)) / (Y(box.n) - Y(box.s)) * h,
+    km:(box.e - box.w) / w * 111.32 * Math.cos(lat * Math.PI / 180)};
+}
+// any coloured radar pixel counts as rain or snow
+const isWet = (px, i) => px[i + 3] > 40;
+// a and b: RGBA pixels of two radar pictures of the same box (w x h), a taken dtMin minutes before b. (ux, uy): your
+// pixel; km: kilometres per pixel. Returns {now, eta, kmh, from, km} (eta: minutes after picture b; null if nothing is
+// coming), or {now, eta:null, unsure:true} when there's too little on the radar to tell which way it moves.
+function nowcast(a, b, w, h, ux, uy, km, dtMin){
+  const C = 2, gw = Math.floor(w / C), gh = Math.floor(h / C), ck = km * C;   // 2 x 2 pixel cells, about 2 km
+  const grid = px => {
+    const g = new Uint8Array(gw * gh);
+    for(let y = 0; y < gh; y++) for(let x = 0; x < gw; x++){
+      let n = 0;
+      for(let j = 0; j < C; j++) for(let i = 0; i < C; i++) if(isWet(px, ((y * C + j) * w + x * C + i) * 4)) n++;
+      g[y * gw + x] = n * 2 >= C * C ? 1 : 0;
+    }
+    return g;
+  };
+  const A = grid(a), B = grid(b), cx = ux / C, cy = uy / C;
+  // share of wet cells within r cells of (x, y)
+  const wetNear = (g, x, y, r) => {
+    let n = 0, wet = 0;
+    for(let j = -r; j <= r; j++) for(let i = -r; i <= r; i++){
+      if(i * i + j * j > r * r) continue;
+      const X = Math.round(x + i), Yy = Math.round(y + j);
+      if(X < 0 || Yy < 0 || X >= gw || Yy >= gh) continue;
+      n++; wet += g[Yy * gw + X];
+    }
+    return n ? wet / n : 0;
+  };
+  const now = wetNear(B, cx, cy, 2) >= 0.3;
+  // which way it moves: the shift that best lines up the older picture's wet cells with the newer one's,
+  // looking within about 100 km of you, at speeds up to about 110 km/h
+  const R = Math.round(100 / ck), S = Math.ceil(dtMin * 110 / 60 / ck);
+  const x0 = Math.max(0, Math.round(cx - R)), x1 = Math.min(gw - 1, Math.round(cx + R)), y0 = Math.max(0, Math.round(cy - R)), y1 = Math.min(gh - 1, Math.round(cy + R));
+  const sat = new Int32Array((gw + 1) * (gh + 1));   // running totals of B, to count B's wet cells in any rectangle
+  for(let y = 0; y < gh; y++) for(let x = 0; x < gw; x++) sat[(y + 1) * (gw + 1) + x + 1] = B[y * gw + x] + sat[y * (gw + 1) + x + 1] + sat[(y + 1) * (gw + 1) + x] - sat[y * (gw + 1) + x];
+  const inB = (X0, Y0, X1, Y1) => { X0 = Math.max(0, X0); Y0 = Math.max(0, Y0); X1 = Math.min(gw - 1, X1); Y1 = Math.min(gh - 1, Y1);
+    return X1 < X0 || Y1 < Y0 ? 0 : sat[(Y1 + 1) * (gw + 1) + X1 + 1] - sat[Y0 * (gw + 1) + X1 + 1] - sat[(Y1 + 1) * (gw + 1) + X0] + sat[Y0 * (gw + 1) + X0]; };
+  const wetA = [];
+  for(let y = y0; y <= y1; y++) for(let x = x0; x <= x1; x++) if(A[y * gw + x]) wetA.push(x, y);
+  const nA = wetA.length / 2, nB = inB(x0, y0, x1, y1);
+  if(nA < 25 || nB < 25) return {now, eta:null, unsure:true};
+  let best = -1, bx = 0, by = 0;
+  for(let dy = -S; dy <= S; dy++) for(let dx = -S; dx <= S; dx++){
+    let hit = 0;
+    for(let k = 0; k < wetA.length; k += 2){ const X = wetA[k] + dx, Yy = wetA[k + 1] + dy; if(X >= 0 && Yy >= 0 && X < gw && Yy < gh) hit += B[Yy * gw + X]; }
+    const iou = hit / (nA + inB(x0 + dx, y0 + dy, x1 + dx, y1 + dy) - hit) - 0.0004 * Math.hypot(dx, dy);
+    if(iou > best){ best = iou; bx = dx; by = dy; }
+  }
+  if(best < 0.25) return {now, eta:null, unsure:true};
+  const vx = bx / dtMin, vy = by / dtMin, kmh = Math.hypot(bx, by) * ck / dtMin * 60;
+  const from = (Math.atan2(-bx, by) * 180 / Math.PI + 360) % 360;   // compass direction it comes from
+  if(now || kmh < 5) return {now, eta:null, kmh, from};
+  // look upwind of you: what's there now and was there, a step further back, in the older picture, gets here in tau minutes
+  for(let tau = 3; tau <= 90; tau += 3){
+    const px = cx - vx * tau, py = cy - vy * tau;
+    if(px < 0 || py < 0 || px >= gw || py >= gh) break;
+    if(wetNear(B, px, py, 2) >= 0.3 && wetNear(A, px - bx, py - by, 3) >= 0.2) return {now, eta:tau, kmh, from, km:kmh * tau / 60};
+  }
+  return {now, eta:null, kmh, from};
+}
+// nowcast:end
+const HU_KEY = "huntWxWarn", HU_HIDE = "huntWxWarnHide";
+const hu = {on:true, el:null, at:0, tried:0, busy:false, res:null, hideTill:0};
+try{ hu.on = localStorage.getItem(HU_KEY) !== "0"; hu.hideTill = +localStorage.getItem(HU_HIDE) || 0; }catch(e){}
+const DIR_WORDS = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+async function pixelsOf(url){
+  const img = new Image(); img.src = url; await img.decode();
+  const c = document.createElement("canvas"); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  const g = c.getContext("2d", {willReadFrequently:true}); g.drawImage(img, 0, 0);
+  return g.getImageData(0, 0, c.width, c.height);
+}
+function huShow(r){
+  const now = Date.now(), arr = r && r.eta != null ? r.t1 + r.eta * 60000 : 0;
+  if(!hu.on || !arr || r.now || arr < now - 5 * 60000 || hu.hideTill > now){ if(hu.el){ hu.el.remove(); hu.el = null; } return; }
+  if(!hu.el){
+    hu.el = document.createElement("div"); hu.el.className = "alert wx"; hu.el.setAttribute("role", "button");
+    hu.el.innerHTML = '<b></b><small></small><button class="ax" aria-label="Dismiss">×</button>';
+    hu.el.querySelector(".ax").onclick = ev => {
+      ev.stopPropagation(); hu.hideTill = (hu.res && hu.res.t1 ? hu.res.t1 + ((hu.res.eta || 0) + 60) * 60000 : Date.now() + 2 * HOUR);
+      try{ localStorage.setItem(HU_HIDE, String(hu.hideTill)); }catch(e){} huShow(null);
+    };
+    hu.el.onclick = () => { NSH.layerOn.radar = true; H.applyLayer("radar", true); openWeather(); };
+    NSH.alertBox.append(hu.el);
+  }
+  const mins = Math.max(0, Math.round((arr - now) / 300000) * 5), ic = r.kind === "Rain" ? "🌧️" : "🌨️";
+  hu.el.querySelector("b").textContent = ic + " " + r.kind + " heading your way";
+  hu.el.querySelector("small").textContent = "On the radar about " + Math.max(1, Math.round(r.km)) + " km to the " + DIR_WORDS[Math.round(r.from / 45) % 8] +
+    ", " + (mins <= 5 ? "likely here in the next few minutes" : "likely here around " + hm(arr) + " (in about " + span(mins * 60000) + ")") + ". Tap for the radar.";
+}
+function huLine(){
+  if(!hu.on) return "Heads-up is off.";
+  if(!NSH.last) return "Heads-up waits for your GPS spot.";
+  const r = hu.res; if(!r) return navigator.onLine ? "Heads-up hasn\u2019t checked the radar yet." : "Heads-up needs signal to check the radar.";
+  const at = " (radar " + hm(r.t1) + ")";
+  if(r.now) return r.kind + " is over your spot now" + at + ".";
+  if(r.eta != null) return r.kind + " heading your way, about " + Math.max(1, Math.round(r.km)) + " km out" + at + ".";
+  if(r.unsure) return "Little or nothing on the radar near you" + at + ".";
+  return "Nothing heading your way on the radar" + at + ".";
+}
+async function huCheck(){
+  if(!hu.on || hu.busy || document.hidden || !navigator.onLine || !NSH.last) return;
+  hu.busy = true; hu.tried = Date.now();
+  try{
+    const [lat, lng] = NSH.last;
+    const tt = await wxVal(cellOf([lat, lng]), "TT", hourStart(Date.now()));
+    const cold = tt == null ? (m => m >= 11 || m <= 2)(new Date().getMonth()) : tt <= 1;
+    const layer = cold ? "RSNO" : "RRAI";
+    const times = await radarTimes(layer, false);
+    if(times.length < 2) throw new Error("no radar");
+    const t1 = times[times.length - 1], want = radarTimeMs(t1) - 30 * 60000;
+    const t0 = times.reduce((p, t) => Math.abs(radarTimeMs(t) - want) < Math.abs(radarTimeMs(p) - want) ? t : p, times[0]);
+    const dt = (radarTimeMs(t1) - radarTimeMs(t0)) / 60000;
+    if(dt < 12) throw new Error("radar frames too close");
+    const box = huBox(lat, lng);
+    const a = await pixelsOf(await radarFrame(layer, box, t0)), b = await pixelsOf(await radarFrame(layer, box, t1));
+    const p = radarPx(box, b.width, b.height, lat, lng);
+    const r = nowcast(a.data, b.data, b.width, b.height, p.x, p.y, p.km, dt);
+    r.t1 = radarTimeMs(t1);
+    r.kind = tt == null ? (cold ? "Snow" : "Rain") : tt <= 0 ? "Snow" : tt < 2 ? "Rain or snow" : "Rain";
+    hu.res = r; hu.at = Date.now();
+    huShow(r);
+  }catch(e){ if(Date.now() - hu.at > 25 * 60000){ hu.res = null; huShow(null); } }
+  finally{ hu.busy = false; const l = document.getElementById("huLine"); if(l) l.textContent = huLine(); }
+}
+// a check every 10 minutes while the app is open (3 minutes after one that failed)
+setInterval(() => { if(Date.now() - hu.at > 10 * 60000 && Date.now() - hu.tried > 3 * 60000) huCheck(); else if(hu.res) huShow(hu.res); }, 60000);
+document.addEventListener("visibilitychange", () => { if(!document.hidden && Date.now() - hu.at > 10 * 60000) huCheck(); });
+setTimeout(huCheck, 8000);
+H.headsUp = hu; H.huCheck = huCheck;
+
 // ----- the Weather sheet -----
 function openWeather(){
   if(typeof setPanel === "function") setPanel(""); sheet.dataset.mode = "weather"; sheet.hidden = false;
@@ -1093,6 +1239,8 @@ function openWeather(){
     '<div class="seg inpanel" id="rdKind" role="group" aria-label="Radar type" style="margin:4px 0 6px">' + kinds.map(([k, n]) => '<button data-k="' + k + '"' + (radarKind === k ? ' class="active"' : "") + ">" + n + "</button>").join("") + "</div>" +
     '<p class="psub">Auto shows snow when it\u2019s about freezing or colder. New pictures every 6 minutes.</p>' +
     '<div class="row"><button id="rdPlay">Play the last hour</button> <span id="rdMsg" class="psub"></span></div>' +
+    '<label class="row"><input type="checkbox" id="huOn"' + (hu.on ? " checked" : "") + '> Heads-up when rain or snow is heading my way</label>' +
+    '<p class="psub" id="huLine">' + esc(huLine()) + '</p>' +
     '<h3 class="psub">Next 24 hours ' + esc(label) + '</h3>' +
     '<p id="wxPress" class="note"></p>' +
     '<table class="wxt" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="text-align:left">Time</th><th>Temp</th><th style="text-align:left">Sky</th><th style="text-align:left">Next 3 h</th></tr></thead><tbody id="wxRows"><tr><td colspan="4">Getting the forecast…</td></tr></tbody></table>' +
@@ -1103,6 +1251,10 @@ function openWeather(){
     '<p class="credits">Radar and forecast: Data Source: Environment and Climate Change Canada (radar network and HRDPS model). Forecast for the 5 km square you\u2019re in. Moon times worked out on your phone, to within a few minutes.</p>';
   const q = s => sheet.querySelector(s);
   q("#shClose").onclick = closeSheet;
+  q("#huOn").onchange = () => {
+    hu.on = q("#huOn").checked; try{ localStorage.setItem(HU_KEY, hu.on ? "1" : "0"); }catch(e){}
+    q("#huLine").textContent = huLine(); if(hu.on){ hu.at = 0; hu.tried = 0; huCheck(); } else huShow(null);
+  };
   q("#rdOn").onchange = () => { NSH.layerOn.radar = q("#rdOn").checked; H.applyLayer("radar", true); };
   sheet.querySelectorAll("#rdKind button").forEach(b => b.onclick = () => {
     radarKind = b.dataset.k; try{ localStorage.setItem(RADAR_KIND_KEY, radarKind); }catch(e){}
