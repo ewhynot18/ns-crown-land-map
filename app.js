@@ -1568,6 +1568,8 @@ var party = (() => {
     for(let i = 0; i < list.length; i += 40){ try{ await post({snap: list.slice(i, i + 40), id: st.id, t: Date.now()}); }catch(e){ return; } }
   }
   let lastHeard = 0, pending = false;
+  // why the last location send failed: "offline", "unreachable" (online, but the relay didn't answer), "busy" (429) or an HTTP code
+  let sendErr = "", listenErrAt = 0;
   try{
     const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
     for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
@@ -1727,7 +1729,10 @@ var party = (() => {
     const since = lastHeard ? Math.floor(lastHeard / 1000) - 5 : "12h";
     es = new EventSource(RELAY + topic + "/sse?since=" + since);
     const g = gen, k = key;
+    es.onopen = () => { listenErrAt = 0; };
+    es.onerror = () => { if(!listenErrAt) listenErrAt = Date.now(); };
     es.onmessage = async ev => {
+      listenErrAt = 0;
       try{
         const msg = JSON.parse(ev.data);
         if(msg.event !== "message" || !msg.message) return;
@@ -1764,7 +1769,7 @@ var party = (() => {
     const now = Date.now();
     const moved = lastSent ? distM(lastSent, last) : 1e9;
     if(!force && !pending && moved < 25 && now - lastSentAt < 3 * 60000) return;   // keeps well under the relay's free limits
-    if(!navigator.onLine){ pending = true; return; }
+    if(!navigator.onLine){ pending = true; sendErr = "offline"; return; }
     const cg = clearGen;
     try{
       await Promise.race([refreshTemp(), new Promise(r => setTimeout(r, 4000))]);   // don't hold your position for slow weather
@@ -1772,12 +1777,17 @@ var party = (() => {
       const f = lastFix || {};
       const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
         acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
-        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null})});
-      if(!r.ok) throw new Error(r.status);
+        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null}),
+        signal: AbortSignal.timeout(15000)});
+      if(!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; }
       if(cg !== clearGen){ post({id:st.id, leave:true, t:Date.now()}).catch(() => { st.leavePending = true; save(); }); return; }   // cleared mid-send: take it back
-      lastSent = last.slice(); lastSentAt = now; pending = false;
+      lastSent = last.slice(); lastSentAt = now; pending = false; sendErr = "";
       st.saved = {lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), t:now}; save(); draw();
-    }catch(e){ pending = true; }   // no signal: try again as soon as there is
+    }catch(e){   // try again on the next minute tick, or as soon as there's signal
+      pending = true;
+      sendErr = !navigator.onLine ? "offline" : e.status === 429 ? "busy" : e.status ? String(e.status) : "unreachable";
+      refreshLive();
+    }
   }
   async function start(code, name){
     gen++; st.code = code; save(); loadPm(); remember(); if(name) rename(name); await setup(); listen(); send(true); draw(); drawMarkers();
@@ -1908,20 +1918,46 @@ var party = (() => {
   }
   function syncText(){
     const got = Math.max(lastRecv, lastHeard);
-    return syncPill("Sent", lastSentAt, "not yet") + syncPill("Heard from party", got, "nothing yet") +
+    const sent = lastSentAt ? syncPill("Sent", lastSentAt, "") : !st.share ? syncPill("Sent", 0, "sharing off")
+      : !last ? syncPill("Sent", 0, "waiting for GPS") : syncPill("Sent", 0, pending ? "not yet" : "sending…");
+    return sent + syncPill("Heard from party", got, "nothing yet") +
       (STORE ? syncPill("Markers backed up", lastStoreSync, "not yet") : "");
+  }
+  // the warning under the sync pills: only "No signal" when the phone really is offline
+  function relayNote(){
+    if(!navigator.onLine || (pending && sendErr === "offline"))
+      return '<p class="pnosig"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>';
+    if(pending && sendErr === "busy")
+      return '<p class="pnosig"><b>The party relay is busy.</b> ntfy.sh, the free service that passes spots between phones, asked this network to slow down. Your spot goes out on the next try, about a minute from now.</p>';
+    if((pending && sendErr) || (listenErrAt && Date.now() - listenErrAt > 20000))
+      return '<p class="pnosig"><b>Can\'t reach the party relay.</b> Your phone is online, but ntfy.sh, the free service that passes spots between phones, ' +
+        (sendErr && sendErr !== "unreachable" ? 'turned the update away (error ' + esc(sendErr) + ')' : 'isn\'t answering') +
+        ', so the party can\'t see you or send you their spots. A blocker app, VPN or this network may be stopping it. Trying again every minute.</p>';
+    return '';
+  }
+  function meStatus(){
+    if(!st.share) return "Sharing is off, so the party can't see you";
+    if(pending && sendErr && sendErr !== "offline") return "Not reaching the party yet";
+    if(lastSentAt) return "Party sees you · sent " + ago(lastSentAt);
+    if(!last) return "Waiting for GPS before sending your spot";
+    return pending ? "Will send when there's signal" : "Sending your spot…";
   }
   // the parts of the party panel that change by themselves (members, sync times, signal).
   // Only these get refreshed in the background, so typing, open sections and buttons you're
   // halfway through (like "Tap again to leave") are never wiped out.
   function liveHtml(){
-    const rows = Object.entries(members).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
-      '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
+    const list = Object.entries(members).sort((a, b) => b[1].t - a[1].t);
+    const rows = list.map(([id, m]) =>
+      '<li><span class="pav sm" style="box-shadow:inset 0 0 0 2px ' + colorFor(id) + '">' + avatarSvg(m.av || 0, 28) + '</span><span class="nm">' + esc(m.n) + '<small>Seen ' + ago(m.t) +
       (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
       (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
-    return '<div class="psync">' + syncText() + '</div>' +
-      (pending || !navigator.onLine ? '<p class="pnosig"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>' : '') +
-      '<div class="pcard pmembers">' + (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="pempty">No one else yet. They\'ll show up here and on the map once they join and have signal.</p>') + '</div>';
+    const me = '<li class="me' + (st.share && lastSentAt && !pending ? ' ok' : '') + '"><span class="pav sm">' + avatarSvg(st.av, 28) + '</span><span class="nm">' + esc(st.name || "Someone") +
+      ' <span class="pbadge">You</span><small>' + esc(meStatus()) + '</small></span></li>';
+    const n = list.length + 1;
+    return '<h3 class="psub">In the party <span class="pcount">' + n + (n === 1 ? ' person' : ' people') + '</span></h3>' +
+      '<div class="pcard pmembers"><ul class="mlist">' + me + rows + '</ul>' +
+      (rows ? '' : '<p class="pempty">No one else has shown up yet. Others appear here and on the map once their phone sends a spot, and stay listed for 12 hours after their last one.</p>') + '</div>' +
+      '<h3 class="psub">Sync</h3><div class="psync">' + syncText() + '</div>' + relayNote();
   }
   function wireLive(){
     sheet.querySelectorAll("#pLive [data-show]").forEach(b => b.onclick = () => {
@@ -2002,7 +2038,6 @@ var party = (() => {
         '<label class="tog" title="Share my location"><input type="checkbox" id="pShare" aria-label="Share my location as ' + esc(st.name || "Someone") + '"' + (st.share ? ' checked' : '') + '><span></span></label></div>' +
         '<div class="pmeacts">' + (st.name ? '<button class="pmini" id="pRename">Change my name</button>' : '') +
         '</div><details class="pavdet"><summary class="pavsum">' + avSum() + '</summary>' + pickerHtml() + '</details></div>' +
-        '<h3 class="psub">In the party</h3>' +
         '<div id="pLive">' + liveHtml() + '</div>' +
         '<p class="psafety"><b>Safety aid only.</b> Always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
         recentHtml() +
