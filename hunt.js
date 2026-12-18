@@ -649,7 +649,10 @@ const HRDEM = "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosa
 const reliefPane = map.createPane("hunt-relief"), slopePane = map.createPane("hunt-slope");
 // above the base map (200), below crown land and markers (400)
 Object.assign(reliefPane.style, {zIndex:240, pointerEvents:"none", mixBlendMode:"multiply", filter:"brightness(1.25) contrast(1.7)"});
-Object.assign(slopePane.style, {zIndex:245, pointerEvents:"none", opacity:"0.5"});
+// NRCan's slope colours run dark (flat) to yellow (steep). Turn that into "shade steep ground only":
+// brightness, then grey, then threshold on lightness, then invert, so gentle ground is white and vanishes under multiply.
+Object.assign(slopePane.style, {zIndex:245, pointerEvents:"none", mixBlendMode:"multiply", opacity:"0.7",
+  filter:"grayscale(1) brightness(.714) contrast(5.6) invert(1)"});
 const hrdem = (layer, style, pane) => L.tileLayer.wms(HRDEM, {layers:layer, styles:style, format:"image/png", transparent:true, version:"1.3.0",
   tileSize:512, pane, minZoom:9, maxZoom:19, keepBuffer:1, updateWhenZooming:false,
   attribution:'Relief: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'});
