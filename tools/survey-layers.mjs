@@ -7,6 +7,7 @@ for(const u of urls){
   try{
     if(/sharing\/rest\/content\/items/.test(u)){ const j = await get(u); console.log(JSON.stringify({title:j.title, url:j.url, type:j.type, licenseInfo:(j.licenseInfo || "").slice(0, 400), accessInformation:j.accessInformation})); continue; }
     const info = await get(u + "?f=json");
+    if(info.services || info.folders){ console.log("folders", JSON.stringify(info.folders || []), "services", JSON.stringify((info.services || []).map(x => x.name + ":" + x.type))); continue; }
     if(info.layers){ console.log("layers", JSON.stringify(info.layers.map(l => [l.id, l.name]))); continue; }
     console.log("name", info.name, "| geom", info.geometryType, "| max", info.maxRecordCount, "| copyright", info.copyrightText);
     console.log("fields", (info.fields || []).map(f => f.name).join(","));
