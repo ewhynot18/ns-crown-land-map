@@ -103,6 +103,10 @@ jobs:
           curl -sS -m 40 -o direct.txt -D direct.h -w 'HTTP %{http_code} in %{time_total}s\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "$direct" || echo "curl failed"
           grep -iE '^(HTTP|access-control|content-type)' direct.h || true
           head -c 300 direct.txt; echo
+          echo "== GeoMet certificate chain and addresses (phones are stricter than curl) =="
+          echo | openssl s_client -connect geo.weather.gc.ca:443 -servername geo.weather.gc.ca 2>/dev/null | grep -E '^ *[0-9]+ s:|^ +i:|^ *v:' || true
+          echo | openssl s_client -connect geo.weather.gc.ca:443 -servername geo.weather.gc.ca 2>/dev/null | openssl x509 -noout -issuer -dates 2>/dev/null || true
+          getent ahosts geo.weather.gc.ca | awk '{print $1}' | sort -u || true
           echo "== Through the worker =="
           curl -sS -m 60 -o worker.txt -D worker.h -w 'HTTP %{http_code} in %{time_total}s\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/wx?$q" || echo "curl failed"
           grep -iE '^(HTTP|access-control|x-source|x-fetched)' worker.h || true
