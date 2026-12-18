@@ -1224,7 +1224,7 @@ async function huCheck(){
 setInterval(() => { if(Date.now() - hu.at > 10 * 60000 && Date.now() - hu.tried > 3 * 60000) huCheck(); else if(hu.res) huShow(hu.res); }, 60000);
 document.addEventListener("visibilitychange", () => { if(!document.hidden && Date.now() - hu.at > 10 * 60000) huCheck(); });
 setTimeout(huCheck, 8000);
-H.headsUp = hu; H.huCheck = huCheck;
+H.headsUp = hu; H.huCheck = huCheck; H.huShow = huShow;
 
 // ----- the Weather sheet -----
 function openWeather(){
