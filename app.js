@@ -263,7 +263,7 @@ async function saveArchive(k, onBytes, fresh){
           if(parted) await cache.put(k + ".pmtiles." + i, new Response(b, {headers:{"Content-Type":"application/octet-stream", "Content-Length":String(b.size), "X-Saved-At":String(Date.now())}}));
           else pieces[i] = b;
           onBytes(b.size); break;
-        }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
+        }catch(err){ if(++tries >= 3) throw new Error("map piece " + i + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
       }
     }
   };
@@ -273,7 +273,8 @@ async function saveArchive(k, onBytes, fresh){
   }else{
     const blob = new Blob(pieces);
     if(blob.size !== A.size) throw new Error("size mismatch");
-    await cache.put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+    try{ await cache.put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}})); }
+    catch(err){ throw new Error("storing the map: " + (err && (err.name || err.message) || err)); }
   }
   // older copies of this province's map aren't needed once the new one is saved
   for(const c of await caches.keys()) if(c !== name && (c.startsWith("crown-" + k + "-") || (k === "ns" && c === "crown-basemap-20261206"))) await caches.delete(c);
@@ -292,7 +293,7 @@ async function refreshNsData(onBytes){
         const r = await fetch(f, {cache:"no-cache"});
         if(!r.ok) throw new Error("HTTP " + r.status);
         onBytes((await r.blob()).size); break;
-      }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
+      }catch(err){ if(++tries >= 3) throw new Error(f + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
     }
   }
 }
@@ -344,7 +345,7 @@ async function openOffline(){
     const I = info[k], R = offRun && offRun.st[k];
     if(R === "wait") return "Waiting to download…";
     if(typeof R === "number") return "Downloading " + R + "%…";
-    if(R === "fail") return "Couldn't finish. Tap Retry.";
+    if(R === "fail") return "Couldn't finish" + (offRun.why && offRun.why[k] ? " (" + offRun.why[k] + ")" : "") + ". Tap Retry.";
     if(R === "done") return "Saved ✓ " + savedWhen(offSavedAt[k] || Date.now()) + ". Works with no signal.";
     const parts = [];
     if(I.map) parts.push("street map " + mbText(I.map)); else parts.push("no street map yet");
@@ -418,6 +419,8 @@ async function openOffline(){
           if(ARCHIVES[k]) await saveArchive(k, add, true);
           info[k].saved = true; markSaved(k); setState(k, "done"); ok.push(k);
         }catch(e){
+          console.warn("offline save", k, e);
+          offRun.why = offRun.why || {}; offRun.why[k] = String(e && e.message || e).slice(0, 60);
           setState(k, "fail"); bad.push(k);
           got += kSize - kGot; show();   // the rest of the list still gets its turn
         }
