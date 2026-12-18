@@ -93,7 +93,8 @@ for(const need of ["Wilderness area", "Nature reserve", "Provincial park", "Priv
 // no open dataset covers all of them, so the existing shapes stay (Nova Scotia Natural Resources and Renewables'
 // own map data; migratory bird sanctuaries are Environment and Climate Change Canada's). The NS Protected Areas System
 // lists only some provincial parks, so its parks are used only where the existing file has none of that name.
-const old = JSON.parse(fs.readFileSync("protected.geojson", "utf8")).features;
+// the shapes kept are read from the last NovaRoc-based file (BASE, written by the workflow from a fixed commit), so re-runs don't degrade them
+const old = JSON.parse(fs.readFileSync(process.env.BASE || "protected.geojson", "utf8")).features;
 const KEEP = ["Provincial park", "Wildlife management area", "Game sanctuary", "Migratory bird sanctuary"];
 const kept = {};
 for(const f of old) if(KEEP.includes(f.properties.t)){ tally(kept, f.properties.t); out.push(f); }
@@ -124,6 +125,6 @@ const all = {}; for(const f of out) tally(all, f.properties.g + " / " + f.proper
 console.log("Result", out.length, JSON.stringify(all));
 if(survey) process.exit(0);
 fs.writeFileSync(TMP + "/prot.geojson", JSON.stringify({type:"FeatureCollection", features:out}));
-execFileSync("npx", ["--no-install", "mapshaper", "-i", TMP + "/prot.geojson", "-clean", "-simplify", "interval=12", "keep-shapes",
+execFileSync("npx", ["--no-install", "mapshaper", "-i", TMP + "/prot.geojson", "-simplify", "interval=12", "keep-shapes",
   "-o", "protected.geojson", "format=geojson", "precision=0.00001"], {stdio:"inherit"});
 console.log("protected.geojson", fs.statSync("protected.geojson").size);

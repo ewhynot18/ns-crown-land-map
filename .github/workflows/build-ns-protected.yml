@@ -28,7 +28,14 @@ jobs:
         run: npm install --no-save --ignore-scripts mapshaper@0.8.23
 
       - name: Build
-        run: node tools/build-ns-protected.mjs $(cat tools/ns-protected-args.txt)
+        env:
+          BASE: /tmp/base-protected.geojson
+        run: |
+          set -euo pipefail
+          # provincial parks, WMAs, game and bird sanctuaries are kept from the last file built from NovaRoc (main at ef837ca)
+          git fetch -q --depth=1 origin ef837cada6dc66c6275aac50fdfbb0b45e05d719
+          git show FETCH_HEAD:protected.geojson > "$BASE"
+          node tools/build-ns-protected.mjs $(cat tools/ns-protected-args.txt)
 
       - name: Commit protected.geojson
         run: |
