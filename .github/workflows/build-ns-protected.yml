@@ -1,0 +1,42 @@
+# Rebuilds Nova Scotia's protected.geojson from openly licensed sources (see tools/build-ns-protected.mjs) and commits it.
+name: Build Nova Scotia protected areas
+
+on:
+  push:
+    paths: ["tools/build-ns-protected.mjs", ".github/workflows/build-ns-protected.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-ns-protected-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+
+      - name: Install mapshaper (pinned)
+        run: npm install --no-save --ignore-scripts mapshaper@0.8.23
+
+      - name: Build
+        run: node tools/build-ns-protected.mjs
+
+      - name: Commit protected.geojson
+        run: |
+          set -euo pipefail
+          big=$(find protected.geojson -size +20M); if [ -n "$big" ]; then echo "Too big: $big"; exit 1; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add protected.geojson
+          if git diff --cached --quiet; then echo "No data changes"; exit 0; fi
+          git commit -q -m "Nova Scotia protected areas from openly licensed sources (NS Protected Areas System, CPCAD, CLSS)"
+          git pull --rebase -q && git push
