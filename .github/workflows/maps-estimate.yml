@@ -1,0 +1,29 @@
+# Read-only: estimates each province's street-map size (no download, no deploy).
+name: Estimate street map sizes
+
+on:
+  push:
+    paths: ["tools/maps-estimate.sh", ".github/workflows/maps-estimate.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  estimate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      PMTILES_VERSION: "1.31.2"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Get the pmtiles tool (official Protomaps release, pinned digest)
+        run: |
+          set -euo pipefail
+          base="https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}"
+          f="go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
+          curl -fsSLO "$base/$f"
+          echo "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f  $f" | sha256sum -c -
+          tar xzf "$f" pmtiles
+      - name: Estimate
+        run: tools/maps-estimate.sh
