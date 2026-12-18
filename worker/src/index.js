@@ -73,7 +73,7 @@ function wxUrl(q){
     if(!/^\d{4}-\d{2}-\d{2}T\d{2}$/.test(h)) return null;
     const t = Date.parse(h + ":00:00Z");
     if(!(t > Date.now() - 3 * 3600e3 && t < Date.now() + 48 * 3600e3)) return null;
-    time = '&SUBSET=time("' + h + ':00:00Z")';
+    time = "&TIME=" + h + ":00:00Z";
   }
   return "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + f +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + v.w.toFixed(4) + "," + v.e.toFixed(4) + ")&SUBSET=y(" + v.s.toFixed(4) + "," + v.n.toFixed(4) +

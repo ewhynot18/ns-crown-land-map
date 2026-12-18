@@ -1241,7 +1241,7 @@ const wxProxy = Promise.race([
 ]).catch(() => "");
 // hour (optional): a forecast hour in UTC, written like 2026-12-18T21. Left out, ECCC gives the current hour.
 async function ecGrid(field, s, w, n, e, nx, ny, hour){
-  const time = hour ? '&SUBSET=time("' + hour + ':00:00Z")' : "";
+  const time = hour ? "&TIME=" + hour + ":00:00Z" : "";
   const direct = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
     ")" + time + "&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
