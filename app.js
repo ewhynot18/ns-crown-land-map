@@ -1242,7 +1242,8 @@ var party = (() => {
       if(tt != null){ temp = {c:Math.round(tt * 10) / 10, w:ws != null ? ws * 3.6 : null, wd, el: el && typeof el.altitude === "number" ? el.altitude : null}; tempAt = Date.now(); }
     }catch(e){}
   }
-  const ago = t => { const s = Math.round((Date.now() - t) / 1000); return s < 60 ? "just now" : s < 3600 ? Math.round(s / 60) + " min ago" : Math.round(s / 3600) + " h ago"; };
+  const ago = t => { const s = Math.round((Date.now() - t) / 1000); if(s < 60) return "just now"; if(s < 3600) return Math.round(s / 60) + " min ago";
+    if(s < 86400) return Math.round(s / 3600) + " h ago"; const d = Math.round(s / 86400); return d === 1 ? "yesterday" : d + " days ago"; };
   function listen(){
     if(es){ es.close(); es = null; }
     if(!st.code) return;
@@ -1365,16 +1366,17 @@ var party = (() => {
   function recentHtml(){
     const l = loadRecent();
     if(st.code && !l.some(x => x.code === st.code)) l.unshift({code:st.code, name:partyName(), last:Date.now()});
-    const addRow = st.code ? '<div class="row"><input type="text" id="pAddCode" placeholder="Add a party by its code" autocomplete="off" autocapitalize="characters" spellcheck="false" style="flex:1;margin:0"><button id="pAdd">Add</button></div>' +
+    const addRow = st.code ? '<div class="paddrow"><input type="text" id="pAddCode" placeholder="Paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false"><button id="pAdd">Add</button></div>' +
       '<p class="note warn" id="pAddWarn" hidden></p>' : '';
-    if(!l.length) return st.code ? '<h3 class="psub">My parties</h3>' + addRow : '';
-    return '<h3 class="psub">My parties</h3><ul class="plist">' + l.map(x => x.code === st.code ?
-      '<li><span class="nm">' + esc(partyName()) + '<small>On now · ' + esc(x.code.slice(0, 4)) + '…</small></span>' + copyBtn(x.code) + '</li>' :
+    const help = '<details class="phelp"><summary>How My parties works</summary><p>' +
+      (st.code ? 'Only one party is on at a time. Switching takes you off this party\'s map and stops sharing with it; its markers stay saved for when you come back. ' : '') +
+      'Delete takes a party off this phone along with its saved markers. Others in the party keep theirs, and you can add it again with its code.</p></details>';
+    if(!l.length) return st.code ? '<h3 class="psub">My parties</h3><div class="pcard">' + addRow + '</div>' : '';
+    return '<h3 class="psub">My parties</h3><div class="pcard plistcard"><ul class="plist">' + l.map(x => x.code === st.code ?
+      '<li class="cur"><span class="nm">' + esc(partyName()) + '<small><span class="pbadge">On now</span>' + esc(x.code.slice(0, 4)) + '…</small></span>' + copyBtn(x.code) + '</li>' :
       '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · ' + (x.last ? 'last on ' + ago(x.last) : 'not joined yet') + '</small></span>' +
       copyBtn(x.code) + '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : (x.last ? "Rejoin" : "Join")) + '</button>' +
-      '<button class="danger" data-forget="' + esc(x.code) + '">Delete</button></li>').join("") + '</ul>' + addRow +
-      '<p class="note">' + (st.code ? 'Only one party is on at a time. Switching takes you off this party\'s map and stops sharing with it; its markers stay saved for when you come back. ' : '') +
-      'Delete takes a party off this phone along with its saved markers. Others in the party keep theirs, and you can add it again with its code.</p>';
+      '<button class="danger" data-forget="' + esc(x.code) + '">Delete</button></li>').join("") + '</ul>' + addRow + '</div>' + help;
   }
   function wireRecent(){
     wireCopy();
@@ -1421,14 +1423,15 @@ var party = (() => {
   const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
 
   const clock = t => { const d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
+  // small status pills: green when recent, amber when old, grey when never
+  function syncPill(label, t, never){
+    const age = t ? Date.now() - t : 0, cls = !t ? "" : age < 15 * 60e3 ? "ok" : "old";
+    return '<span' + (t ? ' title="' + clock(t) + '"' : '') + '><i class="' + cls + '"></i>' + label + ' <b>' + (t ? ago(t) : never) + '</b></span>';
+  }
   function syncText(){
-    const parts = [];
-    parts.push("<b>Last synced</b>");
-    parts.push("your location sent: " + (lastSentAt ? clock(lastSentAt) + " (" + ago(lastSentAt) + ")" : "not yet"));
     const got = Math.max(lastRecv, lastHeard);
-    parts.push("party updates received: " + (got ? clock(got) + " (" + ago(got) + ")" : "none yet"));
-    if(STORE) parts.push("shared markers backed up: " + (lastStoreSync ? clock(lastStoreSync) + " (" + ago(lastStoreSync) + ")" : "not yet"));
-    return parts.join("<br>");
+    return syncPill("Sent", lastSentAt, "not yet") + syncPill("Heard from party", got, "nothing yet") +
+      (STORE ? syncPill("Markers backed up", lastStoreSync, "not yet") : "");
   }
   // the parts of the party panel that change by themselves (members, sync times, signal).
   // Only these get refreshed in the background, so typing, open sections and buttons you're
@@ -1438,9 +1441,9 @@ var party = (() => {
       '<li><span class="ic" style="color:' + colorFor(id) + '">●</span><span class="nm">' + esc(m.n) + '<small>' + ago(m.t) +
       (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
       (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
-    return '<p class="note syncline">' + syncText() + '</p>' +
-      (pending || !navigator.onLine ? '<p class="note"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>' : '') +
-      (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="note">Nobody else has shown up yet. Once they join and have signal, they\'ll appear here and on the map.</p>');
+    return '<div class="psync">' + syncText() + '</div>' +
+      (pending || !navigator.onLine ? '<p class="pnosig"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>' : '') +
+      '<div class="pcard pmembers">' + (rows ? '<ul class="mlist">' + rows + '</ul>' : '<p class="pempty">No one else yet. They\'ll show up here and on the map once they join and have signal.</p>') + '</div>';
   }
   function wireLive(){
     sheet.querySelectorAll("#pLive [data-show]").forEach(b => b.onclick = () => {
@@ -1452,12 +1455,14 @@ var party = (() => {
     const box = sheet.querySelector("#pLive");
     if(box){ box.innerHTML = liveHtml(); wireLive(); }
   }
-  const pickerHtml = () => '<div class="grp" style="padding:0 0 4px">Your map icon</div><div class="avpick">' + AVATARS.map((a, i) =>
+  const avSum = () => '<span class="pav">' + avatarSvg(st.av, 34) + '</span><span class="pavtxt">Map icon<b>' + esc(AVATARS[st.av].n) + '</b></span><span class="pmini">Change</span>';
+  const pickerHtml = () => '<div class="avpick">' + AVATARS.map((a, i) =>
     '<button data-av="' + i + '"' + (i === st.av ? ' class="sel"' : '') + '>' + avatarSvg(i, 48) + esc(a.n) + '</button>').join("") + '</div>';
   function wirePicker(){
     sheet.querySelectorAll("[data-av]").forEach(b => b.onclick = () => {
       st.av = +b.dataset.av; save();
       sheet.querySelectorAll("[data-av]").forEach(x => x.classList.toggle("sel", x === b));
+      sheet.querySelectorAll(".pavsum").forEach(x => x.innerHTML = avSum());
       if(st.code) send(true);
     });
   }
@@ -1472,14 +1477,17 @@ var party = (() => {
     sheet.dataset.mode = "party";
     if(!st.code){
       sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
-        '<p class="note">See each other on the map, with which way each person is shooting (set yours with the aim button above the locate button). Everyone in the party opens this app and joins with the same code. Positions are encrypted with the code, and need cell signal to send.</p>' +
+        '<p class="pintro">See each other on the map and which way everyone is shooting (set yours with the aim button). Everyone joins with the same code. Positions are encrypted with it and need cell signal to send.</p>' +
+        '<h3 class="psub">You</h3><div class="pcard">' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
-        pickerHtml() +
+        '<details class="pavdet"><summary class="pavsum">' + avSum() + '</summary>' + pickerHtml() + '</details></div>' +
+        '<h3 class="psub">Start or join</h3><div class="pcard">' +
         '<input type="text" id="pPartyName" placeholder="Party name (optional, e.g. Dad\'s camp)" maxlength="40">' +
-        '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
-        '<input type="text" id="pCode" placeholder="Or paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+        '<button class="primary pfull" id="pStart">Start a new party</button>' +
+        '<div class="por"><span>or join one</span></div>' +
+        '<input type="text" id="pCode" placeholder="Paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
         '<p class="note warn" id="pCodeWarn" hidden></p>' +
-        '<div class="row"><button id="pJoin">Join</button><button id="pAddOnly">Add to my parties</button></div>' + recentHtml();
+        '<div class="row"><button class="primary" id="pJoin">Join</button><button id="pAddOnly">Add to my parties</button></div></div>' + recentHtml();
       wirePicker(); wireRecent();
       sheet.querySelector("#pStart").onclick = () => { if(!needName()) return; start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
       const codeIn = sheet.querySelector("#pCode"), warn = sheet.querySelector("#pCodeWarn");
@@ -1504,18 +1512,22 @@ var party = (() => {
       };
     } else {
       sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
-        '<div class="row" id="pRenRow"><button id="pRen">Rename party</button></div>' +
-        '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust. If it gets out, start a new party and send the new code.</p>' +
+        '<div class="pcard">' +
+        '<div class="pcardhead" id="pRenRow"><span class="plabel">Party code</span><button class="pmini" id="pRen">Rename party</button></div>' +
         '<div class="codewrap"><div class="code' + (st.code.length > 20 ? ' long' : '') + '" data-code="' + esc(st.code) + '">' + esc(st.code) + '</div>' + copyBtn(st.code) + '</div>' +
-        '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
-        (st.name ? '' : '<div class="row" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30" style="flex:1;margin:0"><button class="primary" id="pNameSave">Save</button></div>') +
-        '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
-        (st.name ? ' <button class="linkbtn" id="pRename">Change my name</button>' : '') +
-
-        '<details style="margin-bottom:10px"><summary style="font-size:15px;padding:6px 0;cursor:pointer">My map icon: ' + avatarSvg(st.av, 30) + ' ' + esc(AVATARS[st.av].n) + ' (tap to change)</summary>' + pickerHtml() + '</details>' +
+        '<button class="primary pfull" id="pCopy">Copy invite link</button>' +
+        '<p class="phint">Anyone with this code can see everyone\'s location, so only share it with people you trust. If it gets out, start a new party.</p></div>' +
+        '<h3 class="psub">You</h3><div class="pcard">' +
+        (st.name ? '' : '<div class="paddrow" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30"><button class="primary" id="pNameSave">Save</button></div>') +
+        '<div class="pmerow"><span class="pav">' + avatarSvg(st.av, 34) + '</span><span class="pmeinfo"><b>' + esc(st.name || "Someone") + '</b><small id="pShareTxt">' + (st.share ? "Sharing your location" : "Not sharing your location") + '</small></span>' +
+        '<label class="tog" title="Share my location"><input type="checkbox" id="pShare" aria-label="Share my location as ' + esc(st.name || "Someone") + '"' + (st.share ? ' checked' : '') + '><span></span></label></div>' +
+        '<div class="pmeacts">' + (st.name ? '<button class="pmini" id="pRename">Change my name</button>' : '') +
+        '</div><details class="pavdet"><summary class="pavsum">' + avSum() + '</summary>' + pickerHtml() + '</details></div>' +
+        '<h3 class="psub">In the party</h3>' +
         '<div id="pLive">' + liveHtml() + '</div>' +
-        '<p class="note">A safety aid only: always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
-        recentHtml();
+        '<p class="psafety"><b>Safety aid only.</b> Always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
+        recentHtml() +
+        '<button id="pLeave" class="pleave">Leave party</button>';
       wireLive(); wireRecent();
       const nameSave = sheet.querySelector("#pNameSave");
       if(nameSave) nameSave.onclick = () => { if(needName()){ send(true); renderSheet(); } };
@@ -1535,7 +1547,8 @@ var party = (() => {
         if(ev.target.dataset.sure) leave().then(renderSheet);
         else { ev.target.dataset.sure = 1; ev.target.textContent = "Tap again to leave"; }
       };
-      sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw(); };
+      sheet.querySelector("#pShare").onchange = ev => { st.share = ev.target.checked; save(); if(st.share) send(true); draw();
+        const t = sheet.querySelector("#pShareTxt"); if(t) t.textContent = st.share ? "Sharing your location" : "Not sharing your location"; };
       wirePicker();
     }
     const c = sheet.querySelector("#shClose"); if(c) c.onclick = () => { sheet.hidden = true; sheet.dataset.mode = ""; };

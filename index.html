@@ -234,6 +234,73 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .aimcard,.install{border-radius:16px}
 .tabs .xbtn{margin-left:auto}
 .install .xbtn{width:36px;height:36px;min-height:36px;font-size:20px}
+
+/* ---- party panel: cards on a soft grey sheet, in the app's ink + rounded style ---- */
+.sheet[data-mode=party]{background:#f3f5f7}
+.sheet[data-mode=party] h2{position:sticky;top:-14px;z-index:2;background:#f3f5f7;margin:-14px -16px 8px;padding:14px 16px 8px}
+.sheet[data-mode=party] .psub{margin:14px 2px 6px;font-size:12px}
+.sheet .pintro{margin:0 0 4px;font-size:14px;color:#4a5961}
+.sheet .pcard{background:#fff;border:1px solid #e1e6e9;border-radius:14px;padding:12px;margin-bottom:10px;box-shadow:0 1px 2px rgba(19,36,46,.05)}
+.sheet .pcard > :last-child{margin-bottom:0}
+.sheet .plabel{font:700 12px system-ui,sans-serif;text-transform:uppercase;letter-spacing:.06em;color:#5b6870}
+.sheet .pcardhead{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;min-height:34px}
+.sheet .pcardhead input[type=text]{flex:1;margin:0}
+.sheet .pcardhead button{box-shadow:none;min-height:42px;border-radius:10px}
+.sheet button.pmini{min-height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:#fff;color:var(--ink);box-shadow:none;font:600 13px system-ui,sans-serif;white-space:nowrap}
+.sheet .pfull{width:100%;min-height:46px;border-radius:var(--r);box-shadow:none;border:1px solid var(--ink)}
+.sheet .phint{margin:8px 0 0;font-size:12.5px;line-height:1.4;color:#66737a}
+.sheet .codewrap .code{font-size:16px;display:flex;align-items:center}
+.sheet .pcard .row{margin:10px 0 0}
+.sheet .pcard input[type=text]{margin-bottom:8px}
+.sheet .por{display:flex;align-items:center;gap:10px;margin:12px 0 10px;font-size:12px;color:#66737a;text-transform:uppercase;letter-spacing:.06em;font-weight:700}
+.sheet .por::before,.sheet .por::after{content:"";flex:1;height:1px;background:#e1e6e9}
+.sheet .pmerow{display:flex;align-items:center;gap:10px}
+.sheet .pav{width:44px;height:44px;flex:none;border-radius:12px;background:#eef1f3;display:grid;place-items:center}
+.sheet .pmeinfo{flex:1;min-width:0}
+.sheet .pmeinfo b{display:block;font-size:16px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .pmeinfo small{display:block;color:#66737a;font-size:13px}
+.sheet .pmeacts:not(:empty){display:flex;gap:8px;margin-top:8px}
+.sheet .tog{position:relative;flex:none;width:52px;height:32px;cursor:pointer}
+.sheet .tog input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+.sheet .tog span{position:absolute;inset:0;border-radius:999px;background:#c7d0d5;transition:background .2s}
+.sheet .tog span::after{content:"";position:absolute;left:3px;top:3px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .2s}
+.sheet .tog input:checked + span{background:var(--ok)}
+.sheet .tog input:checked + span::after{transform:translateX(20px)}
+.sheet .tog input:focus-visible + span{outline:3px solid #93c5fd;outline-offset:2px}
+.sheet .pavdet{margin-top:10px;border-top:1px solid #edf0f2;padding-top:8px}
+.sheet .pavdet > summary{list-style:none;display:flex;align-items:center;gap:10px;cursor:pointer;min-height:44px}
+.sheet .pavdet > summary::-webkit-details-marker{display:none}
+.sheet .pavtxt{flex:1;font-size:13px;color:#66737a}
+.sheet .pavtxt b{display:block;font-size:15px;color:var(--ink)}
+.sheet .pavsum .pmini{display:inline-flex;align-items:center}
+.sheet .pavdet[open] .pavsum .pmini{background:var(--ink);color:#fff;border-color:var(--ink)}
+.sheet .pavdet .avpick{margin:8px 0 0}
+.sheet .psync{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 8px}
+.sheet .psync span{display:inline-flex;align-items:center;gap:6px;background:#fff;border:1px solid #e1e6e9;border-radius:999px;padding:4px 10px;font-size:12px;color:#5b6870}
+.sheet .psync b{color:var(--ink);font-weight:600}
+.sheet .psync i{width:8px;height:8px;border-radius:50%;background:#b8c2c8;flex:none}
+.sheet .psync i.ok{background:#16a34a}
+.sheet .psync i.old{background:#f59e0b}
+.sheet .pnosig{margin:0 0 8px;padding:8px 10px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;font-size:13px;color:#7c2d12}
+.sheet .pmembers{padding:4px 12px}
+.sheet .pmembers .mlist li:first-child{border-top:0}
+.sheet .pempty{margin:8px 0;font-size:13.5px;color:#66737a}
+.sheet .psafety{margin:0 0 4px;padding:8px 10px;border-radius:10px;background:#fff7ed;border:1px solid #fed7aa;font-size:12.5px;line-height:1.4;color:#7c2d12}
+.sheet .plistcard{padding:2px 12px 12px}
+.sheet .plistcard ul.plist{margin:0}
+.sheet .plistcard ul.plist li:last-child{border-bottom:0}
+.sheet ul.plist li{min-height:56px}
+.sheet ul.plist li > button:not(.cpy){flex:none;min-height:40px;padding:0 12px;box-shadow:none;border:1px solid var(--line);border-radius:10px;background:#fff;font:600 14px system-ui,sans-serif}
+.sheet ul.plist li > button.danger{color:var(--danger);border-color:#f0c4c4}
+.sheet .pbadge{display:inline-block;margin-right:6px;padding:1px 7px;border-radius:999px;background:#dcfce7;color:#166534;font-weight:700;font-size:11px}
+.sheet .paddrow{display:flex;gap:8px;margin-top:10px}
+.sheet .paddrow input[type=text]{flex:1;min-width:0;margin:0}
+.sheet .paddrow button{flex:none;min-height:44px;padding:0 16px;box-shadow:none;border:1px solid var(--ink);border-radius:10px;background:#fff;color:var(--ink)}
+.sheet .paddrow button.primary{background:var(--ink);color:#fff}
+.sheet .phelp{margin:2px 2px 4px}
+.sheet .phelp summary{cursor:pointer;font-size:13px;font-weight:600;color:#1a73e8;padding:6px 0}
+.sheet .phelp p{margin:2px 0 6px;font-size:13px;line-height:1.45;color:#5b6870}
+.sheet .pleave{display:block;width:100%;min-height:46px;margin:14px 0 2px;border-radius:var(--r);background:#fff;color:var(--danger);border:1px solid #f0c4c4;box-shadow:none}
 </style>
 </head>
 <body>
