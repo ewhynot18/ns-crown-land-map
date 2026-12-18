@@ -835,5 +835,304 @@ const ICON_LABEL = {"🪜":"Tree stand", "🛖":"Ground blind"};
 H.openWindFc = openWindFc;
 H.addTool({id:"windfc", ic:"🍃", t:"Wind forecast and scent", d:"Hour by hour wind for the next day, and which way your scent goes from each stand", run:openWindFc});
 
+// ---------- Weather: rain and snow radar, forecast at your spot, air pressure, moon ----------
+// Radar and forecast: Environment and Climate Change Canada (MSC GeoMet), free with credit. Both come through the
+// app's own worker. The forecast asks for the 5 km square you're in (the same square for everyone in it), and ground
+// elevation for a point rounded to about 100 m; radar asks for a map-sized box snapped to 2 degrees. Moon: worked out
+// on the phone.
+
+// ----- moon -----
+const SYN_DAYS = 29.530588853;
+const jdOf = ms => ms / 864e5 + 2440587.5;
+// moon's ecliptic longitude and latitude and the sun's longitude, degrees (good to a fraction of a degree)
+function moonSun(ms){
+  const r = Math.PI / 180, d = jdOf(ms) - 2451545, s = x => Math.sin(x * r);
+  const Lm = 218.316 + 13.176396 * d, M = 134.963 + 13.064993 * d, F = 93.272 + 13.229350 * d;
+  const D = 297.850 + 12.190749 * d, Ms = 357.528 + 0.9856003 * d;
+  const lon = Lm + 6.289 * s(M) + 1.274 * s(2 * D - M) + 0.658 * s(2 * D) + 0.214 * s(2 * M) - 0.186 * s(Ms) - 0.114 * s(2 * F);
+  const lat = 5.128 * s(F) + 0.281 * s(M + F) + 0.278 * s(M - F);
+  const sun = 280.460 + 0.9856474 * d + 1.915 * s(Ms) + 0.020 * s(2 * Ms);
+  return {lon, lat, sun, d};
+}
+const elong = ms => { const m = moonSun(ms); return ((m.lon - m.sun) % 360 + 360) % 360; };
+// next time the moon is this far ahead of the sun (0 new moon, 180 full moon)
+function nextElong(ms, target){
+  const f = t => ((elong(t) - target) % 360 + 540) % 360 - 180;
+  let a = ms, fa = f(a);
+  for(let t = ms + 6 * HOUR; t < ms + 31 * DAY; t += 6 * HOUR){
+    const ft = f(t);
+    if(fa < 0 && ft >= 0 && ft - fa < 90){ let lo = a, hi = t; for(let i = 0; i < 30; i++){ const m = (lo + hi) / 2; if(f(m) < 0) lo = m; else hi = m; } return hi; }
+    a = t; fa = ft;
+  }
+  return null;
+}
+const MOON_NAMES = [["New moon","🌑"],["Waxing crescent","🌒"],["First quarter","🌓"],["Waxing gibbous","🌔"],["Full moon","🌕"],["Waning gibbous","🌖"],["Last quarter","🌗"],["Waning crescent","🌘"]];
+function moonPhase(ms){
+  const E = elong(ms), n = MOON_NAMES[Math.floor(E / 45 + 0.5) % 8];
+  return {lit:(1 - Math.cos(E * Math.PI / 180)) / 2, name:n[0], ic:n[1], nextFull:nextElong(ms, 180), nextNew:nextElong(ms, 0)};
+}
+function moonAlt(ms, lat, lng){
+  const r = Math.PI / 180, m = moonSun(ms), e = 23.4397 * r, lon = m.lon * r, la = m.lat * r;
+  const ra = Math.atan2(Math.sin(lon) * Math.cos(e) - Math.tan(la) * Math.sin(e), Math.cos(lon));
+  const dec = Math.asin(Math.sin(la) * Math.cos(e) + Math.cos(la) * Math.sin(e) * Math.sin(lon));
+  const Hr = (280.16 + 360.9856235 * m.d + lng) * r - ra, p = lat * r;
+  return Math.asin(Math.sin(p) * Math.sin(dec) + Math.cos(p) * Math.cos(dec) * Math.cos(Hr)) / r;
+}
+// moonrise, moonset, overhead (highest) and underfoot (lowest) during the local day holding ms
+function moonDay(ms, lat, lng){
+  const d0 = new Date(ms); d0.setHours(0, 0, 0, 0);
+  const t0 = d0.getTime(), t1 = new Date(t0 + 36 * HOUR).setHours(0, 0, 0, 0), step = 10 * 60000, h0 = 0.125, out = {};
+  let prev = moonAlt(t0, lat, lng), hi = -99, lo = 99;
+  for(let t = t0 + step; t <= t1; t += step){
+    const a = moonAlt(t, lat, lng);
+    if((prev - h0) * (a - h0) < 0){
+      const x = t - step + step * (h0 - prev) / (a - prev);
+      if(a > prev){ if(!out.rise) out.rise = x; } else if(!out.set) out.set = x;
+    }
+    if(a > hi){ hi = a; out.over = t; }
+    if(a < lo){ lo = a; out.under = t; }
+    prev = a;
+  }
+  return out;
+}
+H.moonPhase = moonPhase; H.moonDay = moonDay;
+
+// ----- forecast at your spot (HRDPS, every 3 hours for a day) -----
+const WX_KEY = "huntWxFc1", WX_KEEP = HOUR;
+let wxc = {};
+try{ wxc = JSON.parse(localStorage.getItem(WX_KEY) || "{}") || {}; }catch(e){ wxc = {}; }
+function wxTidy(){
+  const cut = Date.now() - 6 * HOUR;
+  for(const k of Object.keys(wxc)) if(wxc[k].t < cut) delete wxc[k];
+  try{ localStorage.setItem(WX_KEY, JSON.stringify(wxc)); }catch(e){}
+}
+const CELL = 0.05;
+const cellOf = c => [Math.floor(c[0] / CELL) * CELL, Math.floor(c[1] / CELL) * CELL];
+// one value of a field at a forecast hour for the 5 km square; undefined if it can't be had
+async function wxVal(cell, field, ms){
+  const k = cell[0].toFixed(2) + "," + cell[1].toFixed(2) + "|" + field + "|" + utcKey(ms), have = wxc[k];
+  if(have && (Date.now() - have.t < WX_KEEP || !navigator.onLine)) return have.v;
+  if(!navigator.onLine) return have ? have.v : undefined;
+  try{
+    const g = await NSH.ecGrid(field, cell[0], cell[1], cell[0] + CELL, cell[1] + CELL, 1, 1, utcKey(ms));
+    const v = g && g[0];
+    if(v != null && isFinite(v)){ wxc[k] = {t:Date.now(), v}; return v; }
+  }catch(e){}
+  return have ? have.v : undefined;
+}
+// ground elevation for sea-level pressure (Natural Resources Canada CDEM, point rounded to about 100 m)
+const elevCache = {};
+async function elevAt(c){
+  const k = c[0].toFixed(3) + "," + c[1].toFixed(3);
+  if(k in elevCache) return elevCache[k];
+  try{
+    const j = await fetch("https://geogratis.gc.ca/services/elevation/cdem/altitude?lat=" + c[0].toFixed(3) + "&lon=" + c[1].toFixed(3),
+      {referrerPolicy:"no-referrer", credentials:"omit"}).then(r => r.json());
+    if(j && typeof j.altitude === "number") return elevCache[k] = j.altitude;
+  }catch(e){}
+  return null;
+}
+// ground-level pressure (Pa) to the sea-level figure weather reports use, in kPa
+const seaKPa = (p0, z, tt) => z == null ? p0 / 1000 : p0 * Math.pow(1 - 0.0065 * z / ((tt == null ? 5 : tt) + 0.0065 * z + 273.15), -5.257) / 1000;
+const skyWord = n => n == null ? "" : n < 10 ? "Clear" : n < 30 ? "Mostly clear" : n < 70 ? "Partly cloudy" : n < 90 ? "Mostly cloudy" : "Cloudy";
+function precipWord(mm, tt){
+  if(mm == null) return "";
+  if(mm < 0.2) return "Dry";
+  if(tt != null && tt <= 0) return "~" + Math.max(1, Math.round(mm)) + " cm snow";
+  if(tt != null && tt < 2) return mm.toFixed(1) + " mm rain or snow";
+  return mm.toFixed(1) + " mm rain";
+}
+const ROWS = 8, STEP = 3;
+// fills rows as answers come in; calls draw after each batch
+async function wxForecast(c, draw){
+  const cell = cellOf(c), h0 = hourStart(Date.now()), rows = [];
+  for(let i = 0; i < ROWS; i++) rows.push({ms:h0 + i * STEP * HOUR});
+  const jobs = [];
+  rows.forEach((r, i) => {
+    ["TT", "NT", "P0"].forEach(f => jobs.push(async () => { r[f] = await wxVal(cell, f, r.ms); }));
+    jobs.push(async () => { r.pr0 = await wxVal(cell, "PR", r.ms); });
+    if(i === ROWS - 1) jobs.push(async () => { r.pr1 = await wxVal(cell, "PR", r.ms + STEP * HOUR); });
+  });
+  // three at a time, to stay well inside the weather server's limit
+  for(let i = 0; i < jobs.length; i += 3){
+    await Promise.all(jobs.slice(i, i + 3).map(j => j()));
+    rows.forEach((r, k) => { const nx = k < ROWS - 1 ? rows[k + 1].pr0 : r.pr1; r.mm = r.pr0 != null && nx != null ? Math.max(0, nx - r.pr0) : null; });
+    draw(rows, i + 3 >= jobs.length);
+  }
+  wxTidy();
+  return rows;
+}
+
+// ----- radar (RADAR_1KM_RRAI rain rate, RADAR_1KM_RSNO snow rate; every 6 minutes, last 3 hours) -----
+const radarPane = map.createPane("hunt-radar");
+Object.assign(radarPane.style, {zIndex:410, pointerEvents:"none", opacity:"0.7"});
+const RADAR_KIND_KEY = "huntRadarKind";
+let radarKind = "auto";
+try{ radarKind = localStorage.getItem(RADAR_KIND_KEY) || "auto"; }catch(e){}
+const rd = {times:[], listAt:0, box:null, frames:new Map(), overlay:null, shown:"", chip:null, timer:null, playing:false, tt:null, ttAt:0, err:""};
+async function radarBase(){ const b = NSH.wxProxy ? await NSH.wxProxy : ""; return b || ""; }
+// rain or snow: your choice, or by the temperature now at the map's centre (5 km square)
+async function radarLayer(){
+  if(radarKind === "RRAI" || radarKind === "RSNO") return radarKind;
+  if(Date.now() - rd.ttAt > 30 * 60000 && navigator.onLine){
+    const m = map.getCenter();
+    rd.tt = await wxVal(cellOf([m.lat, m.lng]), "TT", hourStart(Date.now()));
+    rd.ttAt = Date.now();
+  }
+  if(rd.tt == null){ const mo = new Date().getMonth(); return mo >= 11 || mo <= 2 ? "RSNO" : "RRAI"; }
+  return rd.tt <= 1 ? "RSNO" : "RRAI";
+}
+function radarBox(){
+  const b = map.getBounds(), c = map.getCenter();
+  let s = Math.floor(b.getSouth() / 2) * 2, n = Math.ceil(b.getNorth() / 2) * 2, w = Math.floor(b.getWest() / 2) * 2, e = Math.ceil(b.getEast() / 2) * 2;
+  if(n - s > 8){ const m = Math.round(c.lat / 2) * 2; s = m - 4; n = m + 4; }
+  if(e - w > 12){ const m = Math.round(c.lng / 2) * 2; w = m - 6; e = m + 6; }
+  if(n - s < 2) n = s + 2; if(e - w < 2) e = w + 2;
+  if(s < 38){ n += 38 - s; s = 38; } if(n > 74){ s -= n - 74; n = 74; }
+  if(w < -144){ e += -144 - w; w = -144; } if(e > -48){ w -= e + 48; e = -48; }
+  return {s, w, n, e};
+}
+const boxKey = b => b.s + "," + b.w + "," + b.n + "," + b.e;
+async function radarTimes(layer, force){
+  if(!force && rd.layer === layer && Date.now() - rd.listAt < 3 * 60000 && rd.times.length) return rd.times;
+  const base = await radarBase(); if(!base) throw new Error("no server");
+  const j = await fetch(base + "/radar?l=" + layer + "&list=1", {cache:"no-store"}).then(r => r.ok ? r.json() : Promise.reject(new Error("radar " + r.status)));
+  rd.times = (j && j.times) || []; rd.listAt = Date.now(); rd.layer = layer;
+  return rd.times;
+}
+async function radarFrame(layer, box, t){
+  const k = layer + "|" + boxKey(box) + "|" + t;
+  if(rd.frames.has(k)) return rd.frames.get(k);
+  const base = await radarBase();
+  const r = await fetch(base + "/radar?l=" + layer + "&s=" + box.s + "&w=" + box.w + "&n=" + box.n + "&e=" + box.e + "&t=" + t);
+  if(!r.ok) throw new Error("radar " + r.status);
+  const url = URL.createObjectURL(await r.blob());
+  rd.frames.set(k, url);
+  // keep at most 16 pictures in memory
+  while(rd.frames.size > 16){ const [k0, u0] = rd.frames.entries().next().value; if(k0 === rd.shown) break; URL.revokeObjectURL(u0); rd.frames.delete(k0); }
+  return url;
+}
+const radarTimeMs = t => Date.parse(t + ":00Z");
+function radarChip(text){
+  if(text && !rd.chip){
+    rd.chip = document.createElement("span"); rd.chip.className = "windchip"; rd.chip.style.cursor = "pointer";
+    rd.chip.onclick = () => openWeather();
+    const w = document.getElementById("windChip"); if(w) w.after(rd.chip); else NSH.alertBox.appendChild(rd.chip);
+  }
+  if(rd.chip){ if(text) rd.chip.textContent = text; else { rd.chip.remove(); rd.chip = null; } }
+}
+function radarShow(url, box, k){
+  const bb = [[box.s, box.w], [box.n, box.e]];
+  if(!rd.overlay) rd.overlay = L.imageOverlay(url, bb, {pane:"hunt-radar", interactive:false,
+    attribution:'Radar: <a href="https://eccc-msc.github.io/open-data/licence/readme_en/">Environment and Climate Change Canada</a>'}).addTo(map);
+  else { rd.overlay.setUrl(url); rd.overlay.setBounds(L.latLngBounds(bb)); if(!map.hasLayer(rd.overlay)) rd.overlay.addTo(map); }
+  rd.shown = k;
+}
+const kindWord = l => l === "RSNO" ? "snow" : "rain";
+async function radarDraw(force){
+  if(!NSH.layerOn.radar || rd.playing) return;
+  if(!navigator.onLine){ radarChip("Radar needs signal"); return; }
+  try{
+    const layer = await radarLayer(), times = await radarTimes(layer, force), t = times[times.length - 1];
+    if(!t){ radarChip("No radar pictures right now"); return; }
+    const box = radarBox(), k = layer + "|" + boxKey(box) + "|" + t;
+    if(k === rd.shown && !force) return;
+    const url = await radarFrame(layer, box, t);
+    if(!NSH.layerOn.radar || rd.playing) return;
+    radarShow(url, box, k); rd.box = box; rd.err = "";
+    radarChip("Radar (" + kindWord(layer) + ") " + hm(radarTimeMs(t)));
+  }catch(e){ rd.err = e.message || "error"; radarChip("Couldn't get the radar, will try again"); }
+}
+// the last hour, one picture every 12 minutes, played three times, then back to the newest
+async function radarPlay(onFrame){
+  if(rd.playing) return;
+  NSH.layerOn.radar = true; H.applyLayer("radar", true);
+  const layer = await radarLayer(), times = await radarTimes(layer, true), box = radarBox();
+  const pick = []; for(let i = times.length - 1; i >= 0 && pick.length < 6; i -= 2) pick.unshift(times[i]);
+  if(!pick.length) return;
+  rd.playing = true;
+  const urls = [];
+  for(const t of pick){ if(onFrame) onFrame("Loading " + (urls.length + 1) + " of " + pick.length + "…"); try{ urls.push([t, await radarFrame(layer, box, t)]); }catch(e){} }
+  for(let loop = 0; loop < 3 && NSH.layerOn.radar; loop++)
+    for(const [t, u] of urls){
+      if(!NSH.layerOn.radar) break;
+      radarShow(u, box, layer + "|" + boxKey(box) + "|" + t);
+      const txt = "Radar (" + kindWord(layer) + ") " + hm(radarTimeMs(t)); radarChip(txt); if(onFrame) onFrame(txt);
+      await new Promise(r => setTimeout(r, t === pick[pick.length - 1] ? 1500 : 700));
+    }
+  rd.playing = false; rd.shown = "";
+  if(onFrame) onFrame("");
+  radarDraw(true);
+}
+function radarApply(){
+  clearInterval(rd.timer); rd.timer = null;
+  if(NSH.layerOn.radar){ radarDraw(true); rd.timer = setInterval(() => { if(!document.hidden) radarDraw(false); }, 3 * 60000); }
+  else { if(rd.overlay) map.removeLayer(rd.overlay); rd.shown = ""; radarChip(""); }
+}
+map.on("moveend", () => { if(NSH.layerOn.radar && rd.box && boxKey(radarBox()) !== boxKey(rd.box)) radarDraw(false); });
+document.addEventListener("visibilitychange", () => { if(!document.hidden && NSH.layerOn.radar) radarDraw(false); });
+const applyBefore = H.applyLayer;
+H.applyLayer = (k, sync) => {
+  if(k !== "radar") return applyBefore(k);
+  if(sync){ try{ localStorage.setItem("layers", JSON.stringify(NSH.layerOn)); }catch(e){} const cb = document.querySelector('#layers input[data-k="radar"]'); if(cb) cb.checked = !!NSH.layerOn.radar; }
+  radarApply(); return true;
+};
+H.radar = rd;
+radarApply();
+
+// ----- the Weather sheet -----
+function openWeather(){
+  if(typeof setPanel === "function") setPanel(""); sheet.dataset.mode = "weather"; sheet.hidden = false;
+  const now = Date.now(), {c, label} = where();
+  const mp = moonPhase(now), md = moonDay(now, c[0], c[1]);
+  const t = ms => ms ? hm(ms) : "none today";
+  const kinds = [["auto", "Auto"], ["RRAI", "Rain"], ["RSNO", "Snow"]];
+  sheet.innerHTML = '<h2>Weather <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    '<h3 class="psub">Radar</h3>' +
+    '<label class="row"><input type="checkbox" id="rdOn"' + (NSH.layerOn.radar ? " checked" : "") + '> Show rain and snow radar on the map</label>' +
+    '<div class="seg inpanel" id="rdKind" role="group" aria-label="Radar type" style="margin:4px 0 6px">' + kinds.map(([k, n]) => '<button data-k="' + k + '"' + (radarKind === k ? ' class="active"' : "") + ">" + n + "</button>").join("") + "</div>" +
+    '<p class="psub">Auto shows snow when it\u2019s about freezing or colder. New pictures every 6 minutes.</p>' +
+    '<div class="row"><button id="rdPlay">Play the last hour</button> <span id="rdMsg" class="psub"></span></div>' +
+    '<h3 class="psub">Next 24 hours at ' + esc(label) + '</h3>' +
+    '<p id="wxPress" class="note"></p>' +
+    '<table class="wxt" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="text-align:left">Time</th><th>Temp</th><th style="text-align:left">Sky</th><th style="text-align:left">Next 3 h</th></tr></thead><tbody id="wxRows"><tr><td colspan="4">Getting the forecast…</td></tr></tbody></table>' +
+    '<h3 class="psub">Moon</h3>' +
+    '<p class="note"><span style="font-size:22px;vertical-align:middle">' + mp.ic + '</span> <b>' + esc(mp.name) + '</b>, ' + Math.round(mp.lit * 100) + '% lit</p>' +
+    '<ul class="plist"><li>Moonrise: ' + t(md.rise) + '</li><li>Moonset: ' + t(md.set) + '</li><li>Highest in the sky: ' + hm(md.over) + '</li><li>Underfoot (lowest): ' + hm(md.under) + '</li>' +
+    (mp.nextFull ? '<li>Next full moon: ' + esc(dayName(mp.nextFull)) + '</li>' : "") + (mp.nextNew ? '<li>Next new moon: ' + esc(dayName(mp.nextNew)) + '</li>' : "") + '</ul>' +
+    '<p class="credits">Radar and forecast: Data Source: Environment and Climate Change Canada (radar network and HRDPS model). Forecast for the 5 km square you\u2019re in. Moon times worked out on your phone, to within a few minutes.</p>';
+  const q = s => sheet.querySelector(s);
+  q("#shClose").onclick = closeSheet;
+  q("#rdOn").onchange = () => { NSH.layerOn.radar = q("#rdOn").checked; H.applyLayer("radar", true); };
+  sheet.querySelectorAll("#rdKind button").forEach(b => b.onclick = () => {
+    radarKind = b.dataset.k; try{ localStorage.setItem(RADAR_KIND_KEY, radarKind); }catch(e){}
+    sheet.querySelectorAll("#rdKind button").forEach(x => x.classList.toggle("active", x === b));
+    rd.shown = ""; if(NSH.layerOn.radar) radarDraw(true);
+  });
+  q("#rdPlay").onclick = () => {
+    if(!navigator.onLine){ q("#rdMsg").textContent = "Radar needs signal"; return; }
+    q("#rdOn").checked = true; q("#rdPlay").disabled = true;
+    radarPlay(txt => { const m = q("#rdMsg"); if(m) m.textContent = txt; }).finally(() => { const b = q("#rdPlay"); if(b) b.disabled = false; });
+  };
+  let z = null;
+  elevAt(c).then(v => { z = v; });
+  wxForecast(c, (rows, done) => {
+    const body = q("#wxRows"); if(!body) return;
+    const any = rows.some(r => r.TT != null);
+    if(!any){ body.innerHTML = '<tr><td colspan="4">' + (done ? (navigator.onLine ? "Couldn't reach Environment Canada. Try again in a minute." : "Needs signal once to get the forecast.") : "Getting the forecast…") + "</td></tr>"; return; }
+    body.innerHTML = rows.map(r => '<tr style="border-top:1px solid rgba(0,0,0,.08)"><td>' + esc(when(r.ms, Date.now())) + '</td><td style="text-align:center">' +
+      (r.TT != null ? Math.round(r.TT) + "°" : "") + "</td><td>" + skyWord(r.NT) + "</td><td>" + precipWord(r.mm, r.TT) + "</td></tr>").join("");
+    const p = rows.filter(r => r.P0 != null).map(r => ({ms:r.ms, k:seaKPa(r.P0, z, r.TT)}));
+    const pe = q("#wxPress");
+    if(pe && p.length){
+      const a = p[0], b = p.find(x => x.ms >= a.ms + 3 * HOUR) || null, d = b ? b.k - a.k : 0;
+      const trend = !b ? "" : Math.abs(d) < 0.1 ? ", steady over the next 3 hours" : (d < 0 ? ", falling " : ", rising ") + Math.abs(d).toFixed(1) + " kPa over the next 3 hours" + (Math.abs(d) >= 0.3 ? " (fast)" : "");
+      pe.innerHTML = "<b>Air pressure " + a.k.toFixed(1) + " kPa</b>" + esc(trend) + (z == null ? ' <span class="psub">(at ground level)</span>' : "");
+    }
+  });
+}
+H.openWeather = openWeather;
+H.addTool({id:"weather", ic:"🌦️", t:"Weather: radar, forecast, moon", d:"Rain and snow radar, the next 24 hours at your spot, air pressure, moon phase and times", run:openWeather});
+
 if(typeof sunTick === "function") sunTick();
 })();

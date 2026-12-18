@@ -2538,7 +2538,7 @@ if(again) again.onclick = () => startTour();
 if(firstRun) startTour(showDisclaimer);
 }
 // read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
-var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer,
+var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer, wxProxy,
   get last(){ return last; }, get lastFix(){ return lastFix; }, get layerOn(){ return layerOn; },
   get markers(){ return markers; }, set markers(v){ markers = v; }};
 }
