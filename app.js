@@ -934,7 +934,9 @@ MAPS_HOSTS.forEach((h, i) => fetch(h + "maps.json", {cache:"no-cache", credentia
 let me, acc, following = true, last = null;
 const followBtn = document.getElementById("follow");
 function setFollow(v){ following = v; followBtn.classList.toggle("active", v); followBtn.classList.remove("finding"); followBtn.setAttribute("aria-label", v ? "Following you" : "Find me"); }
+let gpsDenied = false;   // location blocked on this phone; the party is told so it can still list you
 function gpsError(err){
+  if(err && err.code === 1) gpsDenied = true;
   const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
   const why = err && err.code === 1
     ? (ios ? "Location is blocked. On your iPhone open Settings › Privacy & Security › Location Services, make sure it's on, tap Safari Websites and choose While Using the App, with Precise Location on. Then close this app fully, reopen it and tap Find me."
@@ -962,9 +964,11 @@ map.on("dragstart", () => setFollow(false));
 
 function onPos(p){
   const ll = [p.coords.latitude, p.coords.longitude];
-  const first = !last; last = ll;
+  const first = !last; last = ll; gpsDenied = false;
   lastFix = {acc:p.coords.accuracy, alt:p.coords.altitude, altAcc:p.coords.altitudeAccuracy, spd:p.coords.speed, t:Date.now()};
-  if(typeof huntOnFix === "function") huntOnFix(ll, lastFix);   // track recording (hunt.js)
+  // each step on its own, so one that fails (say, somewhere the app has no maps for) can't stop the next,
+  // above all sending your spot to the party
+  try{ if(typeof huntOnFix === "function") huntOnFix(ll, lastFix); }catch(e){}   // track recording (hunt.js)
   if(!me){
     acc = L.circle(ll, {radius:p.coords.accuracy, color:"#1a73e8", weight:1, fillOpacity:.12, interactive:false}).addTo(map);
     me = L.circleMarker(ll, {radius:10, color:"#fff", weight:3, fillColor:"#1a73e8", fillOpacity:1}).addTo(map);
@@ -972,9 +976,9 @@ function onPos(p){
     me.on("click", ev => L.DomEvent.stop(ev));
   } else { me.setLatLng(ll); acc.setLatLng(ll).setRadius(p.coords.accuracy); }
   if(p.coords.heading != null && !isNaN(p.coords.heading) && p.coords.speed > 1) gpsCourse = p.coords.heading;
-  updateNav();
-  if(typeof shareTick === "function") shareTick();
-  if(typeof areaAlerts === "function") areaAlerts(ll);
+  try{ updateNav(); }catch(e){}
+  try{ if(typeof shareTick === "function") shareTick(); }catch(e){}
+  try{ if(typeof areaAlerts === "function") areaAlerts(ll); }catch(e){}
   if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
 }
 let watchId = null, lastFix = null;
@@ -1472,6 +1476,9 @@ var party = (() => {
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
+  // people who joined but haven't sent a spot (location off, blocked or still finding GPS): id -> {n, av, t, why}.
+  // Listed in the party panel only; nothing goes on the map without a spot.
+  const here = {};
   const members = {};           // id -> {n, lat, lng, acc, dir, t}; kept on the phone so they stay put offline
   let preview = null, previewSpread = 15, previewLocked = false;   // direction and width being adjusted right now (not saved yet)
   // shared markers, kept per party code on every phone (so they survive leaving and rejoining),
@@ -1577,12 +1584,14 @@ var party = (() => {
   try{
     const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
     for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
+    for(const id in saved.p || {}) if(Date.now() - saved.p[id].t < 12 * 3600000) here[id] = saved.p[id];
     lastHeard = saved.h || 0;
   }catch(e){}
   // party members' last spots stay on this phone for 12 hours at most
   const saveMembers = () => { try{ const cut = Date.now() - 12 * 3600000, m = {};
     for(const id in members) if(members[id].t >= cut) m[id] = members[id];
-    localStorage.setItem("partyMembers", JSON.stringify({m, h:lastHeard})); }catch(e){} };
+    const p = {}; for(const id in here) if(here[id].t >= cut) p[id] = here[id];
+    localStorage.setItem("partyMembers", JSON.stringify({m, p, h:lastHeard})); }catch(e){} };
   const layer = L.layerGroup().addTo(map);
   let key = null, storeKey = "", topic = "", lastSent = null, lastSentAt = 0, sendTimer = null;
 
@@ -1833,10 +1842,12 @@ var party = (() => {
       if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
       if(m.x){ if(m.id !== st.id && huntHook) try{ huntHook(m); }catch(e){} return; }   // check-in times (hunt.js)
       if(m.id === st.id && !m.snap) return;
-      if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; saveMembers(); draw(); return; }
+      if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; delete here[m.id]; saveMembers(); draw(); return; }
+      if(m.here){ present(m); return; }
       if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
       if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); renameShown(); } return; }
       if(m.hello){
+        present(m);
         // someone (re)joined: one phone answers with the full marker set, after a short random wait
         const asked = Date.now(); clearTimeout(snapTimer);
         snapTimer = setTimeout(() => { if(lastSnapSeen < asked) sendSnap(); }, 1500 + Math.random() * 4000);
@@ -1853,8 +1864,27 @@ var party = (() => {
       saveMembers(); draw();
     }catch(e){}
   }
+  // someone said they're in the party (when joining, and every few minutes while they have no spot to send)
+  function present(m){
+    if(typeof m.id !== "string" || m.id === st.id || typeof m.t !== "number" || !m.n) return;
+    if(gone[m.id] && m.t <= gone[m.id]) return;
+    if(here[m.id] && here[m.id].t > m.t) return;
+    here[m.id] = {n:String(m.n).slice(0, 30), t:m.t, why: ["off", "gps", "denied"].includes(m.why) ? m.why : "",
+      av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0};
+    saveMembers(); refreshLive();
+  }
+  // why you have no spot to send right now ("" when you do)
+  const noSpotWhy = () => !st.share ? "off" : last ? "" : gpsDenied ? "denied" : "gps";
+  let hereAt = 0;
+  async function sayHere(force){
+    const why = noSpotWhy();
+    if(!st.code || !key || !st.name || !why || !navigator.onLine) return;
+    if(Date.now() - hereAt < (force ? 20000 : 5 * 60000)) return;
+    hereAt = Date.now();
+    try{ await post({here:true, id:st.id, n:st.name, av:st.av, why, t:Date.now()}); }catch(e){ hereAt = 0; }
+  }
   async function send(force){
-    if(!st.code || !st.share || !last || !key) return;
+    if(!st.code || !st.share || !last || !key){ if(force) sayHere(true); return; }
     const now = Date.now();
     const moved = lastSent ? distM(lastSent, last) : 1e9;
     if(!force && !pending && moved < 25 && now - lastSentAt < 3 * 60000) return;   // keeps well under the relay's free limits
@@ -1878,15 +1908,16 @@ var party = (() => {
   }
   async function start(code, name){
     gen++; st.code = code; save(); loadPm(); remember(); if(name) rename(name); await setup(); listen(); send(true); draw(); drawMarkers();
-    try{ await post({hello:true, id:st.id, t:Date.now()}); }catch(e){}
+    hereAt = Date.now();
+    try{ await post({hello:true, id:st.id, n:st.name || "Someone", av:st.av, why:noSpotWhy(), t:Date.now()}); }catch(e){ hereAt = 0; }
     await storeSync(); remember();
     flush();
-    clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
+    clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); sayHere(false); draw(); }, 60000);
   }
   async function leave(){
     if(st.code && key){ try{ await publish(await seal({id:st.id, leave:true, t:Date.now()})); }catch(e){} }
     gen++; stopListen(); clearInterval(sendTimer);
-    st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
+    st.code = ""; save(); for(const k in members) delete members[k]; for(const k in here) delete here[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
   }
   async function switchTo(code){ if(code === st.code) return; if(st.code) await leave(); await start(code); }
   function renameShown(){ const t = !sheet.hidden && sheet.dataset.mode === "party" && sheet.querySelector(".pname"); if(t) t.textContent = partyName(); }
@@ -2027,10 +2058,10 @@ var party = (() => {
     return '';
   }
   function meStatus(){
-    if(!st.share) return "Sharing is off, so the party can't see you";
+    if(!st.share) return "Sharing is off, so the party can't see where you are";
     if(pending && sendErr && sendErr !== "offline") return "Not reaching the party yet";
     if(lastSentAt) return "Party sees you · sent " + ago(lastSentAt);
-    if(!last) return "Waiting for GPS before sending your spot";
+    if(!last) return gpsDenied ? "Location is blocked on this phone, so the party only sees your name" : "Waiting for GPS before sending your spot";
     return pending ? "Will send when there's signal" : "Sending your spot…";
   }
   // the parts of the party panel that change by themselves (members, sync times, signal).
@@ -2038,16 +2069,24 @@ var party = (() => {
   // halfway through (like "Tap again to leave") are never wiped out.
   function liveHtml(){
     const list = Object.entries(members).sort((a, b) => b[1].t - a[1].t);
+    const whyText = w => w === "off" ? "not sharing their location" : w === "denied" ? "location is blocked on their phone" : "waiting for their GPS";
+    // a newer "no spot" note from someone who sent a spot earlier
+    const nowNote = id => here[id] && here[id].t > members[id].t + 60000 && here[id].why ? ' · now ' + whyText(here[id].why) : '';
     const rows = list.map(([id, m]) =>
       '<li><span class="pav sm" style="box-shadow:inset 0 0 0 2px ' + colorFor(id) + '">' + avatarSvg(m.av || 0, 28) + '</span><span class="nm">' + esc(m.n) + '<small>Seen ' + ago(m.t) +
       (last ? ' · ' + fmtD(distM(last, [m.lat, m.lng])) + ' ' + compassName(bearing(last, [m.lat, m.lng])) : '') +
-      (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("");
+      (m.dir != null ? ' · shooting ' + compassName(m.dir) : '') + esc(nowNote(id)) + '</small></span><button data-show="' + esc(id) + '">Show</button></li>').join("") +
+      // joined, but no spot on the map yet
+      Object.entries(here).filter(([id]) => !members[id]).sort((a, b) => b[1].t - a[1].t).map(([id, m]) =>
+      '<li class="nopos"><span class="pav sm" style="box-shadow:inset 0 0 0 2px ' + colorFor(id) + '">' + avatarSvg(m.av || 0, 28) + '</span><span class="nm">' + esc(m.n) +
+      '<small>Joined ' + ago(m.t) + ' · not on the map: ' + esc(m.why ? whyText(m.why) : "no spot sent yet") + '</small></span></li>').join("");
+    const count = list.length + Object.keys(here).filter(id => !members[id]).length;
     const me = '<li class="me' + (st.share && lastSentAt && !pending ? ' ok' : '') + '"><span class="pav sm">' + avatarSvg(st.av, 28) + '</span><span class="nm">' + esc(st.name || "Someone") +
       ' <span class="pbadge">You</span><small>' + esc(meStatus()) + '</small></span></li>';
-    const n = list.length + 1;
+    const n = count + 1;
     return '<h3 class="psub">In the party <span class="pcount">' + n + (n === 1 ? ' person' : ' people') + '</span></h3>' +
       '<div class="pcard pmembers"><ul class="mlist">' + me + rows + '</ul>' +
-      (rows ? '' : '<p class="pempty">No one else has shown up yet. Others appear here and on the map once their phone sends a spot, and stay listed for 12 hours after their last one.</p>') + '</div>' +
+      (rows ? '' : '<p class="pempty">No one else has shown up yet. Others appear here as soon as they join, and on the map once their phone sends a spot. They stay listed for 12 hours after their last update.</p>') + '</div>' +
       '<h3 class="psub">Sync</h3><div class="psync">' + syncText() + '</div>' + relayNote();
   }
   function wireLive(){
