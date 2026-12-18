@@ -428,7 +428,7 @@ async function openOffline(){
       offlineBusy = false;
       const names = l => l.map(offName).join(", ");
       offRun.failed = bad.length > 0;
-      offRun.msg = !bad.length ? "Done. " + (ok.length === 1 ? names(ok) + " is" : "All " + ok.length + " are") + " saved on this phone and work with no signal."
+      offRun.msg = !bad.length ? "Done. " + (ok.length === 1 ? names(ok) + " is" : ok.length === 2 ? "Both are" : "All " + ok.length + " are") + " saved on this phone and work with no signal."
         : (ok.length ? "Saved: " + names(ok) + ". " : "") + "Couldn't finish " + names(bad) + ". Check your signal and tap Retry. What's done so far is kept.";
       if(sheet.dataset.mode === "offline") draw();
       showSaved();
