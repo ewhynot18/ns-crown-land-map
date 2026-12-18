@@ -70,6 +70,45 @@ if(MODE === "explore"){
 const src = fs.readFileSync(new URL("../hunt.js", import.meta.url), "utf8");
 const code = src.slice(src.indexOf("// nowcast:start"), src.indexOf("// nowcast:end"));
 const api = new Function(code + "\nreturn {nowcast, radarPx, huBox};")();
+// verify: for a grid of spots, forecast from an older pair of pictures and check against what the radar showed later
+if(MODE === "verify"){
+  const REGIONS = [["Nova Scotia", 43.6, 47.0, -66.2, -59.8], ["Southern Ontario", 42.6, 46.0, -82.0, -75.0], ["Southern Quebec", 45.2, 48.6, -75.5, -68.5],
+    ["Manitoba", 49.2, 53.0, -101.0, -95.0], ["Alberta", 50.0, 54.0, -116.0, -110.0], ["BC coast", 48.5, 51.0, -124.5, -121.5]];
+  const cache = new Map(), at = async (l, box, t) => { const k = l + JSON.stringify(box) + t; if(!cache.has(k)) cache.set(k, await frame(l, box, t)); return cache.get(k); };
+  const tot = {spots:0, warned:0, hit:0, falseAlarm:0, missed:0, early:[], unsure:0};
+  for(const l of ["RRAI", "RSNO"]){
+    const {times} = await get(BASE + "/radar?l=" + l + "&list=1", "json");
+    const ms = t => Date.parse(t + ":00Z"), idx = t => times.indexOf(t);
+    for(const back of [0, 10, 20]){   // test cases ending at the newest picture, an hour earlier, two hours earlier
+      const tEnd = times[times.length - 1 - back], tNow = times[times.length - 1 - back - 5], tOld = times[times.length - 1 - back - 10];
+      if(!tOld) continue;
+      for(const [rname, s, n, w, e] of REGIONS){
+        const r0 = {...tot, spots:0, warned:0, hit:0, falseAlarm:0, missed:0, unsure:0};
+        for(let lat = s; lat <= n; lat += 0.25) for(let lng = w; lng <= e; lng += 0.35){
+          const box = api.huBox(lat, lng);
+          let a, b, c;
+          try{ a = await at(l, box, tOld); b = await at(l, box, tNow); c = await at(l, box, tEnd); }catch(err){ continue; }
+          const p = api.radarPx(box, b.w, b.h, lat, lng);
+          const wetAt = (f) => { let n = 0, wv = 0; for(let j = -4; j <= 4; j++) for(let i = -4; i <= 4; i++){ if(i*i+j*j>16) continue; const X = Math.round(p.x + i), Y = Math.round(p.y + j); if(X<0||Y<0||X>=f.w||Y>=f.h) continue; n++; if(f.px[(Y*f.w+X)*4+3] > 40) wv++; } return n ? wv / n : 0; };
+          if(wetAt(b) >= 0.3) continue;            // only spots that are dry now
+          const r = api.nowcast(a.px, b.px, b.w, b.h, p.x, p.y, p.km, (ms(tNow) - ms(tOld)) / 60000);
+          r0.spots++; if(r.unsure) r0.unsure++;
+          const lag = (Date.now() - ms(tNow)) / 60000;
+          const warned = r.eta != null && r.eta <= 30, wetLater = wetAt(c) >= 0.3;
+          // anything in between counts too: did it get wet at any picture up to 30 min on?
+          let wetAny = wetLater;
+          if(!wetAny) for(let k = idx(tNow) + 1; k < idx(tEnd); k++){ if(wetAt(await at(l, box, times[k])) >= 0.3){ wetAny = true; break; } }
+          if(warned){ r0.warned++; if(wetAny) r0.hit++; else r0.falseAlarm++; } else if(wetAny) r0.missed++;
+        }
+        console.log(l, "ending", tEnd, rname.padEnd(17), JSON.stringify(r0));
+        for(const k of ["spots", "warned", "hit", "falseAlarm", "missed", "unsure"]) tot[k] += r0[k];
+      }
+    }
+  }
+  delete tot.early;
+  console.log("TOTAL (warned = said it arrives within 30 min; hit = it got wet within 30 min; missed = got wet with no warning):", JSON.stringify(tot));
+  process.exit(0);
+}
 const SPOTS = [["Bridgewater", 44.38, -64.52], ["Truro", 45.36, -63.28], ["Sydney", 46.14, -60.19], ["Yarmouth", 43.84, -66.12], ["Antigonish", 45.62, -61.99]];
 const {times} = await get(BASE + "/radar?l=RRAI&list=1", "json");
 const t1 = times[times.length - 1], want = Date.parse(t1 + ":00Z") - 30 * 60000;
