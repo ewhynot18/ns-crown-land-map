@@ -4,14 +4,17 @@ Phone-friendly map of Nova Scotia crown land with live GPS. Tells you whether yo
 
 Crown land data: Province of Nova Scotia open data (Crown Land, Dept. of Natural Resources), Open Government Licence – Nova Scotia. For reference only; parcel lines are not a legal survey.
 
-Offline street map and land use (residential, commercial, industrial): © OpenStreetMap contributors (ODbL), via a Nova Scotia extract of the Protomaps basemap. Land use areas are what's mapped in OpenStreetMap, not legal zoning. The archive is split into `basemap/ns.pmtiles.*` parts of 24 MB (under the 25 MB hosting limit); the app joins them.
+Offline street map and land use (residential, commercial, industrial): © OpenStreetMap contributors, via a Nova Scotia extract of the Protomaps basemap. The map archives this app serves (`basemap/`, and the province maps on `ns-hunting-maps`) are derived from OpenStreetMap and are made available under the [Open Database License (ODbL) 1.0](https://opendatacommons.org/licenses/odbl/1-0/). Land use areas are what's mapped in OpenStreetMap, not legal zoning. The archive is split into `basemap/ns.pmtiles.*` parts of 24 MB (under the 25 MB hosting limit); the app joins them.
 
-Protected areas (wilderness areas, nature reserves, provincial and national parks, wildlife management areas, game and bird sanctuaries, First Nations reserves, private land trusts): Province of Nova Scotia NovaRoc map service, saved in `protected.geojson`.
+Protected areas, in `protected.geojson`, rebuilt by `tools/build-ns-protected.mjs` ("Build Nova Scotia protected areas" workflow):
+- Wilderness areas, nature reserves, national parks, national wildlife areas and land trust properties and easements: The Nova Scotia Protected Areas System (Nova Scotia Environment and Climate Change), Open Government Licence – Nova Scotia.
+- First Nations reserves: Canada Lands Survey System administrative boundaries, Natural Resources Canada, Open Government Licence – Canada.
+- Provincial parks, wildlife management areas and game sanctuaries: Nova Scotia Department of Natural Resources and Renewables (from its NovaRoc map service, which states no licence; NR&R's own data licence allows reuse and resale with credit). Migratory bird sanctuaries: Environment and Climate Change Canada.
 
 Property lot lines: drawn live from Service Nova Scotia's NSPRD map service (no copy is stored in this repo). Used under the Province of Nova Scotia Restricted Geographic Services License (NSPRD), as GeoNOVA confirmed on 2026-12-11: the app shows the Province's disclaimer and people must accept it before the property lines turn on, credits the Province, and links to the licence (`nsprd-licence.pdf`, the copy GeoNOVA sent).
 Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `canoe.geojson`.
 Deer management zones: Province of Nova Scotia Provincial Landscape Viewer map service (Deer Zones layer), in `deer.geojson`.
-Gold districts (NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mineral Occurrence Database), gold tailings (NS Energy and Mines tailings areas) and abandoned mine openings (NS AMO database), in `gold.geojson`.
+Gold districts (Nova Scotia Department of Natural Resources and Renewables, NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mineral Occurrence Database), gold tailings (NS Energy and Mines tailings areas) and abandoned mine openings (NS AMO database), in `gold.geojson`.
 Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through the app's own Cloudflare worker (a Durable Object per party, free plan): live over a WebSocket, or a check every 15 seconds over plain HTTPS on networks that block WebSockets. Temperature and wind: Data Source: Environment and Climate Change Canada (MSC GeoMet, HRDPS model). Ground elevation: Natural Resources Canada CDEM elevation API, Open Government Licence – Canada.
 Wind layer: wind speed, direction and gusts from Environment and Climate Change Canada's HRDPS 2.5 km model (MSC GeoMet WCS), a 7x7 grid around the view refreshed every 5 minutes and kept on the phone for offline use.
 
@@ -29,7 +32,11 @@ Street maps for other provinces are cut from the Protomaps daily planet build (�
 
 Topo map: Natural Resources Canada Toporama (CanVec), Open Government Licence – Canada.
 
-Satellite: Esri World Imagery. Set `ESRI_KEY` in index.html to an ArcGIS Location Platform API key (free account; its free tier allows commercial apps, pay-as-you-go stays off so it can't bill; restrict the key to the app's address). Without a key the app falls back to Esri's public tiles, which are for non-commercial use only.
+Satellite: Esri World Imagery through ArcGIS Location Platform. `ESRI_KEY` in app.js is a Location Platform API key (free account; Esri allows commercial and revenue-earning apps on Location Platform with a key; pay-as-you-go stays off so it can't bill; the key is restricted to the app's address). The map shows "Powered by Esri" and the imagery's sources, as Esri's attribution rules ask. Without a key there's no satellite map: Esri's keyless public tiles are for non-commercial use only.
+
+Third-party libraries in `vendor/` (Leaflet, PMTiles, protomaps-leaflet and what they bundle) are BSD, MIT or ISC licensed; their notices are in `vendor/LICENSES.txt`.
+
+Shop links in Oh Deer! are Amazon.ca Associates links (tracking ID in game.js). Amazon's operating agreement asks for the exact line "As an Amazon Associate I earn from qualifying purchases.", which the shop, the first-run notice and the privacy note show.
 
 ## Party marker storage (Cloudflare Worker, free plan)
 

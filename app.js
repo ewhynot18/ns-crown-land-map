@@ -195,15 +195,12 @@ const ESRI_KEY = "AAPTaiIlMzl654UBelOgd6yoA3w..XcL17wGFCbnGv0jMxWo8CaBTGrwqawjd5
 const bases = [
   ["Street", streetMap],
   ["Satellite", L.layerGroup(ESRI_KEY ? [
-    // ArcGIS Location Platform (free tier, commercial use allowed, pay-as-you-go off so it can't bill)
-    L.tileLayer("https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, attribution:"Imagery: Esri, Maxar, Earthstar Geographics"}),
+    // ArcGIS Location Platform (free tier, commercial use allowed, pay-as-you-go off so it can't bill).
+    // Esri's terms ask for "Powered by Esri" and the imagery's data sources on the map.
+    L.tileLayer("https://ibasemaps-api.arcgis.com/arcgis/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19,
+      attribution:'Powered by <a href="https://www.esri.com" target="_blank" rel="noopener">Esri</a> · Imagery: Esri, Maxar, Earthstar Geographics, and the GIS User Community'}),
     L.tileLayer("https://static-map-tiles-api.arcgis.com/arcgis/rest/services/static-basemap-tiles-service/v1/arcgis/imagery/labels/static/tile/{z}/{y}/{x}?token=" + ESRI_KEY, {maxZoom:19, tileSize:512, zoomOffset:-1})
-  ] : [
-    // Esri's public tiles: fine for personal, non-commercial use until a key is added above
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}", {maxZoom:19, attribution:"Imagery &copy; Esri, Maxar, Earthstar Geographics"}),
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Transportation/MapServer/tile/{z}/{y}/{x}", {maxZoom:19}),
-    L.tileLayer("https://server.arcgisonline.com/ArcGIS/rest/services/Reference/World_Boundaries_and_Places/MapServer/tile/{z}/{y}/{x}", {maxZoom:19})
-  ])],
+  ] : [])],   // no key, no satellite: Esri's keyless public tiles are for non-commercial use only
   // Natural Resources Canada topographic maps (Toporama, from CanVec): Open Government Licence – Canada
   ["Topo", L.tileLayer.wms("https://maps.geogratis.gc.ca/wms/toporama_en", {layers:"WMS-Toporama", format:"image/png", version:"1.1.1", maxZoom:18, maxNativeZoom:16, keepBuffer:1, updateWhenZooming:false,
     attribution:'Topo: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'})]
@@ -2568,7 +2565,7 @@ function showDisclaimer(){
   d.innerHTML = '<div class="nsprdcard"><b id="discTitle">Before you head out</b>' +
     '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules.</p>' +
     '<b class="discsub">Property lines</b>' + NSPRD_TEXT +
-    '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca, which pays the app a small commission. More under Layers \u203a Legend \u203a Data sources.</p>' +
+    '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca. As an Amazon Associate I earn from qualifying purchases. More under Layers \u203a Legend \u203a Data sources.</p>' +
     '<div class="nsprdbtns"><button class="no">Continue without property lines</button><button class="go">I agree</button></div></div>';
   const done = ok => { d.remove(); setDone(); firstRun = false; nsprdAnswer(ok); };
   d.querySelector(".go").onclick = () => done(true);

@@ -1,7 +1,7 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v84";
+const APP = "crown-app-v85";
 const TILES = "crown-tiles-v1";
 const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "deer.geojson", "gold.geojson", "manifest.json", "prov/index.json", "prov/canada.geojson",
   "icon-192.png", "icon-512.png", "icon-180.png", "nsprd-licence.pdf",
@@ -38,7 +38,7 @@ self.addEventListener("activate", e => e.waitUntil(
 ));
 
 // map images kept once viewed, so those areas work offline: satellite (Esri), topo (NRCan Toporama), property lines (NS map service), hillshade and slope (NRCan)
-const isTile = u => /arcgisonline\.com|ibasemaps-api\.arcgis\.com|static-map-tiles-api\.arcgis\.com|maps\.geogratis\.gc\.ca\/wms|nsgiwa2\.novascotia\.ca\/arcgis\/rest\/services\/PLAN\/PLAN_NSPRD_NoLabels_WM84\/MapServer\/export|datacube\.services\.geo\.ca\/wrapper\/ogc\/elevation-hrdem-mosaic/.test(u);
+const isTile = u => /ibasemaps-api\.arcgis\.com|static-map-tiles-api\.arcgis\.com|maps\.geogratis\.gc\.ca\/wms|nsgiwa2\.novascotia\.ca\/arcgis\/rest\/services\/PLAN\/PLAN_NSPRD_NoLabels_WM84\/MapServer\/export|datacube\.services\.geo\.ca\/wrapper\/ogc\/elevation-hrdem-mosaic/.test(u);
 
 self.addEventListener("fetch", e => {
   const url = e.request.url;

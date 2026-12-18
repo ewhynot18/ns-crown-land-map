@@ -1215,7 +1215,7 @@ function gear(){
     '<p class="note">Opens Amazon.ca in your browser. Check that an item ships from Canada before you buy.</p>' +
     '<ul class="plist">' + GEAR.map(g => '<li><span class="gicon" aria-hidden="true">' + g[0] + '</span><span class="nm">' + esc(g[1]) +
       '<small>' + esc(g[3]) + '</small></span><a class="gshop" href="' + esc(gearUrl(g[2])) + '" target="_blank" rel="noopener sponsored">Shop</a></li>').join("") + '</ul>' +
-    (AMAZON_TAG ? '<p class="note">As an Amazon Associate, the app earns from qualifying purchases.</p>' : '');
+    (AMAZON_TAG ? '<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>' : '');
   sh.hidden = false;
   sh.querySelector("#shClose").onclick = () => { if(typeof closeSheet === "function") closeSheet(); else { sh.hidden = true; sh.dataset.mode = ""; } };
 }

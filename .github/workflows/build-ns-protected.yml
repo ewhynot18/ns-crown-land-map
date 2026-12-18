@@ -45,5 +45,5 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add protected.geojson
           if git diff --cached --quiet; then echo "No data changes"; exit 0; fi
-          git commit -q -m "Nova Scotia protected areas from openly licensed sources (NS Protected Areas System, CPCAD, CLSS)"
+          git commit -q -m "Nova Scotia protected areas from openly licensed sources (NS Protected Areas System, CLSS)"
           git pull --rebase -q && git push
