@@ -18,15 +18,18 @@ L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 const ARCHIVES = {
   ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:262144, parts:548, ver:"20261206", n:"Nova Scotia", bounds:[-66.45,43.35,-59.65,47.08]}
 };
-// Street maps for other provinces live on a second free static host (listed in its maps.json); NS's ships with the app.
-const MAPS_HOST = "https://ns-hunting-maps.nscl-f057734a.workers.dev/";
-function addMaps(list){
+// Street maps for other provinces live on free static map hosts (each lists its maps in its maps.json); NS's ships with the app.
+// Only these hosts are used, whatever a list says.
+const MAPS_HOSTS = ["https://ns-hunting-maps.nscl-f057734a.workers.dev/", "https://ns-hunting-maps-2.nscl-f057734a.workers.dev/",
+  "https://ns-hunting-maps-3.nscl-f057734a.workers.dev/"];
+function addMaps(list, host){
   let added = false;
+  if(!MAPS_HOSTS.includes(host)) return false;
   for(const k in list || {}){
     const A = list[k];
-    if(k === "ns" || !A || !/^v\/[0-9]+\/[a-z]{2}\.pmtiles\.$/.test(A.path) || !(A.parts > 0)) continue;
-    if(ARCHIVES[k] && ARCHIVES[k].ver === A.ver) continue;
-    ARCHIVES[k] = {path:MAPS_HOST + A.path, size:+A.size, partSize:+A.partSize, parts:+A.parts, ver:String(A.ver), n:String(A.n || k), bounds:(A.bounds || []).map(Number)};
+    if(k === "ns" || !/^[a-z]{2}$/.test(k) || !A || !/^v\/[0-9]+\/[a-z]{2}\.pmtiles\.$/.test(A.path) || !(A.parts > 0)) continue;
+    if(ARCHIVES[k] && ARCHIVES[k].ver === A.ver && ARCHIVES[k].path === host + A.path) continue;
+    ARCHIVES[k] = {path:host + A.path, size:+A.size, partSize:+A.partSize, parts:+A.parts, ver:String(A.ver), n:String(A.n || k), bounds:(A.bounds || []).map(Number)};
     delete bmTiles[k]; delete savedBlobs[k];
     added = true;
   }
@@ -45,8 +48,26 @@ async function offlineBlob(k){
   }catch(e){}
   return null;
 }
+// Big maps (Ontario, Quebec, BC and others over 300 MB) are saved as their 256 KB pieces rather than joined into
+// one file, so a phone never has to hold a whole map in memory. A saved copy notes which version it is, and an
+// older saved copy keeps working after a newer map comes out, until the new one is saved.
+const PARTED = 300e6;
+async function partedSaved(k){
+  try{
+    const A = ARCHIVES[k], want = A ? "crown-" + k + "-" + A.ver : "";
+    const list = (await caches.keys()).filter(c => c.startsWith("crown-" + k + "-")).sort().reverse();
+    list.sort((a, b) => (b === want) - (a === want));
+    for(const n of list){
+      const c = await caches.open(n), r = await c.match(k + ".parts");
+      if(r){ const meta = await r.json(); if(meta && meta.parts > 0 && meta.partSize > 0) return {c, meta}; }
+    }
+  }catch(e){}
+  return null;
+}
+const mapSaved = async k => !!(await offlineBlob(k)) || !!(await partedSaved(k));
 function splitSource(k){
   const A = ARCHIVES[k];
+  let saved = null;   // a copy of this map saved in pieces, looked up once
   // recently used pieces stay in memory (about 12 MB), so panning around doesn't refetch them
   const pieces = new Map();
   const piece = (i, signal) => {
@@ -62,11 +83,15 @@ function splitSource(k){
     async getBytes(off, len, signal){
       const blob = await offlineBlob(k);
       if(blob) return {data: await blob.slice(off, off + len).arrayBuffer()};
+      if(!saved) saved = partedSaved(k);
+      const S = await saved, P = S ? S.meta : A;
       const out = new Uint8Array(len); let pos = 0;
       while(pos < len){
-        const o = off + pos, i = Math.floor(o / A.partSize), po = o - i * A.partSize;
-        const take = Math.min(len - pos, A.partSize - po);
-        const b = await piece(i, signal);
+        const o = off + pos, i = Math.floor(o / P.partSize), po = o - i * P.partSize;
+        const take = Math.min(len - pos, P.partSize - po);
+        let b = null;
+        if(S){ const r = await S.c.match(k + ".pmtiles." + i); if(r) b = new Uint8Array(await r.arrayBuffer()); }
+        if(!b){ if(S && S.meta.ver !== A.ver) throw new Error("piece missing"); b = await piece(i, signal); }
         out.set(b.subarray(po, po + take), pos);
         pos += take;
       }
@@ -95,8 +120,8 @@ const bmArchive = {
   }
 };
 // the other provinces' street maps known from last time, so they work with no signal (refreshed from maps.json further down)
-try{ addMaps(JSON.parse(localStorage.getItem("mapsIndex") || "{}")); }catch(e){}
-for(const k in ARCHIVES) offlineBlob(k).then(b => { if(b) bmSaved.add(k); });
+MAPS_HOSTS.forEach((h, i) => { try{ addMaps(JSON.parse(localStorage.getItem(i ? "mapsIndex" + (i + 1) : "mapsIndex") || "{}"), h); }catch(e){} });
+for(const k in ARCHIVES) mapSaved(k).then(b => { if(b) bmSaved.add(k); });
 const makeStreet = () => protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
   attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
 let streetMap = makeStreet();
@@ -193,7 +218,7 @@ try{ const v = JSON.parse(localStorage.getItem("offlineSet") || "null"); if(Arra
 const saveOfflineSet = () => { try{ localStorage.setItem("offlineSet", JSON.stringify(offlineSet)); }catch(e){} };
 const offName = k => (ARCHIVES[k] && ARCHIVES[k].n) || (typeof PROV_NAMES !== "undefined" && PROV_NAMES[k]) || k.toUpperCase();
 async function regionSaved(k){
-  if(ARCHIVES[k] && !(await offlineBlob(k))) return false;
+  if(ARCHIVES[k] && !(await mapSaved(k))) return false;
   if(k !== "ns" && provIndex && provIndex.provinces[k] && !(await provPackSaved(k))) return false;
   return !!(ARCHIVES[k] || (provIndex && provIndex.provinces[k]));
 }
@@ -208,29 +233,40 @@ showSaved();
 async function saveArchive(k, onBytes){
   const A = ARCHIVES[k];
   if(await offlineBlob(k)) return;
-  // several pieces at a time, kept in order
-  const pieces = new Array(A.parts); let next = 0;
+  const name = "crown-" + k + "-" + A.ver;
+  const parted = A.size > PARTED, cache = await caches.open(name);
+  if(parted && await cache.match(k + ".parts")) return;
+  // several pieces at a time; a big map keeps each piece as it comes, so a broken save picks up where it stopped
+  const pieces = parted ? null : new Array(A.parts); let next = 0;
   const worker = async () => {
     while(next < A.parts){
       const i = next++;
+      if(parted){ const had = await cache.match(k + ".pmtiles." + i); if(had){ onBytes(+(had.headers.get("Content-Length") || A.partSize)); continue; } }
       let tries = 0;
       for(;;){
         try{
           const r = await fetch(A.path + i, {cache:"no-store"});
           if(!r.ok) throw new Error("HTTP " + r.status);
-          const b = await r.blob(); pieces[i] = b; onBytes(b.size); break;
+          const b = await r.blob();
+          if(b.size !== Math.min(A.partSize, A.size - i * A.partSize)) throw new Error("short piece");
+          if(parted) await cache.put(k + ".pmtiles." + i, new Response(b, {headers:{"Content-Type":"application/octet-stream", "Content-Length":String(b.size)}}));
+          else pieces[i] = b;
+          onBytes(b.size); break;
         }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
       }
     }
   };
   await Promise.all(Array.from({length:6}, worker));
-  const blob = new Blob(pieces);
-  if(blob.size !== A.size) throw new Error("size mismatch");
-  const name = "crown-" + k + "-" + A.ver;
-  await (await caches.open(name)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+  if(parted){
+    await cache.put(k + ".parts", new Response(JSON.stringify({ver:A.ver, size:A.size, partSize:A.partSize, parts:A.parts}), {headers:{"Content-Type":"application/json"}}));
+  }else{
+    const blob = new Blob(pieces);
+    if(blob.size !== A.size) throw new Error("size mismatch");
+    await cache.put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+  }
   // older copies of this province's map aren't needed once the new one is saved
   for(const c of await caches.keys()) if(c !== name && c.startsWith("crown-" + k + "-") && !(k === "ns" && c === "crown-basemap-20261206")) await caches.delete(c);
-  delete savedBlobs[k]; bmSaved.add(k);
+  delete savedBlobs[k]; delete bmTiles[k]; bmSaved.add(k);
 }
 async function removeRegion(k){
   if(k === "ns") return;
@@ -609,12 +645,23 @@ const OGL_CA = '<a href="https://open.canada.ca/en/open-government-licence-canad
 const PROV_SOURCES = {
   nb: 'Crown land, wildlife management zones, wildlife refuges and wildlife management areas: Province of New Brunswick. Contains information licensed under the <a href="https://www.snb.ca/e/2000/data-E.html" target="_blank" rel="noopener noreferrer">Open Government Licence – New Brunswick</a>.',
   cpcad: 'Protected and conserved areas: Canadian Protected and Conserved Areas Database, Environment and Climate Change Canada. Contains information licensed under the ' + OGL_CA + '. Its boundaries are for planning, not legal boundaries.',
-  clss: 'First Nations reserves and other Indigenous lands: Natural Resources Canada, Canada Lands Survey System. Contains information licensed under the ' + OGL_CA + '.'
+  clss: 'First Nations reserves and other Indigenous lands: Natural Resources Canada, Canada Lands Survey System. Contains information licensed under the ' + OGL_CA + '.',
+  on: 'Crown land (unpatented land), wildlife management units and crown game preserves: Ontario Ministry of Natural Resources. Contains information licensed under the <a href="https://www.ontario.ca/page/open-government-licence-ontario" target="_blank" rel="noopener noreferrer">Open Government Licence – Ontario</a>. The crown land layer is for planning and mapping only.',
+  mb: 'Game hunting areas: contains information from the Government of Manitoba, licensed under the <a href="https://www.gov.mb.ca/asset_library/en/legal/OpenMB-Information-Data-Use-Licence.pdf" target="_blank" rel="noopener noreferrer">OpenMB Information and Data Use License</a> (Manitoba.ca/OpenMB).',
+  sk: 'Wildlife management zones: Government of Saskatchewan. Contains information licensed under the <a href="https://gisappl.saskatchewan.ca/Html5Ext/Resources/GOS_Standard_Unrestricted_Use_Data_Licence_v2.0.pdf" target="_blank" rel="noopener noreferrer">Government of Saskatchewan Standard Unrestricted Use Data Licence (Version 2.0)</a>.',
+  ab: 'Wildlife management units: Government of Alberta. Contains information licensed under the <a href="https://open.alberta.ca/licence" target="_blank" rel="noopener noreferrer">Open Government Licence – Alberta</a>.',
+  bc: 'Wildlife management units: Province of British Columbia. Contains information licensed under the <a href="https://www2.gov.bc.ca/gov/content/data/policy-standards/open-data/open-government-licence-bc" target="_blank" rel="noopener noreferrer">Open Government Licence – British Columbia</a>.',
+  yt: 'Game management areas: Government of Yukon, generalized from the legal boundaries and not for legal use. Contains information licensed under the <a href="https://open.yukon.ca/data/open-government-licence-yukon" target="_blank" rel="noopener noreferrer">Open Government Licence – Yukon</a>.'
 };
 const PROV_HAS = {crown:"crown land", zones:"wildlife management zones", refuges:"wildlife refuges and wildlife management areas", protected:"parks and other protected and conserved areas", reserves:"First Nations reserves"};
-const ZONE_WORD = {nb:"WMZ"};
+// what each province calls its hunting zones and its no-hunting areas
+const PROV_HAS_BY = {on:{zones:"wildlife management units", refuges:"crown game preserves"}, mb:{zones:"game hunting areas"},
+  ab:{zones:"wildlife management units"}, bc:{zones:"wildlife management units"},
+  yt:{zones:"game management areas", reserves:"Yukon First Nations settlement lands"},
+  nt:{reserves:"First Nations reserves and land claim lands"}, nu:{reserves:"Inuit owned lands surveyed by Canada"}};
+const ZONE_WORD = {nb:"WMZ", on:"WMU", mb:"GHA", sk:"WMZ", ab:"WMU", bc:"MU", yt:"GMA"};
 // protected area kinds from the national database, shown with the matching Nova Scotia layer switch
-const KIND_TOGGLE = {np:"park", pp:"park", gov:"wild", nwa:"wma", mbs:"wma", wr:"wma", wma:"wma", priv:"trust", fed:"trust"};
+const KIND_TOGGLE = {np:"park", pp:"park", gov:"wild", nwa:"wma", mbs:"wma", wr:"wma", wma:"wma", cgp:"wma", priv:"trust", fed:"trust"};
 for(const k of ["crown", "deer", "park", "wild", "wma", "trust", "fn"]){ provGroups[k] = L.layerGroup(); provApply(k); }
 const provData = {}, provBusy = {}, provFailed = {};
 var provIndex = null, canadaAreas = [], statusWho = "You're";
@@ -816,7 +863,8 @@ function regionCheck(c, lat, lng, who){
     provHi = h.crown.layer; provHi.setStyle(hiStyle);
     setStatus(true, who + " ON crown land", name + " crown land" + (h.prot.length ? " · Inside " + names(h.prot) : "") + zone);
   } else if(pub.length) setStatus("prot", who + " in a protected area", "Inside " + names(pub) + ". Public land with its own rules (motor vehicles, hunting, camping)." + zone);
-  else if(h.res) setStatus(false, who + " on a First Nations reserve", "Inside " + names([h.res]) + ". Not crown land." + zone);
+  else if(h.res && /reserve/i.test(h.res.t)) setStatus(false, who + " on a First Nations reserve", "Inside " + names([h.res]) + ". Not crown land." + zone);
+  else if(h.res) setStatus(false, who + " on Indigenous-owned land", "Inside " + names([h.res]) + ". Not crown land." + zone);
   else if(R.crown.length){
     const km = nearestKm(R.crown, lat, lng);
     const hint = km < 0.05 ? "Right at the edge of a crown parcel." : km === Infinity ? "" : "Nearest crown land about " + (km < 1 ? Math.round(km*1000) + " m" : km.toFixed(1) + " km") + " away.";
@@ -835,6 +883,7 @@ function regionRules(lat, lng){
     else if(a.k === "mbs") out.push([k, "Inside " + n, "No migratory bird hunting here."]);
     else if(a.k === "pp") out.push([k, "Inside " + n, "Hunting is prohibited or restricted in provincial parks."]);
     else if(a.k === "wr" && c === "nb") out.push([k, "Inside " + n, "Hunting isn't allowed in New Brunswick wildlife refuges."]);
+    else if(a.k === "cgp") out.push([k, "Inside " + n, "Hunting and trapping aren't allowed in Ontario crown game preserves."]);
   }
   return out;
 }
@@ -844,12 +893,13 @@ function provNotice(c){
   let seen = false; try{ seen = localStorage.getItem("provSeen_" + c) === "1"; }catch(e){}
   if(seen || document.getElementById("provBox") || firstRun) return;
   const P = provIndex.provinces[c], name = PROV_NAMES[c];
-  const has = Object.keys(P.files).filter(k => PROV_HAS[k]).map(k => PROV_HAS[k]);
+  const has = Object.keys(P.files).filter(k => PROV_HAS[k]).map(k => (PROV_HAS_BY[c] || {})[k] || PROV_HAS[k]);
+  const list = has.length > 2 ? has.slice(0, -1).join(", ") + ", and " + has[has.length - 1] : has.join(" and ");
   const box = document.createElement("div");
   box.id = "provBox"; box.className = "nsprd";
   box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "provTitle");
   box.innerHTML = '<div class="nsprdcard"><b id="provTitle">' + esc(name) + ' maps loaded</b>' +
-    '<p>For ' + esc(name) + ' the app shows ' + esc(has.join(", ").replace(/, ([^,]*)$/, " and $1")) + '.' + (P.files.crown ? '' : ' It has no free crown land map for ' + esc(name) + ' yet.') + '</p>' +
+    '<p>For ' + esc(name) + ' the app shows ' + esc(list) + '.' + (P.files.crown ? '' : ' It has no free crown land map for ' + esc(name) + ' yet.') + '</p>' +
     '<p>These maps are for reference only. They aren\u2019t legal boundaries and may be out of date. Check ' + esc(name) + '\u2019s hunting rules before you hunt.</p>' +
     '<p class="nsprdsmall">' + (P.credits || []).filter(k => PROV_SOURCES[k]).map(k => PROV_SOURCES[k]).join(" ") + '</p>' +
     '<div class="nsprdbtns"><button class="go">OK</button></div></div>';
@@ -878,10 +928,10 @@ Promise.all([
   refreshLoadBtn();
   if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
 });
-fetch(MAPS_HOST + "maps.json", {cache:"no-cache", credentials:"omit"}).then(r => r.json()).then(j => {
-  try{ localStorage.setItem("mapsIndex", JSON.stringify(j)); }catch(e){}
-  if(addMaps(j)){ for(const k in ARCHIVES) offlineBlob(k).then(b => { if(b) bmSaved.add(k); }); rebuildStreet(); showSaved(); }
-}).catch(() => {});
+MAPS_HOSTS.forEach((h, i) => fetch(h + "maps.json", {cache:"no-cache", credentials:"omit"}).then(r => r.json()).then(j => {
+  try{ localStorage.setItem(i ? "mapsIndex" + (i + 1) : "mapsIndex", JSON.stringify(j)); }catch(e){}
+  if(addMaps(j, h)){ for(const k in ARCHIVES) mapSaved(k).then(b => { if(b) bmSaved.add(k); }); rebuildStreet(); showSaved(); }
+}).catch(() => {}));
 
 // Live GPS (works without cell signal)
 let me, acc, following = true, last = null;
