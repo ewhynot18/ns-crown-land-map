@@ -1,5 +1,6 @@
 // NS Hunting: extra hunting tools, kept out of app.js (which it reads through the NSH object app.js leaves behind).
 //   Legal shooting hours and today's open seasons (Nova Scotia), with a harvest-report reminder after a deer-down marker.
+//   Measure (distance and area), Where am I (emergency card) and party check-in times.
 // Everything here works on the phone with no signal unless it says otherwise.
 (() => {
 "use strict";
@@ -232,6 +233,253 @@ function openTools(){
 H.openTools = openTools;
 const tb = document.getElementById("toolsBtn");
 if(tb) tb.onclick = openTools;
+
+// ---------- Small shared bits ----------
+async function copyText(t){
+  try{ if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(t); return true; } }catch(e){}
+  try{
+    const ta = document.createElement("textarea");
+    ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+    document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, t.length);
+    const ok = document.execCommand("copy"); ta.remove(); if(ok) return true;
+  }catch(e){}
+  return false;
+}
+H.copyText = copyText;
+// a bar under the status box for a tool that runs while you use the map (measuring, recording a track)
+function toolBar(cls){
+  const el = document.createElement("div");
+  el.className = "nav hbar " + (cls || "");
+  document.querySelector(".bar").appendChild(el);
+  return el;
+}
+H.toolBar = toolBar;
+const fmtLen = m => m < 1000 ? Math.round(m) + " m (" + Math.round(m * 1.0936) + " yd)" : (m / 1000).toFixed(m < 10000 ? 2 : 1) + " km (" + (m / 1609.344).toFixed(m < 16093 ? 2 : 1) + " mi)";
+const fmtArea = a => (a < 10000 ? Math.round(a) + " m²" : (a / 10000).toFixed(a < 1e6 ? 2 : 1) + " ha") + " (" + (a / 4046.856).toFixed(a < 40469 ? 2 : 1) + " acres)";
+H.fmtLen = fmtLen;
+// area of a small polygon on the earth (square metres), by the spherical excess formula
+function areaM2(pts){
+  if(pts.length < 3) return 0;
+  const R = 6371008.8, r = Math.PI / 180;
+  let s = 0;
+  for(let i = 0; i < pts.length; i++){
+    const a = pts[i], b = pts[(i + 1) % pts.length];
+    s += (b[1] - a[1]) * r * (2 + Math.sin(a[0] * r) + Math.sin(b[0] * r));
+  }
+  return Math.abs(s * R * R / 2);
+}
+H.areaM2 = areaM2;
+const pathLen = pts => { let d = 0; for(let i = 1; i < pts.length; i++) d += distM(pts[i - 1], pts[i]); return d; };
+H.pathLen = pathLen;
+
+// ---------- Measure: distance and area ----------
+// Tap points on the map; the bar shows the length of the line and, with three or more points, the area inside.
+let meas = null;
+function measureStart(){
+  closeSheet(); if(typeof setPanel === "function") setPanel("");
+  if(meas) return;
+  meas = {pts:[], grp:L.layerGroup().addTo(map), bar:toolBar("measbar")};
+  meas.line = L.polyline([], {color:"#f59e0b", weight:4, interactive:false}).addTo(meas.grp);
+  meas.shape = L.polygon([], {color:"#f59e0b", weight:0, fillOpacity:.18, interactive:false}).addTo(meas.grp);
+  meas.close = L.polyline([], {color:"#f59e0b", weight:2, dashArray:"6 6", interactive:false}).addTo(meas.grp);
+  measureDraw();
+}
+function measureDraw(){
+  const m = meas; if(!m) return;
+  const p = m.pts;
+  m.line.setLatLngs(p); m.shape.setLatLngs(p.length >= 3 ? p : []); m.close.setLatLngs(p.length >= 3 ? [p[p.length - 1], p[0]] : []);
+  if(m.dots) m.dots.forEach(d => m.grp.removeLayer(d));
+  m.dots = p.map(q => L.circleMarker(q, {radius:5, color:"#fff", weight:2, fillColor:"#f59e0b", fillOpacity:1, interactive:false}).addTo(m.grp));
+  const len = pathLen(p), ar = areaM2(p);
+  const head = p.length < 2 ? "Tap the map to measure" : fmtLen(len);
+  const sub = p.length < 2 ? (p.length ? "Tap a second point" : "Each tap adds a point. Three or more points also give the area.")
+    : p.length >= 3 ? "Area " + fmtArea(ar) + " · around it " + fmtLen(len + distM(p[p.length - 1], p[0])) : "Last leg " + fmtLen(distM(p[p.length - 2], p[p.length - 1]));
+  m.bar.innerHTML = '<div class="info"><b></b><small></small></div><div class="hbtns">' +
+    (NSH.last ? '<button data-a="me" title="Add your GPS spot">+ Me</button>' : '') +
+    '<button data-a="undo"' + (p.length ? '' : ' disabled') + '>Undo</button><button data-a="done">Done</button></div>';
+  m.bar.querySelector("b").textContent = head; m.bar.querySelector("small").textContent = sub;
+  m.bar.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
+    if(b.dataset.a === "me" && NSH.last) m.pts.push(NSH.last.slice());
+    if(b.dataset.a === "undo") m.pts.pop();
+    if(b.dataset.a === "done"){ measureStop(); return; }
+    measureDraw();
+  });
+}
+function measureStop(){ if(!meas) return; map.removeLayer(meas.grp); meas.bar.remove(); meas = null; }
+H.onMapClick = e => {
+  if(!meas) return false;
+  closeSheet();
+  meas.pts.push([e.latlng.lat, e.latlng.lng]); measureDraw();
+  return true;
+};
+
+// ---------- Where am I: emergency card ----------
+// Your position in the forms search and rescue and 911 ask for, ready to copy or text. Works with no signal
+// (the text waits in your messages app until it can send).
+function toUTM(lat, lng){
+  // WGS84 / NAD83 (the same to a metre or two here), standard transverse Mercator series
+  const zone = Math.floor((lng + 180) / 6) + 1, a = 6378137, f = 1 / 298.257223563, k0 = 0.9996;
+  const e2 = f * (2 - f), ep2 = e2 / (1 - e2), r = Math.PI / 180;
+  const phi = lat * r, lam = lng * r, lam0 = ((zone - 1) * 6 - 180 + 3) * r;
+  const N = a / Math.sqrt(1 - e2 * Math.sin(phi) ** 2), T = Math.tan(phi) ** 2, C = ep2 * Math.cos(phi) ** 2, A = Math.cos(phi) * (lam - lam0);
+  const M = a * ((1 - e2 / 4 - 3 * e2 ** 2 / 64 - 5 * e2 ** 3 / 256) * phi - (3 * e2 / 8 + 3 * e2 ** 2 / 32 + 45 * e2 ** 3 / 1024) * Math.sin(2 * phi)
+    + (15 * e2 ** 2 / 256 + 45 * e2 ** 3 / 1024) * Math.sin(4 * phi) - (35 * e2 ** 3 / 3072) * Math.sin(6 * phi));
+  const E = k0 * N * (A + (1 - T + C) * A ** 3 / 6 + (5 - 18 * T + T * T + 72 * C - 58 * ep2) * A ** 5 / 120) + 500000;
+  let Nn = k0 * (M + N * Math.tan(phi) * (A * A / 2 + (5 - T + 9 * C + 4 * C * C) * A ** 4 / 24 + (61 - 58 * T + T * T + 600 * C - 330 * ep2) * A ** 6 / 720));
+  if(lat < 0) Nn += 10000000;
+  const band = "CDEFGHJKLMNPQRSTUVWXX"[Math.floor((lat + 80) / 8)] || "";
+  return {zone, band, e:Math.round(E), n:Math.round(Nn)};
+}
+H.toUTM = toUTM;
+const dms = (v, pos, neg) => { const s = v < 0 ? neg : pos; v = Math.abs(v); const d = Math.floor(v), m = Math.floor((v - d) * 60), sec = ((v - d) * 60 - m) * 60;
+  return d + "°" + String(m).padStart(2, "0") + "′" + sec.toFixed(1).padStart(4, "0") + "″" + s; };
+const grp3 = n => String(n).replace(/\B(?=(\d{3})+(?!\d))/g, " ");
+function posText(lat, lng){
+  const u = toUTM(lat, lng);
+  return {dec: lat.toFixed(5) + ", " + lng.toFixed(5), dms: dms(lat, "N", "S") + " " + dms(lng, "E", "W"),
+    utm: u.zone + u.band + " " + grp3(u.e) + " E " + grp3(u.n) + " N", utmPlain: u.zone + u.band + " " + u.e + "E " + u.n + "N"};
+}
+H.posText = posText;
+function openSOS(){
+  if(typeof setPanel === "function") setPanel("");
+  sheet.dataset.mode = "sos"; sheet.hidden = false;
+  const now = Date.now(), f = NSH.lastFix, gps = NSH.last && f && now - f.t < 10 * 60000;
+  const c = gps ? NSH.last : (() => { const m = map.getCenter(); return [m.lat, m.lng]; })();
+  const p = posText(c[0], c[1]);
+  const acc = gps && f.acc != null ? "within about " + Math.round(f.acc) + " m" : "";
+  const msg = "I need help. My location: " + p.dec + (gps ? " (" + (acc ? acc + ", " : "") + "GPS at " + hm(f.t) + ")" : " (map spot, not GPS)") +
+    ". UTM " + p.utmPlain + ". Map: https://www.openstreetmap.org/?mlat=" + c[0].toFixed(5) + "&mlon=" + c[1].toFixed(5) + "#map=16/" + c[0].toFixed(5) + "/" + c[1].toFixed(5);
+  let h = '<h2>Where am I <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>';
+  h += gps ? '<p class="note">Your GPS spot from ' + esc(hm(f.t)) + (acc ? ', ' + esc(acc) : '') + '.</p>'
+    : '<p class="warnnote">No recent GPS fix, so this is the middle of the map, not where you are. Tap Find me and open this again.</p>';
+  h += '<div class="sosrow"><span><small>Latitude, longitude</small><b>' + esc(p.dec) + '</b></span><button class="cpy" data-copy="' + esc(p.dec) + '" aria-label="Copy">⧉</button></div>';
+  h += '<div class="sosrow"><span><small>Degrees, minutes, seconds</small><b>' + esc(p.dms) + '</b></span><button class="cpy" data-copy="' + esc(p.dms) + '" aria-label="Copy">⧉</button></div>';
+  h += '<div class="sosrow"><span><small>UTM (NAD83)</small><b>' + esc(p.utm) + '</b></span><button class="cpy" data-copy="' + esc(p.utmPlain) + '" aria-label="Copy">⧉</button></div>';
+  h += '<div class="row"><a class="btnlink primary" href="tel:911">Call 911</a><a class="btnlink" id="sosText" href="sms:?&body=' + encodeURIComponent(msg) + '">Text my location</a></div>';
+  h += '<div class="row"><button id="sosCopy">Copy the whole message</button></div>';
+  h += '<p class="note">In an emergency call 911; they reach ground search and rescue. The text opens your messages app with your spot filled in, for you to pick who gets it.</p>';
+  h += checkinHtml();
+  sheet.innerHTML = h;
+  sheet.querySelector("#shClose").onclick = closeSheet;
+  sheet.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { const ok = await copyText(b.dataset.copy); b.textContent = ok ? "✓" : "!"; setTimeout(() => b.textContent = "⧉", 1500); });
+  sheet.querySelector("#sosCopy").onclick = async ev => { const ok = await copyText(msg); ev.target.textContent = ok ? "Copied" : "Couldn't copy"; };
+  wireCheckin();
+}
+H.openSOS = openSOS;
+
+// ---------- Check-in: "back by" time, and an alert to the party when someone is overdue ----------
+// You set the time you'll be back; your party's phones keep it, and if you haven't tapped "I'm back" by then,
+// their app shows that you're overdue, with the spot you sent. It travels over the party's encrypted channel.
+// There's no push notification: their phones show it while the app is open, or when they next open it
+// (the relay keeps messages about 12 hours).
+const CI_KEY = "huntCheckin", DUE_KEY = "huntDue";
+const ciGet = () => { try{ return JSON.parse(localStorage.getItem(CI_KEY) || "null"); }catch(e){ return null; } };
+const ciSet = v => { try{ v ? localStorage.setItem(CI_KEY, JSON.stringify(v)) : localStorage.removeItem(CI_KEY); }catch(e){} };
+const dueGet = () => { try{ return JSON.parse(localStorage.getItem(DUE_KEY) || "{}"); }catch(e){ return {}; } };
+const dueSave = d => { try{ localStorage.setItem(DUE_KEY, JSON.stringify(d)); }catch(e){} };
+const pHunt = () => typeof party !== "undefined" && party.hunt && party.inParty() ? party.hunt : null;
+function checkinHtml(){
+  const ci = ciGet(), now = Date.now();
+  let h = '<h3 class="psub">Check-in with your party</h3>';
+  if(!pHunt()) return h + '<p class="note">Join a hunting party (Party tab) to tell them when you\u2019ll be back. If you\u2019re not back by then, their app tells them you\u2019re overdue.</p>';
+  if(ci && ci.due > now - DAY){
+    h += '<p class="note">Your party expects you back by <b>' + esc(when(ci.due, now)) + '</b>' + (ci.sent ? '' : ' (not sent yet: no signal)') + '.</p>';
+    h += '<div class="row"><button id="ciBack" class="primary">I\u2019m back</button><button id="ciMore">Change the time</button></div>';
+  }
+  const def = new Date(ci && ci.due > now ? ci.due : now + 4 * HOUR); def.setMinutes(Math.ceil(def.getMinutes() / 15) * 15, 0, 0);
+  h += '<div class="row ciset"' + (ci && ci.due > now - DAY ? ' hidden' : '') + '><label class="cilbl">Back by <input type="time" id="ciTime" value="' +
+    String(def.getHours()).padStart(2, "0") + ':' + String(def.getMinutes()).padStart(2, "0") + '"></label><button id="ciSend" class="primary">Tell my party</button></div>';
+  h += '<p class="note">Your party sees you as overdue if you haven\u2019t tapped I\u2019m back by then, with the spot you sent. Their app shows it while it\u2019s open, or the next time they open it.</p>';
+  return h;
+}
+function wireCheckin(){
+  const q = s => sheet.querySelector(s);
+  if(q("#ciMore")) q("#ciMore").onclick = () => { q(".ciset").hidden = false; q("#ciMore").hidden = true; };
+  if(q("#ciBack")) q("#ciBack").onclick = async () => { const ci = ciGet(); ciSet(null); dueAlerts(); openSOS();
+    if(ci) sendCI({x:"back", ref:ci.ref}); };
+  if(q("#ciSend")) q("#ciSend").onclick = () => {
+    const v = q("#ciTime").value; if(!v) return;
+    const [hh, mm] = v.split(":").map(Number), d = new Date(); d.setHours(hh, mm, 0, 0);
+    if(d.getTime() < Date.now() - 5 * 60000) d.setDate(d.getDate() + 1);   // a time earlier than now means tomorrow
+    const ci = {due:d.getTime(), ref:Math.random().toString(36).slice(2, 10), sent:false};
+    ciSet(ci); sendDue(); dueAlerts(); openSOS();
+  };
+}
+async function sendCI(o){ const h = pHunt(); if(!h) return false; try{ await h.send(o); return true; }catch(e){ return false; } }
+// (re)sends your back-by time with your latest spot; again whenever the app comes back online, so phones that
+// were off for more than the relay's 12 hours still get it
+async function sendDue(){
+  const ci = ciGet(); if(!ci || Date.now() > ci.due + DAY) return;
+  const c = NSH.last, f = NSH.lastFix;
+  const ok = await sendCI({x:"due", due:ci.due, ref:ci.ref, pos: c ? {lat:+c[0].toFixed(5), lng:+c[1].toFixed(5), acc: f && f.acc != null ? Math.round(f.acc) : null, at: f ? f.t : Date.now()} : null});
+  const cur = ciGet(); if(ok && cur && cur.ref === ci.ref && !cur.sent){ cur.sent = true; ciSet(cur); }
+}
+addEventListener("online", () => setTimeout(sendDue, 3000));
+setInterval(() => { const ci = ciGet(); if(ci && (!ci.sent || Date.now() - (ci.last || 0) > 2 * HOUR)){ ci.last = Date.now(); ciSet(ci); sendDue(); } }, 10 * 60000);
+if(typeof party !== "undefined" && party.hunt) party.hunt.hook(m => {
+  const code = party.hunt.me().code, d = dueGet(), k = code + "|" + m.id;
+  if(m.x === "due" && typeof m.due === "number"){
+    const pos = m.pos && typeof m.pos.lat === "number" && typeof m.pos.lng === "number" ? {lat:m.pos.lat, lng:m.pos.lng, acc: typeof m.pos.acc === "number" ? m.pos.acc : null, at: typeof m.pos.at === "number" ? m.pos.at : m.t} : null;
+    const cur = d[k];
+    if(cur && cur.t >= m.t) return;
+    d[k] = {n:String(m.n || "Someone").slice(0, 30), due:m.due, ref:String(m.ref || ""), pos, t:m.t, seen:false};
+  } else if(m.x === "back"){
+    if(d[k] && (!m.ref || d[k].ref === m.ref)) delete d[k]; else return;
+  } else return;
+  dueSave(d); dueAlerts();
+});
+// the alerts: someone in your party overdue, or your own back-by time passed
+let dueEls = {};
+function dueAlerts(){
+  const now = Date.now(), d = dueGet(), want = {};
+  for(const k in d){ if(now > d[k].due + 2 * DAY){ delete d[k]; dueSave(d); continue; } if(now >= d[k].due && !d[k].ok) want[k] = d[k]; }
+  const ci = ciGet();
+  if(ci && now >= ci.due && now < ci.due + DAY) want._me = ci;
+  for(const k in dueEls) if(!want[k]){ dueEls[k].remove(); delete dueEls[k]; }
+  for(const k in want){
+    let el = dueEls[k];
+    if(!el){
+      el = dueEls[k] = document.createElement("div"); el.className = "alert"; el.setAttribute("role", "button");
+      el.innerHTML = '<b></b><small></small>';
+      el.onclick = () => k === "_me" ? openSOS() : openOverdue(k);
+      NSH.alertBox.prepend(el);
+    }
+    const x = want[k];
+    if(k === "_me"){
+      el.querySelector("b").textContent = "You were due back at " + when(x.due, now);
+      el.querySelector("small").textContent = "Your party may think you\u2019re overdue. Tap to send I\u2019m back or a new time.";
+    } else {
+      el.querySelector("b").textContent = x.n + " is overdue";
+      el.querySelector("small").textContent = "Said back by " + when(x.due, now) + " (" + span(now - x.due) + " ago). Tap for their last spot.";
+    }
+  }
+}
+function openOverdue(k){
+  const x = dueGet()[k]; if(!x) return;
+  if(typeof setPanel === "function") setPanel("");
+  sheet.dataset.mode = "overdue"; sheet.hidden = false;
+  const now = Date.now();
+  let h = '<h2>' + esc(x.n) + ' is overdue <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    '<p class="note">They said they\u2019d be back by ' + esc(when(x.due, now)) + ' and haven\u2019t checked in since. Try calling or texting them first. If you can\u2019t reach them and you\u2019re worried, call 911.</p>';
+  if(x.pos){
+    const p = posText(x.pos.lat, x.pos.lng);
+    h += '<p class="note">The spot they sent with their back-by time, ' + esc(when(x.pos.at, now)) + (x.pos.acc != null ? ', within about ' + x.pos.acc + ' m' : '') + '. The Party map may have a newer one.</p>' +
+      '<div class="sosrow"><span><small>Latitude, longitude</small><b>' + esc(p.dec) + '</b></span><button class="cpy" data-copy="' + esc(p.dec) + '" aria-label="Copy">⧉</button></div>' +
+      '<div class="sosrow"><span><small>UTM (NAD83)</small><b>' + esc(p.utm) + '</b></span><button class="cpy" data-copy="' + esc(p.utmPlain) + '" aria-label="Copy">⧉</button></div>' +
+      '<div class="row"><button id="odShow">Show on the map</button></div>';
+  } else h += '<p class="note">Their phone had no GPS spot when they sent it. Check the Party map for their last spot.</p>';
+  h += '<div class="row"><a class="btnlink primary" href="tel:911">Call 911</a><button id="odOk">They\u2019re OK</button></div>';
+  sheet.innerHTML = h;
+  sheet.querySelector("#shClose").onclick = closeSheet;
+  sheet.querySelectorAll("[data-copy]").forEach(b => b.onclick = async () => { const ok = await copyText(b.dataset.copy); b.textContent = ok ? "✓" : "!"; setTimeout(() => b.textContent = "⧉", 1500); });
+  if(x.pos) sheet.querySelector("#odShow").onclick = () => { closeSheet(); if(typeof setFollow === "function") setFollow(false); map.setView([x.pos.lat, x.pos.lng], Math.max(map.getZoom(), 15));
+    L.popup().setLatLng([x.pos.lat, x.pos.lng]).setContent(esc(x.n) + "\u2019s spot, " + esc(when(x.pos.at, Date.now()))).openOn(map); };
+  sheet.querySelector("#odOk").onclick = () => { const d = dueGet(); if(d[k]){ d[k].ok = true; dueSave(d); } dueAlerts(); closeSheet(); };
+}
+dueAlerts(); setInterval(dueAlerts, 30000);
+
+H.addTool({id:"sos", t:"Where am I (emergency)", d:"Your spot as lat/long and UTM to copy or text, call 911, check-in time for your party", run:openSOS});
+H.addTool({id:"measure", t:"Measure", d:"Distance and area: tap points on the map", run:measureStart});
 
 if(typeof sunTick === "function") sunTick();
 })();

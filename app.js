@@ -945,6 +945,7 @@ if("geolocation" in navigator){
 
 let pin;
 map.on("click", e => {
+  if(window.NSHunt && NSHunt.onMapClick && NSHunt.onMapClick(e)) return;   // measuring (hunt.js)
   if(typeof clearDeerHi === "function") clearDeerHi();
   const sh = document.getElementById("sheet");
   if(!sh.hidden){ sh.hidden = true; sh.dataset.mode = ""; return; }
@@ -1416,7 +1417,7 @@ var party = (() => {
 
   const COLORS = ["#16a34a","#9333ea","#0891b2","#db2777","#ca8a04","#4f46e5"];
   let st = {code:"", name:"", share:true, dir:null, id:"", av:0, spread:15, saved:null};
-  let gameHook = null, gen = 0;   // gen changes whenever you join, leave or switch parties
+  let gameHook = null, huntHook = null, gen = 0;   // gen changes whenever you join, leave or switch parties
   try{ Object.assign(st, JSON.parse(localStorage.getItem("party") || "{}")); }catch(e){}
   if(!st.id) st.id = Math.random().toString(36).slice(2, 10);
   const save = () => { try{ localStorage.setItem("party", JSON.stringify(st)); }catch(e){} };
@@ -1681,6 +1682,7 @@ var party = (() => {
         const m = await open(msg.message, k);
         if(!m || g !== gen) return;
         if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
+        if(m.x){ if(m.id !== st.id && huntHook) try{ huntHook(m); }catch(e){} return; }   // check-in times (hunt.js)
         if(m.id === st.id && !m.snap) return;
         if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; saveMembers(); draw(); return; }
         if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
@@ -2012,6 +2014,13 @@ var party = (() => {
       send(o){ return post(Object.assign({}, o, {id:st.id, n:st.name || "Someone", t:Date.now()})); },
       me: () => ({id:st.id, n:st.name || "", code:st.code}),
       hook(fn){ gameHook = fn; }
+    },
+    // check-in ("back by") messages from hunt.js, over the same encrypted party channel; no position at the top
+    // level, so older versions of the app don't mistake one for a location
+    hunt: {
+      send(o){ return post(Object.assign({}, o, {id:st.id, n:st.name || "Someone", t:Date.now()})); },
+      me: () => ({id:st.id, n:st.name || "", code:st.code}),
+      hook(fn){ huntHook = fn; }
     },
     open(){ if(typeof setPanel === "function") setPanel(""); sheet.hidden = false; renderSheet(); }, tick(){ send(false); draw(); }, myInfo};
 })();
