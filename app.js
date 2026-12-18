@@ -1433,10 +1433,10 @@ var windLayer = (() => {
 })();
 
 // ---------- Hunting party: share live locations and shooting direction ----------
-// Messages go through the free ntfy.sh relay, end-to-end encrypted with the party code,
-// so the relay (or anyone else) can't read positions. Needs cell signal to send or receive.
+// Messages go through the app's own party relay (the marker worker's /live, on free Cloudflare),
+// end-to-end encrypted with the party code, so the relay (or anyone else) can't read positions.
+// Needs cell signal to send or receive.
 var party = (() => {
-  const RELAY = "https://ntfy.sh/";
   // fun map icons people pick for themselves (drawn in a 32x32 box)
   // full-body people standing on the map, each with a fun detail (drawn in a 24 x 48 box, feet at the bottom)
   const FIG = (jacket, pants, extra, top) =>
@@ -1508,10 +1508,17 @@ var party = (() => {
     pm[x.id] = {id:x.id, name:String(x.name || "Marker").slice(0, 60), icon:String(x.icon || "📍").slice(0, 4), lat:x.lat, lng:x.lng, by:String(x.by || "").slice(0, 30), made:String(x.made || "").slice(0, 40), t:x.t};
     return true;
   }
+  // send one sealed message to everyone in the party, through the app's own relay
+  async function publish(body, ms){
+    await storeReady;
+    if(!STORE){ const e = new Error("no relay"); e.status = "setup"; throw e; }
+    const r = await fetch(STORE + "/live/" + topic, {method:"POST", headers:{"Content-Type":"text/plain", "X-Party-Key":storeKey}, body, signal: AbortSignal.timeout(ms || 10000)});
+    if(!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; }
+    pubOkAt = Date.now();
+  }
   async function post(obj){
     if(!navigator.onLine || !key) throw new Error("offline");
-    const r = await fetch(RELAY + topic, {method:"POST", body: await seal(obj), signal: AbortSignal.timeout(10000)});
-    if(!r.ok) throw new Error(r.status);
+    await publish(await seal(obj));
   }
   let clearGen = 0;    // bumps when you take yourself off the map, so a location send already under way is dropped
   const gone = {};     // party member id -> time they left, so a late, older location can't bring them back
@@ -1569,7 +1576,7 @@ var party = (() => {
   }
   let lastHeard = 0, pending = false;
   // why the last location send failed: "offline", "unreachable" (online, but the relay didn't answer), "busy" (429) or an HTTP code
-  let sendErr = "", listenErrAt = 0;
+  let sendErr = "", listenErrAt = 0, pubOkAt = 0;
   try{
     const saved = JSON.parse(localStorage.getItem("partyMembers") || "{}");
     for(const id in saved.m || {}) if(Date.now() - saved.m[id].t < 12 * 3600000) members[id] = saved.m[id];
@@ -1580,7 +1587,7 @@ var party = (() => {
     for(const id in members) if(members[id].t >= cut) m[id] = members[id];
     localStorage.setItem("partyMembers", JSON.stringify({m, h:lastHeard})); }catch(e){} };
   const layer = L.layerGroup().addTo(map);
-  let key = null, storeKey = "", topic = "", es = null, lastSent = null, lastSentAt = 0, sendTimer = null;
+  let key = null, storeKey = "", topic = "", lastSent = null, lastSentAt = 0, sendTimer = null;
 
   const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
   const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
@@ -1722,47 +1729,90 @@ var party = (() => {
   }
   const ago = t => { const s = Math.round((Date.now() - t) / 1000); if(s < 60) return "just now"; if(s < 3600) return Math.round(s / 60) + " min ago";
     if(s < 86400) return Math.round(s / 3600) + " h ago"; const d = Math.round(s / 86400); return d === 1 ? "yesterday" : d + " days ago"; };
+  // Listening: a WebSocket to the party's relay. It first replays what was sent while this phone was away
+  // (12 hours at most), then passes each new message along. Reconnects by itself, backing off when it can't get through.
+  let ws = null, wsTimer = null, wsPing = null, wsTries = 0, wsLastFrame = 0, relayUpAt = 0;
+  const seen = new Map();   // messages already handled (a reconnect replays a few seconds twice)
+  function stopListen(){
+    clearTimeout(wsTimer); clearInterval(wsPing); wsTimer = wsPing = null;
+    if(ws){ const s = ws; ws = null; try{ s.close(1000); }catch(e){} }
+    relayUpAt = 0;
+  }
   function listen(){
-    if(es){ es.close(); es = null; }
-    if(!st.code) return;
-    // catch up on everything missed while out of signal (the relay keeps messages for about 12 hours)
-    const since = lastHeard ? Math.floor(lastHeard / 1000) - 5 : "12h";
-    es = new EventSource(RELAY + topic + "/sse?since=" + since);
-    const g = gen, k = key;
-    es.onopen = () => { listenErrAt = 0; };
-    es.onerror = () => { if(!listenErrAt) listenErrAt = Date.now(); };
-    es.onmessage = async ev => {
-      listenErrAt = 0;
-      try{
-        const msg = JSON.parse(ev.data);
-        if(msg.event !== "message" || !msg.message) return;
-        if(msg.time) lastHeard = Math.max(lastHeard, msg.time * 1000);
-        lastRecv = Date.now();
-        const m = await open(msg.message, k);
-        if(!m || g !== gen) return;
-        if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
-        if(m.x){ if(m.id !== st.id && huntHook) try{ huntHook(m); }catch(e){} return; }   // check-in times (hunt.js)
-        if(m.id === st.id && !m.snap) return;
-        if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; saveMembers(); draw(); return; }
-        if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
-        if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); renameShown(); } return; }
-        if(m.hello){
-          // someone (re)joined: one phone answers with the full marker set, after a short random wait
-          const asked = Date.now(); clearTimeout(snapTimer);
-          snapTimer = setTimeout(() => { if(lastSnapSeen < asked) sendSnap(); }, 1500 + Math.random() * 4000);
-          return;
-        }
-        if(typeof m.lat !== "number" || typeof m.lng !== "number") return;
-        const prev = members[m.id];
-        if(prev && prev.t > m.t) return;
-        if(gone[m.id] && m.t <= gone[m.id]) return;   // sent before they cleared themselves, arrived after
-        const num = v => typeof v === "number" && isFinite(v) ? v : null;
-        members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
-          alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0,
-          sp: typeof m.sp === "number" && m.sp >= 3 && m.sp <= 60 ? m.sp : 15};
-        saveMembers(); draw();
-      }catch(e){}
+    if(!st.code){ stopListen(); return; }
+    // already connected to this party and hearing from the relay: keep it
+    if(ws && ws.readyState === 1 && ws._topic === topic && Date.now() - wsLastFrame < 90000){ try{ ws.send("ping"); }catch(e){} return; }
+    stopListen(); wsTries = 0; connect(gen, key);
+  }
+  async function connect(g, k){
+    await storeReady;
+    if(g !== gen || !st.code || !k) return;
+    if(!STORE){ if(!listenErrAt) listenErrAt = Date.now(); return; }
+    const since = lastHeard ? lastHeard - 5000 : 0;
+    let s;
+    try{ s = new WebSocket(STORE.replace(/^http/, "ws") + "/live/" + topic + "?since=" + since, ["nscl.v1", "k." + storeKey]); }
+    catch(e){ return retry(g, k); }
+    s._topic = topic; ws = s;
+    s.onopen = () => {
+      if(ws !== s) return;
+      wsTries = 0; listenErrAt = 0; relayUpAt = wsLastFrame = Date.now();
+      clearInterval(wsPing);
+      // a ping every 40 s keeps the line open (answered by Cloudflare itself, free); no answer for 2 minutes = reconnect
+      wsPing = setInterval(() => { if(ws !== s) return; if(Date.now() - wsLastFrame > 120000){ try{ s.close(); }catch(e){} drop(s, g, k); return; } try{ s.send("ping"); }catch(e){} }, 40000);
+      refreshLive();
     };
+    s.onmessage = ev => {
+      if(ws !== s) return;
+      wsLastFrame = Date.now();
+      if(ev.data === "pong") return;
+      let f; try{ f = JSON.parse(ev.data); }catch(e){ return; }
+      if(f.ready){ refreshLive(); return; }
+      if(typeof f.m === "string" && typeof f.t === "number") handle(f.m, f.t, g, k);
+    };
+    s.onerror = s.onclose = () => drop(s, g, k);
+  }
+  function drop(s, g, k){
+    if(ws !== s) return;
+    ws = null; relayUpAt = 0; clearInterval(wsPing);
+    if(!listenErrAt) listenErrAt = Date.now();
+    refreshLive(); retry(g, k);
+  }
+  function retry(g, k){
+    clearTimeout(wsTimer);
+    if(g !== gen || !st.code) return;
+    const wait = [2, 5, 10, 30, 60][Math.min(wsTries++, 4)] * 1000;
+    wsTimer = setTimeout(() => { if(g === gen) connect(g, k); }, navigator.onLine ? wait : 60000);
+  }
+  async function handle(sealed, time, g, k){
+    if(seen.has(sealed)) return;
+    seen.set(sealed, 1); if(seen.size > 1000) seen.delete(seen.keys().next().value);
+    try{
+      lastHeard = Math.max(lastHeard, time);
+      lastRecv = Date.now();
+      const m = await open(sealed, k);
+      if(!m || g !== gen) return;
+      if(m.g){ if(m.id !== st.id && gameHook) try{ gameHook(m); }catch(e){} return; }   // the side game (game.js)
+      if(m.x){ if(m.id !== st.id && huntHook) try{ huntHook(m); }catch(e){} return; }   // check-in times (hunt.js)
+      if(m.id === st.id && !m.snap) return;
+      if(m.leave){ gone[m.id] = Math.max(gone[m.id] || 0, m.t || 0); delete members[m.id]; saveMembers(); draw(); return; }
+      if(m.mk){ if(mergeMarker(m.mk)){ savePm(); drawMarkers(); if(m.mk.meta) renameShown(); } return; }
+      if(m.snap){ lastSnapSeen = Date.now(); let ch = false; for(const x of m.snap) ch = mergeMarker(x) || ch; if(ch){ savePm(); drawMarkers(); renameShown(); } return; }
+      if(m.hello){
+        // someone (re)joined: one phone answers with the full marker set, after a short random wait
+        const asked = Date.now(); clearTimeout(snapTimer);
+        snapTimer = setTimeout(() => { if(lastSnapSeen < asked) sendSnap(); }, 1500 + Math.random() * 4000);
+        return;
+      }
+      if(typeof m.lat !== "number" || typeof m.lng !== "number") return;
+      const prev = members[m.id];
+      if(prev && prev.t > m.t) return;
+      if(gone[m.id] && m.t <= gone[m.id]) return;   // sent before they cleared themselves, arrived after
+      const num = v => typeof v === "number" && isFinite(v) ? v : null;
+      members[m.id] = {n:String(m.n || "Someone").slice(0, 30), lat:m.lat, lng:m.lng, acc:num(m.acc), dir:num(m.dir), t:m.t,
+        alt:num(m.alt), el:num(m.el), spd:num(m.spd), tc:num(m.tc), w:num(m.w), wd:num(m.wd), av: Number.isInteger(m.av) && m.av >= 0 && m.av < AVATARS.length ? m.av : 0,
+        sp: typeof m.sp === "number" && m.sp >= 3 && m.sp <= 60 ? m.sp : 15};
+      saveMembers(); draw();
+    }catch(e){}
   }
   async function send(force){
     if(!st.code || !st.share || !last || !key) return;
@@ -1775,11 +1825,9 @@ var party = (() => {
       await Promise.race([refreshTemp(), new Promise(r => setTimeout(r, 4000))]);   // don't hold your position for slow weather
       if(cg !== clearGen || !st.share) return;   // you cleared yourself while the weather loaded
       const f = lastFix || {};
-      const r = await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
+      await publish(await seal({id:st.id, n:st.name || "Someone", av:st.av, sp:st.spread, lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), dir:st.dir, t:now,
         acc: f.acc != null ? Math.round(f.acc) : null, alt: f.alt != null ? Math.round(f.alt) : null, spd: f.spd != null ? +f.spd.toFixed(1) : null,
-        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null}),
-        signal: AbortSignal.timeout(15000)});
-      if(!r.ok){ const e = new Error(r.status); e.status = r.status; throw e; }
+        tc: temp ? temp.c : null, w: temp ? temp.w : null, wd: temp ? temp.wd : null, el: temp && temp.el != null ? Math.round(temp.el) : null}), 15000);
       if(cg !== clearGen){ post({id:st.id, leave:true, t:Date.now()}).catch(() => { st.leavePending = true; save(); }); return; }   // cleared mid-send: take it back
       lastSent = last.slice(); lastSentAt = now; pending = false; sendErr = "";
       st.saved = {lat:+last[0].toFixed(6), lng:+last[1].toFixed(6), t:now}; save(); draw();
@@ -1797,8 +1845,8 @@ var party = (() => {
     clearInterval(sendTimer); sendTimer = setInterval(() => { send(false); draw(); }, 60000);
   }
   async function leave(){
-    if(st.code && key){ try{ await fetch(RELAY + topic, {method:"POST", body: await seal({id:st.id, leave:true, t:Date.now()})}); }catch(e){} }
-    gen++; if(es) es.close(); es = null; clearInterval(sendTimer);
+    if(st.code && key){ try{ await publish(await seal({id:st.id, leave:true, t:Date.now()})); }catch(e){} }
+    gen++; stopListen(); clearInterval(sendTimer);
     st.code = ""; save(); for(const k in members) delete members[k]; lastHeard = 0; saveMembers(); pm = {}; outbox = []; draw(); drawMarkers();
   }
   async function switchTo(code){ if(code === st.code) return; if(st.code) await leave(); await start(code); }
@@ -1920,7 +1968,10 @@ var party = (() => {
     const got = Math.max(lastRecv, lastHeard);
     const sent = lastSentAt ? syncPill("Sent", lastSentAt, "") : !st.share ? syncPill("Sent", 0, "sharing off")
       : !last ? syncPill("Sent", 0, "waiting for GPS") : syncPill("Sent", 0, pending ? "not yet" : "sending…");
-    return sent + syncPill("Heard from party", got, "nothing yet") +
+    const relay = relayUpAt ? '<span title="Connected at ' + clock(relayUpAt) + '"><i class="ok"></i>Party relay <b>connected</b></span>'
+      : listenErrAt && Date.now() - listenErrAt > 20000 ? '<span><i class="old"></i>Party relay <b>can\'t reach</b></span>'
+      : '<span><i></i>Party relay <b>connecting…</b></span>';
+    return relay + sent + syncPill("Heard from party", got, "nothing yet") +
       (STORE ? syncPill("Markers backed up", lastStoreSync, "not yet") : "");
   }
   // the warning under the sync pills: only "No signal" when the phone really is offline
@@ -1928,11 +1979,11 @@ var party = (() => {
     if(!navigator.onLine || (pending && sendErr === "offline"))
       return '<p class="pnosig"><b>No signal.</b> Everyone stays where they were last seen. Your location sends as soon as you get service.</p>';
     if(pending && sendErr === "busy")
-      return '<p class="pnosig"><b>The party relay is busy.</b> ntfy.sh, the free service that passes spots between phones, asked this network to slow down. Your spot goes out on the next try, about a minute from now.</p>';
+      return '<p class="pnosig"><b>The party relay is busy.</b> Too many updates came from this network in the last minute. Your spot goes out on the next try, about a minute from now.</p>';
     if((pending && sendErr) || (listenErrAt && Date.now() - listenErrAt > 20000))
-      return '<p class="pnosig"><b>Can\'t reach the party relay.</b> Your phone is online, but ntfy.sh, the free service that passes spots between phones, ' +
-        (sendErr && sendErr !== "unreachable" ? 'turned the update away (error ' + esc(sendErr) + ')' : 'isn\'t answering') +
-        ', so the party can\'t see you or send you their spots. A blocker app, VPN or this network may be stopping it. Trying again every minute.</p>';
+      return '<p class="pnosig"><b>Can\'t reach the party relay.</b> Your phone is online, but the app\'s party server, which passes spots between phones, ' +
+        (pending && sendErr && sendErr !== "unreachable" ? 'turned the update away (error ' + esc(sendErr) + ')' : 'isn\'t answering') +
+        ', so the party can\'t see you or send you their spots. A blocker app, VPN or this network may be stopping it. The app keeps trying by itself.</p>';
     return '';
   }
   function meStatus(){

@@ -1,7 +1,7 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v80";
+const APP = "crown-app-v81";
 const TILES = "crown-tiles-v1";
 const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "deer.geojson", "gold.geojson", "manifest.json", "prov/index.json", "prov/canada.geojson",
   "icon-192.png", "icon-512.png", "icon-180.png", "nsprd-licence.pdf",
@@ -45,7 +45,7 @@ self.addEventListener("fetch", e => {
   if(e.request.method !== "GET") return;
   if(url.includes("/basemap/")) return;
   if(/\/prov\/[a-z]{2}\//.test(url)) return;          // a province's pack: kept by the page itself once loaded
-  if(url.startsWith("https://ntfy.sh/")) return;            // live party sharing: never cache
+  if(/\/live\//.test(url) && !url.startsWith(self.location.origin)) return;   // live party sharing: never cache
   if(new URL(url).origin !== self.location.origin && !isTile(url)) return; // big offline map parts: handled by the page
   if(isTile(url)){
     e.respondWith(caches.open(TILES).then(async c => {
