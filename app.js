@@ -1328,6 +1328,40 @@ var party = (() => {
     saveRecent(loadRecent().filter(x => x.code !== code));
     try{ localStorage.removeItem("partyMarkers:" + code); }catch(e){}
   }
+  // a small clipboard button that copies just the party code
+  const CLIP_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="8" y="3" width="8" height="4" rx="1"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></svg>';
+  const CHECK_SVG = '<svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12l5 5 9-10"/></svg>';
+  const copyBtn = code => '<button class="cpy" data-copy="' + esc(code) + '" aria-label="Copy party code" title="Copy code">' + CLIP_SVG + '</button>';
+  // the Clipboard API first; older iPhones and some home-screen apps refuse it, so fall back
+  // to copying from a hidden text box, and if that fails too, leave the code selected to copy by hand
+  async function copyText(t){
+    try{ if(navigator.clipboard && window.isSecureContext){ await navigator.clipboard.writeText(t); return true; } }catch(e){}
+    try{
+      const ta = document.createElement("textarea");
+      ta.value = t; ta.setAttribute("readonly", ""); ta.style.cssText = "position:fixed;top:0;left:0;opacity:0;font-size:16px";
+      document.body.appendChild(ta); ta.focus(); ta.select(); ta.setSelectionRange(0, t.length);
+      const ok = document.execCommand("copy"); ta.remove(); if(ok) return true;
+    }catch(e){}
+    return false;
+  }
+  function wireCopy(){
+    sheet.querySelectorAll("[data-copy]").forEach(b => b.onclick = async ev => {
+      ev.stopPropagation();
+      const ok = await copyText(b.dataset.copy);
+      const tip = b.parentNode.querySelector(".cpytip") || b.insertAdjacentElement("afterend", Object.assign(document.createElement("span"), {className:"cpytip"}));
+      tip.setAttribute("role", "status");
+      if(ok){ b.innerHTML = CHECK_SVG; b.classList.add("done"); tip.textContent = "Copied"; }
+      else {
+        // show the whole code, selected, so a press and hold copies it
+        let box = sheet.querySelector('.code[data-code="' + b.dataset.copy + '"]');
+        if(box) tip.textContent = "Press and hold the code to copy it";
+        else { tip.textContent = b.dataset.copy; tip.classList.add("sel"); box = tip; }
+        const r = document.createRange(); r.selectNodeContents(box); const sl = getSelection(); sl.removeAllRanges(); sl.addRange(r);
+      }
+      clearTimeout(b._t);
+      b._t = setTimeout(() => { if(b.isConnected){ b.innerHTML = CLIP_SVG; b.classList.remove("done"); tip.textContent = ""; tip.classList.remove("sel"); } }, ok ? 1800 : 5000);
+    });
+  }
   function recentHtml(){
     const l = loadRecent();
     if(st.code && !l.some(x => x.code === st.code)) l.unshift({code:st.code, name:partyName(), last:Date.now()});
@@ -1335,14 +1369,15 @@ var party = (() => {
       '<p class="note warn" id="pAddWarn" hidden></p>' : '';
     if(!l.length) return st.code ? '<h3 class="psub">My parties</h3>' + addRow : '';
     return '<h3 class="psub">My parties</h3><ul class="plist">' + l.map(x => x.code === st.code ?
-      '<li><span class="nm">' + esc(partyName()) + '<small>On now · ' + esc(x.code.slice(0, 4)) + '…</small></span></li>' :
+      '<li><span class="nm">' + esc(partyName()) + '<small>On now · ' + esc(x.code.slice(0, 4)) + '…</small></span>' + copyBtn(x.code) + '</li>' :
       '<li><span class="nm">' + esc(x.name) + '<small>' + esc(x.code.slice(0, 4)) + '… · ' + (x.last ? 'last on ' + ago(x.last) : 'not joined yet') + '</small></span>' +
-      '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : (x.last ? "Rejoin" : "Join")) + '</button>' +
+      copyBtn(x.code) + '<button data-sw="' + esc(x.code) + '">' + (st.code ? "Switch" : (x.last ? "Rejoin" : "Join")) + '</button>' +
       '<button class="danger" data-forget="' + esc(x.code) + '">Delete</button></li>').join("") + '</ul>' + addRow +
       '<p class="note">' + (st.code ? 'Only one party is on at a time. Switching takes you off this party\'s map and stops sharing with it; its markers stay saved for when you come back. ' : '') +
       'Delete takes a party off this phone along with its saved markers. Others in the party keep theirs, and you can add it again with its code.</p>';
   }
   function wireRecent(){
+    wireCopy();
     sheet.querySelectorAll("[data-sw]").forEach(b => b.onclick = () => {
       if(!needName()) return;
       b.disabled = true; b.textContent = st.code ? "Switching…" : "Joining…"; switchTo(b.dataset.sw).then(renderSheet);
@@ -1471,7 +1506,7 @@ var party = (() => {
       sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<div class="row" id="pRenRow"><button id="pRen">Rename party</button></div>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust. If it gets out, start a new party and send the new code.</p>' +
-        '<div class="code' + (st.code.length > 20 ? ' long' : '') + '">' + esc(st.code) + '</div>' +
+        '<div class="codewrap"><div class="code' + (st.code.length > 20 ? ' long' : '') + '" data-code="' + esc(st.code) + '">' + esc(st.code) + '</div>' + copyBtn(st.code) + '</div>' +
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
         (st.name ? '' : '<div class="row" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30" style="flex:1;margin:0"><button class="primary" id="pNameSave">Save</button></div>') +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
@@ -1494,8 +1529,7 @@ var party = (() => {
         row.querySelector("#pRenSave").onclick = go; i.onkeydown = e => { if(e.key === "Enter") go(); };
       };
       sheet.querySelector("#pCopy").onclick = async ev => {
-        try{ await navigator.clipboard.writeText(joinLink()); ev.target.textContent = "Link copied"; }
-        catch(e){ ev.target.textContent = joinLink(); }
+        ev.target.textContent = (await copyText(joinLink())) ? "Link copied" : joinLink();
       };
       sheet.querySelector("#pLeave").onclick = ev => {
         if(ev.target.dataset.sure) leave().then(renderSheet);
