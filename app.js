@@ -380,6 +380,7 @@ function askNsprd(){
 const provGroups = {};
 function provApply(k){ if(provGroups[k]){ if(layerOn[k]) provGroups[k].addTo(map); else map.removeLayer(provGroups[k]); } }
 function applyLayer(k){
+  if(window.NSHunt && NSHunt.applyLayer && NSHunt.applyLayer(k)) return;   // hillshade and slope (hunt.js)
   provApply(k);
   if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); if(!firstRun) askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }

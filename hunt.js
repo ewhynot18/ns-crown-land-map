@@ -641,5 +641,38 @@ H.openTracks = openTracks; H.gpx = gpx; H.importGPX = importGPX;
 drawTracks(); if(rec) recDraw();
 H.addTool({id:"tracks", ic:"🥾", t:"Tracks and GPX", d: () => rec ? "Recording now" : "Record where you walk; import and export GPX (Garmin, onX)", run:openTracks});
 
+// ---------- Hillshade and slope (Natural Resources Canada HRDEM lidar mosaic) ----------
+// Bare-earth elevation from lidar (1 m) and, where there's no lidar, satellite stereo (2 m). Open Government
+// Licence - Canada. Covers all of Nova Scotia; places without data (the ocean, and gaps in other provinces)
+// come back plain grey, which the blending below hides. Map images only: no position is sent anywhere else.
+const HRDEM = "https://datacube.services.geo.ca/wrapper/ogc/elevation-hrdem-mosaic";
+const reliefPane = map.createPane("hunt-relief"), slopePane = map.createPane("hunt-slope");
+// above the base map (200), below crown land and markers (400)
+Object.assign(reliefPane.style, {zIndex:240, pointerEvents:"none", mixBlendMode:"multiply", filter:"brightness(1.25) contrast(1.7)"});
+Object.assign(slopePane.style, {zIndex:245, pointerEvents:"none", opacity:"0.5"});
+const hrdem = (layer, style, pane) => L.tileLayer.wms(HRDEM, {layers:layer, styles:style, format:"image/png", transparent:true, version:"1.3.0",
+  tileSize:512, pane, minZoom:9, maxZoom:19, keepBuffer:1, updateWhenZooming:false,
+  attribution:'Relief: <a href="https://open.canada.ca/en/open-government-licence-canada">Natural Resources Canada</a>'});
+const reliefLayers = {relief: hrdem("dtm-hillshade", "", "hunt-relief"), slope: hrdem("dtm-slope", "slope_color", "hunt-slope")};
+// a small note while zoomed out too far for the relief to draw (it needs zoom 9 or closer)
+let reliefChip = null;
+function reliefHint(){
+  const show = (NSH.layerOn.relief || NSH.layerOn.slope) && map.getZoom() < 9;
+  if(show && !reliefChip){
+    reliefChip = document.createElement("span"); reliefChip.className = "windchip";
+    reliefChip.textContent = "Zoom in to see hillshade and slope";
+    const w = document.getElementById("windChip"); if(w) w.after(reliefChip); else NSH.alertBox.appendChild(reliefChip);
+  }
+  if(!show && reliefChip){ reliefChip.remove(); reliefChip = null; }
+}
+H.applyLayer = k => {
+  const lyr = reliefLayers[k]; if(!lyr) return false;
+  if(NSH.layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
+  reliefHint();
+  return true;
+};
+map.on("zoomend", reliefHint);
+Object.keys(reliefLayers).forEach(H.applyLayer);
+
 if(typeof sunTick === "function") sunTick();
 })();
