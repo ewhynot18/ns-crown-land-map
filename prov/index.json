@@ -1,0 +1,36 @@
+{
+ "provinces": {
+  "nb": {
+   "n": "New Brunswick",
+   "built": "2026-12-18",
+   "files": {
+    "protected": 4710481,
+    "reserves": 68950,
+    "crown": 11042424,
+    "zones": 582688,
+    "refuges": 109404
+   },
+   "credits": [
+    "nb",
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  },
+  "pe": {
+   "n": "Prince Edward Island",
+   "built": "2026-12-18",
+   "files": {
+    "protected": 570964,
+    "reserves": 2962
+   },
+   "credits": [
+    "cpcad",
+    "clss",
+    "statcan"
+   ]
+  }
+ },
+ "ver": "20261218a",
+ "canada": 2363415
+}
