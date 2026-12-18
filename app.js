@@ -758,23 +758,36 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
 // Returned south-first so index = row * nx + col with row 0 at the south edge.
 // A failure comes back as an Error whose .kind says what went wrong:
 //   "timeout" (no answer in time), "network" (couldn't reach the service), "server" (it answered with an error).
+// Grids come through the app's own free Cloudflare worker first (it fetches from Environment Canada and caches each
+// grid for 15 minutes); if that fails, the phone asks Environment Canada directly.
+const wxProxy = Promise.race([
+  fetch("config.json", {cache:"no-cache"}).then(r => r.json())
+    .then(c => (c && /^(https:\/\/|http:\/\/(127\.0\.0\.1|localhost):)/.test(c.store || "")) ? c.store.replace(/\/$/, "") : ""),
+  new Promise(r => setTimeout(() => r(""), 5000))
+]).catch(() => "");
 async function ecGrid(field, s, w, n, e, nx, ny){
-  const url = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
+  const direct = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
     ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
-  // The service sometimes stalls on one request: if there's no answer in 12 s, a second copy goes out and the first
-  // answer wins. Everything is given up after 40 s, so a stuck request can never hold up the next try.
+  const base = await wxProxy;
+  const viaWorker = base ? base + "/wx?f=" + field + "&s=" + s.toFixed(4) + "&w=" + w.toFixed(4) + "&n=" + n.toFixed(4) + "&e=" + e.toFixed(4) + "&nx=" + nx + "&ny=" + ny : "";
+  const urls = viaWorker ? [viaWorker, direct] : [direct, direct];
+  // A failed request moves straight on to the next source. If a request stalls with no answer in 12 s, the next one
+  // goes out anyway and the first good answer wins. Everything is given up after 40 s.
   const res = await new Promise(resolve => {
-    const acs = []; let done = false, pending = 0, sawServerError = false;
+    const acs = []; let done = false, pending = 0, next = 0, sawServerError = false;
     const timers = [];
     const finish = v => { if(done) return; done = true; timers.forEach(clearTimeout); acs.forEach(a => a.abort()); resolve(v); };
     const tryOnce = () => {
+      if(done || next >= urls.length) return false;
+      const url = urls[next++];
       const ac = new AbortController(); acs.push(ac); pending++;
       fetch(url, {signal:ac.signal, cache:"no-store"})
         .then(r => r.ok ? r.text() : (sawServerError = true, ""))
         .then(x => { if(x.includes("ncols")) finish({t:x}); else if(x) sawServerError = true; })
         .catch(() => {})
-        .finally(() => { if(--pending === 0 && acs.length >= 2) finish({kind: sawServerError ? "server" : "network"}); });
+        .finally(() => { pending--; if(done) return; if(!tryOnce() && pending === 0) finish({kind: sawServerError ? "server" : "network"}); });
+      return true;
     };
     tryOnce();
     timers.push(setTimeout(() => { if(!done) tryOnce(); }, 12000));

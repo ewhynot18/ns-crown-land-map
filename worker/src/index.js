@@ -5,6 +5,9 @@
 //
 //   GET  /m/<topic>          -> {"e": {"<id>": {"t": <ms>, "b": "<blob>"}, ...}}
 //   POST /m/<topic>  body    -> {"e": [{"id": "...", "t": <ms>, "b": "<blob>"}, ...]}  (newest wins per id)
+//   GET  /wx?f=WSPD&s=&w=&n=&e=&nx=&ny=  -> Environment Canada HRDPS grid (ASCII grid text), fetched from MSC GeoMet
+//        and kept in Cloudflare's cache for 15 minutes, so phones get wind even when GeoMet can't be called from a
+//        browser, and GeoMet sees one request per area instead of one per phone. Only Nova Scotia-sized boxes allowed.
 
 const ALLOWED_ORIGINS = ["https://ns-crown-land.nscl-f057734a.workers.dev", "https://ewhynot18.github.io", "http://127.0.0.1:8765", "http://localhost:8765"];
 const TOPIC = /^nscl_[0-9a-f]{24}$/;
@@ -24,6 +27,58 @@ async function limited(binding, req, kind){
   try{ const {success} = await binding.limit({key: kind + ":" + ip}); return !success; }catch(e){ return false; }
 }
 
+// ---------- Environment Canada weather grids ----------
+const WX_FIELDS = ["WSPD", "WD", "WGE", "TT"];
+const WX_FRESH = 15 * 60 * 1000;      // serve from cache this long
+const WX_STALE = 6 * 3600 * 1000;     // if GeoMet fails, an older copy up to this age is better than nothing
+const NUM = /^-?\d{1,3}(\.\d{1,4})?$/;
+const INT = /^\d{1,3}$/;
+
+function wxUrl(q){
+  const f = q.get("f");
+  if(!WX_FIELDS.includes(f)) return null;
+  const v = {};
+  for(const k of ["s", "w", "n", "e"]){ const x = q.get(k) || ""; if(!NUM.test(x)) return null; v[k] = +x; }
+  for(const k of ["nx", "ny"]){ const x = q.get(k) || ""; if(!INT.test(x)) return null; v[k] = +x; }
+  // Nova Scotia and a margin; small grids only.
+  if(v.s < 42.5 || v.n > 48 || v.w < -67.5 || v.e > -59 || v.s >= v.n || v.w >= v.e) return null;
+  if(v.nx < 1 || v.ny < 1 || v.nx > 100 || v.ny > 60) return null;
+  return "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + f +
+    "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + v.w.toFixed(4) + "," + v.e.toFixed(4) + ")&SUBSET=y(" + v.s.toFixed(4) + "," + v.n.toFixed(4) +
+    ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + v.nx + "),y(" + v.ny + ")&FORMAT=image/x-aaigrid";
+}
+
+async function weather(req, env, ctx, url){
+  if(req.method !== "GET") return json(req, {error: "method"}, 405);
+  const src = wxUrl(url.searchParams);
+  if(!src) return json(req, {error: "bad request"}, 400);
+  if(await limited(env.WX_LIMIT, req, "x")) return json(req, {error: "slow down"}, 429);
+  const cache = (typeof caches !== "undefined" && caches.default) || null;
+  const key = new Request("https://wx-cache.invalid/" + encodeURIComponent(src));
+  const send = (text, fetched, how) => new Response(text, {headers: {"Content-Type": "text/plain; charset=utf-8",
+    "Cache-Control": "no-store", "X-Fetched": String(fetched), "X-Source": how, ...cors(req)}});
+  let old = null, oldAt = 0;
+  if(cache){
+    try{ old = await cache.match(key); oldAt = old ? +old.headers.get("X-Fetched") || 0 : 0; }catch(e){ old = null; }
+    if(old && Date.now() - oldAt < WX_FRESH) return send(await old.text(), oldAt, "cache");
+  }
+  let why = "";
+  for(let i = 0; i < 2; i++){
+    try{
+      const r = await fetch(src, {signal: AbortSignal.timeout(20000), headers: {"User-Agent": "NS-Hunting-app (free; wind layer)"}});
+      const text = await r.text();
+      if(r.ok && text.includes("ncols")){
+        const now = Date.now();
+        if(cache) ctx.waitUntil(cache.put(key, new Response(text, {headers: {"Content-Type": "text/plain", "Cache-Control": "public, max-age=21600", "X-Fetched": String(now)}})).catch(() => {}));
+        return send(text, now, "geomet");
+      }
+      why = "geomet " + r.status;
+    }catch(e){ why = "geomet " + (e && e.name === "TimeoutError" ? "timeout" : "unreachable"); }
+  }
+  if(old && Date.now() - oldAt < WX_STALE) return send(await old.text(), oldAt, "stale");
+  return json(req, {error: why}, 502);
+}
+
 function cors(req){
   const o = req.headers.get("Origin") || "";
   return {
@@ -37,9 +92,10 @@ function cors(req){
 const json = (req, body, status = 200) => new Response(JSON.stringify(body), {status, headers: {"Content-Type": "application/json", "Cache-Control": "no-store", ...cors(req)}});
 
 export default {
-  async fetch(req, env){
+  async fetch(req, env, ctx){
     if(req.method === "OPTIONS") return new Response(null, {status: 204, headers: cors(req)});
     const url = new URL(req.url);
+    if(url.pathname === "/wx") return weather(req, env, ctx, url);
     const m = /^\/m\/([^/]+)$/.exec(url.pathname);
     if(!m || !TOPIC.test(m[1])) return json(req, {error: "not found"}, 404);
     const key = "p:" + m[1];

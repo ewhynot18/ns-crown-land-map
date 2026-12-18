@@ -94,6 +94,20 @@ jobs:
           done
           echo "::error::The worker deployed but isn't answering yet. Re-run this workflow in a few minutes."; exit 1
 
+      - name: Check Environment Canada wind (direct, as a phone would, and through the worker)
+        continue-on-error: true
+        run: |
+          q='f=WSPD&s=43.3500&w=-66.4500&n=47.0500&e=-59.6500&nx=68&ny=37'
+          direct='https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_WSPD&SUBSETTINGCRS=EPSG:4326&SUBSET=x(-66.4500,-59.6500)&SUBSET=y(43.3500,47.0500)&OUTPUTCRS=EPSG:4326&SCALESIZE=x(68),y(37)&FORMAT=image/x-aaigrid'
+          echo "== GeoMet directly, with the app's Origin =="
+          curl -sS -m 40 -o direct.txt -D direct.h -w 'HTTP %{http_code} in %{time_total}s\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "$direct" || echo "curl failed"
+          grep -iE '^(HTTP|access-control|content-type)' direct.h || true
+          head -c 300 direct.txt; echo
+          echo "== Through the worker =="
+          curl -sS -m 60 -o worker.txt -D worker.h -w 'HTTP %{http_code} in %{time_total}s\n' -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/wx?$q" || echo "curl failed"
+          grep -iE '^(HTTP|access-control|x-source|x-fetched)' worker.h || true
+          head -c 300 worker.txt; echo
+
       - name: Tell the app where the storage lives
         run: |
           set -euo pipefail
