@@ -5,6 +5,10 @@ const get = async u => { const r = await fetch(u, {headers:{"User-Agent":"ns-hun
 for(const u of urls){
   console.log("\n### " + u);
   try{
+    if(/\.pdf$/i.test(u)){
+      const r = await fetch(u, {headers:{"User-Agent":"ns-hunting-app data survey (GitHub Actions)"}}); const b = Buffer.from(await r.arrayBuffer());
+      const fs = await import("node:fs"), {execFileSync} = await import("node:child_process");
+      fs.writeFileSync("/tmp/s.pdf", b); console.log(execFileSync("pdftotext", ["-layout", "/tmp/s.pdf", "-"]).toString().slice(0, 6000)); continue; }
     if(/sharing\/rest\/content\/items/.test(u)){ const j = await get(u); console.log(JSON.stringify({title:j.title, url:j.url, type:j.type, licenseInfo:(j.licenseInfo || "").slice(0, 400), accessInformation:j.accessInformation})); continue; }
     const info = await get(u + "?f=json");
     if(info.services || info.folders){ console.log("folders", JSON.stringify(info.folders || []), "services", JSON.stringify((info.services || []).map(x => x.name + ":" + x.type))); continue; }

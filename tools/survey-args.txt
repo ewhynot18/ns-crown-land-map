@@ -1,9 +1,1 @@
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT/Boundaries_LCC/MapServer/5
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT/Boundaries_LCC/MapServer/6
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT/Boundaries_LCC/MapServer/7
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT/Boundaries_LCC/MapServer/8
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT_Operational
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GP_Services
-https://www.apps.geomatics.gov.nt.ca/arcgis/rest/services/GNWT/PlanningCadastre_LCC/MapServer/19
-https://mapservices.gov.yk.ca/arcgis/rest/services/GeoYukon/GY_FirstNations/MapServer/17
-https://mapservices.gov.yk.ca/arcgis/rest/services/GeoYukon/GY_FirstNations/MapServer/18
+https://manitoba.ca/asset_library/en/legal/OpenMB-Information-Data-Use-Licence.pdf
