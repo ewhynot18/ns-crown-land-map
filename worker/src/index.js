@@ -107,7 +107,9 @@ async function tiffToGrid(buf){
   }
   const W = tag[256][0], H = tag[257][0], bits = (tag[258] || [32])[0], comp = (tag[259] || [1])[0];
   const fmt = (tag[339] || [1])[0], pred = (tag[317] || [1])[0], spp = (tag[277] || [1])[0];
-  if(spp !== 1 || pred !== 1 || (comp !== 1 && comp !== 8 && comp !== 32946)) throw new Error("tiff kind " + comp + "/" + pred + "/" + spp);
+  const planar = (tag[284] || [1])[0];
+  if(pred !== 1 || (spp > 1 && planar !== 1) || (comp !== 1 && comp !== 8 && comp !== 32946))
+    throw new Error("tiff compression " + comp + ", predictor " + pred + ", bands " + spp + ", planar " + planar + ", bits " + bits + ", format " + fmt);
   const tiled = !!tag[322];
   const tw = tiled ? tag[322][0] : W, th = tiled ? tag[323][0] : (tag[278] || [H])[0];
   const offs = tiled ? tag[324] : tag[273], lens = tiled ? tag[325] : tag[279];
@@ -122,7 +124,7 @@ async function tiffToGrid(buf){
     const v = new DataView(chunk.buffer);
     const x0 = tiled ? (k % across) * tw : 0, y0 = tiled ? Math.floor(k / across) * th : k * th;
     for(let y = 0; y < th; y++) for(let x = 0; x < tw; x++){
-      const o = (y * tw + x) * bpp, X = x0 + x, Y = y0 + y;
+      const o = (y * tw + x) * bpp * spp, X = x0 + x, Y = y0 + y;   // first band only
       if(X < W && Y < H && o + bpp <= chunk.length) out[Y * W + X] = read(v, o);
     }
   }
