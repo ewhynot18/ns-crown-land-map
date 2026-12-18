@@ -756,26 +756,33 @@ fetch("gold.geojson").then(r => r.json()).then(data => {
 // ---------- Weather from Environment and Climate Change Canada (MSC GeoMet, free incl. commercial use, with credit) ----------
 // One request returns a small grid of the HRDPS 2.5 km model for a box, as an ASCII grid (rows from north to south).
 // Returned south-first so index = row * nx + col with row 0 at the south edge.
+// A failure comes back as an Error whose .kind says what went wrong:
+//   "timeout" (no answer in time), "network" (couldn't reach the service), "server" (it answered with an error).
 async function ecGrid(field, s, w, n, e, nx, ny){
   const url = "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCoverage&COVERAGEID=HRDPS.CONTINENTAL_" + field +
     "&SUBSETTINGCRS=EPSG:4326&SUBSET=x(" + w.toFixed(4) + "," + e.toFixed(4) + ")&SUBSET=y(" + s.toFixed(4) + "," + n.toFixed(4) +
     ")&OUTPUTCRS=EPSG:4326&SCALESIZE=x(" + nx + "),y(" + ny + ")&FORMAT=image/x-aaigrid";
-  // the service sometimes stalls on one request: if no answer in 6 s, ask again in parallel and take whichever comes first
-  const t = await new Promise(resolve => {
-    const acs = []; let done = false, pending = 0;
-    const finish = v => { if(done) return; done = true; acs.forEach(a => a.abort()); resolve(v); };
+  // The service sometimes stalls on one request: if there's no answer in 12 s, a second copy goes out and the first
+  // answer wins. Everything is given up after 40 s, so a stuck request can never hold up the next try.
+  const res = await new Promise(resolve => {
+    const acs = []; let done = false, pending = 0, sawServerError = false;
+    const timers = [];
+    const finish = v => { if(done) return; done = true; timers.forEach(clearTimeout); acs.forEach(a => a.abort()); resolve(v); };
     const tryOnce = () => {
       const ac = new AbortController(); acs.push(ac); pending++;
-      fetch(url, {signal:ac.signal}).then(r => r.ok ? r.text() : "").then(x => { if(x.includes("ncols")) finish(x); }).catch(() => {})
-        .finally(() => { if(--pending === 0 && acs.length >= 3) finish(""); });
+      fetch(url, {signal:ac.signal, cache:"no-store"})
+        .then(r => r.ok ? r.text() : (sawServerError = true, ""))
+        .then(x => { if(x.includes("ncols")) finish({t:x}); else if(x) sawServerError = true; })
+        .catch(() => {})
+        .finally(() => { if(--pending === 0 && acs.length >= 2) finish({kind: sawServerError ? "server" : "network"}); });
     };
     tryOnce();
-    setTimeout(() => { if(!done) tryOnce(); }, 6000);
-    setTimeout(() => { if(!done) tryOnce(); }, 14000);
-    setTimeout(() => finish(""), 30000);
+    timers.push(setTimeout(() => { if(!done) tryOnce(); }, 12000));
+    timers.push(setTimeout(() => finish({kind: sawServerError ? "server" : "timeout"}), 40000));
   });
-  const at = t.indexOf("ncols");
-  if(at < 0) throw new Error("no grid");
+  const fail = kind => { const er = new Error(kind); er.kind = kind; return er; };
+  if(!res.t) throw fail(res.kind);
+  const t = res.t, at = t.indexOf("ncols");
   let nodata = null; const vals = [];
   for(const line of t.slice(at).split(/\r?\n/)){
     if(line.startsWith("--")) break;
@@ -784,29 +791,44 @@ async function ecGrid(field, s, w, n, e, nx, ny){
     if(/^[a-z_]/i.test(parts[0])){ if(/nodata/i.test(parts[0])) nodata = +parts[1]; continue; }
     for(const v of parts) vals.push(+v);
   }
-  if(vals.length < nx * ny) throw new Error("short grid");
+  if(vals.length < nx * ny) throw fail("server");
   const out = [];
   for(let row = ny - 1; row >= 0; row--) for(let col = 0; col < nx; col++){ const v = vals[row * nx + col]; out.push(v === nodata || !isFinite(v) ? null : v); }
   return out;
 }
 
 // ---------- Wind: animated streaks (Environment Canada HRDPS model) ----------
-// Fetches a grid of current wind over Nova Scotia (hourly at most), keeps the last one on the phone for offline use.
+// Wind for all of Nova Scotia is fetched in the background as soon as the app opens, whether the layer is on or not,
+// kept on the phone (so it's there at once, and offline), and refreshed every 30 minutes while the app is open
+// and each time wind is turned on. A failed fetch is retried after 30 s, 1, 2, 5, then every 10 minutes.
 var windLayer = (() => {
   const cv = document.getElementById("windCanvas"), chip = document.getElementById("windChip");
   const ctx = cv.getContext("2d");
-  // a 7 x 7 grid (about 160 km across) centred on where you're looking, so a 5-minute refresh stays inside the free daily allowance
   // one grid for all of Nova Scotia (0.1° ≈ 10 km), so panning never waits on a download and it all works offline
   const G = {lat0:43.4, lng0:-66.4, step:0.1, nLat:37, nLng:68};
-  let field = null, on = false, raf = null, parts = [], dpr = 1, fetching = false, failed = false;
+  const REFRESH = 30 * 60000, TOGGLE_FRESH = 2 * 60000;
+  const BACKOFF = [30000, 60000, 120000, 300000, 600000];
+  let field = null, on = false, raf = null, parts = [], dpr = 1;
+  let fetching = false, fails = 0, lastErr = null, nextTry = 0, timer = null;
   try{ field = JSON.parse(localStorage.getItem("windField3") || "null"); }catch(e){}
-  if(field && (!field.sp || field.sp.length !== G.nLat * G.nLng)) field = null;
+  if(field && (!field.sp || field.sp.length !== G.nLat * G.nLng || typeof field.t !== "number")) field = null;
   const saveField = () => { try{ localStorage.setItem("windField3", JSON.stringify(field)); }catch(e){} };
   const colorFor = k => k < 10 ? "#7dd3fc" : k < 20 ? "#4ade80" : k < 30 ? "#facc15" : k < 45 ? "#f97316" : "#dc2626";
-  async function load(){
-    if(fetching || !navigator.onLine) return;
-    if(field && Date.now() - field.t < 5 * 60000) return;
-    fetching = true;
+  const visible = () => document.visibilityState === "visible";
+
+  // when the next fetch is due: a retry after a failure, otherwise 30 minutes after the last good one
+  function schedule(){
+    clearTimeout(timer); timer = null;
+    if(fetching || !visible() || !navigator.onLine) return;
+    const due = fails ? nextTry : field ? field.t + REFRESH : 0;
+    timer = setTimeout(() => load(false), Math.max(0, due - Date.now()));
+  }
+  async function load(force){
+    if(fetching) return;
+    if(!navigator.onLine){ lastErr = "offline"; showChip(); return; }   // picked up again by the "online" event
+    if(!force && !fails && field && Date.now() - field.t < REFRESH){ schedule(); return; }
+    clearTimeout(timer); timer = null;
+    fetching = true; showChip();
     try{
       // grid cells centred on the points (speeds come in m/s; shown in km/h). Speed and direction first, gusts after.
       const hs = G.step / 2, box = [G.lat0 - hs, G.lng0 - hs, G.lat0 + (G.nLat - 1) * G.step + hs, G.lng0 + (G.nLng - 1) * G.step + hs];
@@ -814,11 +836,18 @@ var windLayer = (() => {
       const [ws, wd] = await Promise.all([get("WSPD"), get("WD")]);
       const sp = ws.map(v => (v || 0) * 3.6), dr = wd.map(v => v || 0);
       const gu = field && field.gu && field.gu.length === sp.length ? field.gu : sp.slice();
-      field = {t:Date.now(), sp, dr, gu}; saveField(); showChip();
-      get("WGE").then(wg => { field.gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6); saveField(); showChip(); }).catch(() => {});
-      failed = false;
-    }catch(e){ failed = true; setTimeout(() => { if(on) load(); }, 30000); }
-    fetching = false; showChip();
+      const f = {t:Date.now(), sp, dr, gu};
+      field = f; saveField();
+      fails = 0; lastErr = null;
+      get("WGE").then(wg => { if(field !== f) return; f.gu = wg.map((v, i) => v == null ? sp[i] : v * 3.6); saveField(); showChip(); }).catch(() => {});
+    }catch(e){
+      lastErr = (e && e.kind) || "network";
+      if(!navigator.onLine) lastErr = "offline";
+      fails++;
+      nextTry = Date.now() + BACKOFF[Math.min(fails - 1, BACKOFF.length - 1)];
+    }
+    fetching = false;
+    schedule(); showChip();
   }
   // wind at a point: returns {k: km/h, u, v (toward east / north, km/h), g: gusts}
   function at(lat, lng){
@@ -832,15 +861,26 @@ var windLayer = (() => {
     const u = mix(0), v = mix(1);
     return {u, v, k:Math.hypot(u, v), g:mix(2), from:(Math.atan2(-u, -v) * 180 / Math.PI + 360) % 360};
   }
+  const age = t => { const m = Math.floor((Date.now() - t) / 60000); return m < 1 ? "just now" : m < 60 ? m + " min ago" : m < 1440 ? Math.floor(m / 60) + " h " + (m % 60 ? m % 60 + " min " : "") + "ago" : Math.floor(m / 1440) + " days ago"; };
+  const wait = () => { const s = Math.max(0, Math.round((nextTry - Date.now()) / 1000)); return s < 60 ? s + " s" : Math.round(s / 60) + " min"; };
+  const why = () => lastErr === "server" ? "Environment Canada's wind service sent back an error"
+    : lastErr === "timeout" ? "Environment Canada didn't answer in time" : "Couldn't reach Environment Canada";
   function showChip(){
     if(!on){ chip.hidden = true; return; }
     chip.hidden = false;
-    if(!field){ chip.textContent = !navigator.onLine ? "No wind data yet: needs signal once" : failed ? "Environment Canada is slow to answer — trying again…" : "Loading wind…"; return; }
-    const t = new Date(field.t), hh = t.getHours(), mm = String(t.getMinutes()).padStart(2, "0");
+    if(!field){
+      chip.textContent = lastErr === "offline" || !navigator.onLine ? "No wind data yet: needs signal once"
+        : fetching ? (fails ? "Asking Environment Canada for wind again (try " + (fails + 1) + ")…" : "Getting wind from Environment Canada…")
+        : fails ? why() + ". Trying again in " + wait() + "." : "Getting wind from Environment Canada…";
+      return;
+    }
     const here = last ? at(last[0], last[1]) : null;
-    const old = Date.now() - field.t > 15 * 60000 ? " · as of " + hh + ":" + mm : "";
-    chip.textContent = here ? "Wind at your location: " + Math.round(here.k) + " km/h from " + compassName(here.from) + " · gusts " + Math.round(here.g) + old
-      : "Wind as of " + hh + ":" + mm;
+    let s = here ? "Wind at your location: " + Math.round(here.k) + " km/h from " + compassName(here.from) + " · gusts " + Math.round(here.g) + " · updated " + age(field.t)
+      : "Wind updated " + age(field.t);
+    if(fetching) s += " · updating…";
+    else if(lastErr === "offline" || !navigator.onLine) s += " · no signal, showing saved wind";
+    else if(fails) s += " · update failed, trying again in " + wait();
+    chip.textContent = s;
   }
   function resize(){
     dpr = Math.min(2, window.devicePixelRatio || 1);
@@ -874,17 +914,32 @@ var windLayer = (() => {
       if(p.x < 0 || p.y < 0 || p.x > innerWidth || p.y > innerHeight){ p.x = Math.random() * innerWidth; p.y = Math.random() * innerHeight; p.age = 0; }
     }
   }
-  function start(){ if(raf == null && on && document.visibilityState === "visible"){ resize(); raf = requestAnimationFrame(frame); } }
+  function start(){ if(raf == null && on && visible()){ resize(); raf = requestAnimationFrame(frame); } }
   function stop(){ if(raf != null){ cancelAnimationFrame(raf); raf = null; } ctx.clearRect(0, 0, innerWidth, innerHeight); }
   map.on("movestart zoomstart", () => ctx.clearRect(0, 0, innerWidth, innerHeight));
-  map.on("moveend", () => { showChip(); if(on) load(); });
+  map.on("moveend", showChip);
   addEventListener("resize", () => { if(on) resize(); });
-  document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible"){ if(on){ load(); start(); } } else stop(); });
-  addEventListener("online", () => { if(on) load(); });
-  setInterval(() => { if(on && document.visibilityState === "visible"){ load(); showChip(); } }, 60000);
+  // phones pause timers in the background: on coming back, fetch at once if wind is 30 minutes old or a retry is due
+  document.addEventListener("visibilitychange", () => {
+    if(visible()){ if(on) start(); load(false); }
+    else { clearTimeout(timer); timer = null; stop(); }
+  });
+  addEventListener("online", () => { if(fails) nextTry = Date.now(); if(lastErr === "offline") lastErr = null; load(false); });
+  addEventListener("offline", showChip);
+  setInterval(() => { if(on && visible()) showChip(); }, 15000);   // keeps the age and the retry countdown current
+  setTimeout(() => load(false), 0);   // fetch in the background as soon as the app opens
   return {
-    set(v){ on = !!v; cv.hidden = !on; if(on){ load(); start(); } else stop(); showChip(); },
-    at
+    set(v){
+      const was = on; on = !!v; cv.hidden = !on;
+      if(on){
+        start();
+        // turning wind on asks for fresh wind (unless it arrived in the last 2 minutes); a pending retry happens now
+        if(!was && (fails || !field || Date.now() - field.t > TOGGLE_FRESH)) load(true);
+      } else stop();
+      showChip();
+    },
+    at,
+    _state: () => ({field, fetching, fails, lastErr, nextTry, on})   // for testing
   };
 })();
 
