@@ -1329,10 +1329,23 @@ var party = (() => {
     });
     sheet.querySelectorAll("[data-forget]").forEach(b => b.onclick = () => { saveRecent(loadRecent().filter(x => x.code !== b.dataset.forget)); renderSheet(); });
   }
+  // New parties get a random UUID (122 random bits), far beyond guessing.
+  // Older parties keep their 16-letter code, so nobody has to re-join.
   function newCode(){
-    const a = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789", r = crypto.getRandomValues(new Uint8Array(16));
-    return Array.from(r, x => a[x % a.length]).join("").replace(/(.{4})(?!$)/g, "$1-");
+    const b = crypto.getRandomValues(new Uint8Array(16));
+    b[6] = (b[6] & 0x0f) | 0x40; b[8] = (b[8] & 0x3f) | 0x80;
+    const h = Array.from(b, x => x.toString(16).padStart(2, "0")).join("").toUpperCase();
+    return h.slice(0, 8) + "-" + h.slice(8, 12) + "-" + h.slice(12, 16) + "-" + h.slice(16, 20) + "-" + h.slice(20);
   }
+  // tidy a typed or pasted code; a UUID pasted without dashes gets them back
+  function cleanCode(v){
+    let c = String(v || "").trim().toUpperCase().replace(/\s+/g, "");
+    if(/^[0-9A-F]{32}$/.test(c)) c = c.replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, "$1-$2-$3-$4-$5");
+    return c;
+  }
+  // codes this app has ever made: today's UUIDs and the older 16-letter ones
+  const appCode = c => /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/.test(c) ||
+    /^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/.test(c);
   const joinLink = () => location.origin + location.pathname + "#join=" + st.code;
 
   const clock = t => { const d = new Date(t); return d.getHours() + ":" + String(d.getMinutes()).padStart(2, "0"); };
@@ -1392,13 +1405,18 @@ var party = (() => {
         pickerHtml() +
         '<input type="text" id="pPartyName" placeholder="Party name (optional, e.g. Dad\'s camp)" maxlength="40">' +
         '<div class="row"><button class="primary" id="pStart">Start a new party</button></div>' +
-        '<input type="text" id="pCode" placeholder="Or enter a party code" autocomplete="off" autocapitalize="characters">' +
+        '<input type="text" id="pCode" placeholder="Or paste a party code" autocomplete="off" autocapitalize="characters" spellcheck="false">' +
+        '<p class="note warn" id="pCodeWarn" hidden>This isn\'t a code the app made, so someone could guess it and see your party. Start a new party instead, or tap Join again if your party really uses this code.</p>' +
         '<div class="row"><button id="pJoin">Join</button></div>' + recentHtml();
       wirePicker(); wireRecent();
       sheet.querySelector("#pStart").onclick = () => { if(!needName()) return; start(newCode(), sheet.querySelector("#pPartyName").value).then(renderSheet); };
+      const codeIn = sheet.querySelector("#pCode"), warn = sheet.querySelector("#pCodeWarn");
+      let warned = "";
+      codeIn.oninput = () => { warn.hidden = true; warned = ""; };
       sheet.querySelector("#pJoin").onclick = () => {
-        const c = sheet.querySelector("#pCode").value.trim().toUpperCase().replace(/\s+/g, "");
+        const c = cleanCode(codeIn.value);
         if(c.length < 8) return;
+        if(!appCode(c) && warned !== c){ warned = c; warn.hidden = false; return; }
         if(!needName()) return;
         start(c).then(renderSheet);
       };
@@ -1406,7 +1424,7 @@ var party = (() => {
       sheet.innerHTML = '<h2><span class="pname">' + esc(partyName()) + '</span> <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<div class="row" id="pRenRow"><button id="pRen">Rename party</button></div>' +
         '<p class="note">Send this code or link to your party. Anyone with it can see everyone\'s location, so only share it with people you trust. If it gets out, start a new party and send the new code.</p>' +
-        '<div class="code">' + esc(st.code) + '</div>' +
+        '<div class="code' + (st.code.length > 20 ? ' long' : '') + '">' + esc(st.code) + '</div>' +
         '<div class="row"><button id="pCopy">Copy invite link</button><button id="pLeave" class="danger">Leave party</button></div>' +
         (st.name ? '' : '<div class="row" id="pNameRow"><input type="text" id="pName" class="need" placeholder="Your name, so the party knows who you are" maxlength="30" style="flex:1;margin:0"><button class="primary" id="pNameSave">Save</button></div>') +
         '<label class="sw2"><input type="checkbox" id="pShare"' + (st.share ? ' checked' : '') + '> Share my location as ' + esc(st.name || "Someone") + '</label>' +
@@ -1443,7 +1461,7 @@ var party = (() => {
   }
   // joining from an invite link (the code stays after the # so it never reaches a server)
   const m = /#join=([A-Z0-9-]{8,})/i.exec(location.hash);
-  if(m){ history.replaceState(null, "", location.pathname); if(m[1].toUpperCase() !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = m[1].toUpperCase(); }, 600); } }
+  if(m){ history.replaceState(null, "", location.pathname); if(cleanCode(m[1]) !== st.code){ st.code = ""; setTimeout(() => { sheet.hidden = false; renderSheet(); const i = sheet.querySelector("#pCode"); if(i) i.value = cleanCode(m[1]); }, 600); } }
   if(st.code) start(st.code);
   setInterval(() => { if(!sheet.hidden && sheet.dataset.mode === "party" && st.code) refreshLive(); }, 30000);
   document.addEventListener("visibilitychange", () => { if(document.visibilityState === "visible" && st.code){ listen(); send(true); storeSync(); } });
