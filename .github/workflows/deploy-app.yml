@@ -43,7 +43,7 @@ jobs:
           set -euo pipefail
           mkdir dist
           cp index.html app.js hunt.js game.js sw.js site/_headers manifest.json config.json nsprd-licence.pdf *.png *.geojson dist/
-          cp -r vendor basemap dist/
+          cp -r vendor basemap prov dist/
           # every file must be under Cloudflare's 25 MiB limit
           big=$(find dist -type f -size +26214400c)
           if [ -n "$big" ]; then echo "::error::Files over 25 MiB: $big"; exit 1; fi
@@ -72,3 +72,5 @@ jobs:
           size=$(curl -fsS -o /dev/null -w '%{size_download}' "$u/basemap/ns.pmtiles.0")
           echo "First map piece: $size bytes"
           [ "$size" = "262144" ] || { echo "::error::Map piece is the wrong size"; exit 1; }
+          curl -fsS "$u/prov/index.json" | jq -c '.provinces | map_values(.files | add)'
+          curl -fsS -o /dev/null -w "Canada outline: %{size_download} bytes\n" "$u/prov/canada.geojson"

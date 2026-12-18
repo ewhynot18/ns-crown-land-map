@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://ibasemaps-api.arcgis.com https://static-map-tiles-api.arcgis.com https://maps.geogratis.gc.ca https://nsgiwa2.novascotia.ca; connect-src 'self' https://ntfy.sh https://ns-crown-markers.nscl-f057734a.workers.dev https://geo.weather.gc.ca https://geogratis.gc.ca https://maps.geogratis.gc.ca https://server.arcgisonline.com https://ibasemaps-api.arcgis.com https://static-map-tiles-api.arcgis.com https://nsgiwa2.novascotia.ca http://127.0.0.1:8765 http://localhost:8765; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https://server.arcgisonline.com https://ibasemaps-api.arcgis.com https://static-map-tiles-api.arcgis.com https://maps.geogratis.gc.ca https://nsgiwa2.novascotia.ca; connect-src 'self' https://ntfy.sh https://ns-crown-markers.nscl-f057734a.workers.dev https://ns-hunting-maps.nscl-f057734a.workers.dev https://geo.weather.gc.ca https://geogratis.gc.ca https://maps.geogratis.gc.ca https://server.arcgisonline.com https://ibasemaps-api.arcgis.com https://static-map-tiles-api.arcgis.com https://nsgiwa2.novascotia.ca http://127.0.0.1:8765 http://localhost:8765; font-src 'self' data:; worker-src 'self'; manifest-src 'self'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="strict-origin-when-cross-origin">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <meta name="theme-color" content="#13242e">
@@ -169,6 +169,8 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .tabbar button.open{background:#e8edf0}
 .tabbar button.done{color:#15803d}
 .tabbar button:disabled{opacity:1}
+.provload{display:block;margin:6px auto 0;padding:9px 16px;border:0;border-radius:999px;background:#13242e;color:#fff;font:600 15px system-ui,sans-serif;box-shadow:0 1px 6px rgba(0,0,0,.3);pointer-events:auto}
+.provload[hidden]{display:none}
 .fab{position:fixed;right:12px;bottom:calc(var(--barh) + 14px + env(safe-area-inset-bottom,0px));z-index:1100;width:52px;height:52px;min-height:52px;padding:0;border-radius:50%;display:grid;place-items:center;background:#fff;color:#1a73e8;box-shadow:0 2px 8px rgba(0,0,0,.3)}
 .fab svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round}
 .fab svg circle:first-child{fill:currentColor;stroke:none}
@@ -327,6 +329,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
   <div id="status" class="status"><b>Finding your location…</b><small>Allow location access when asked.</small></div>
   <div id="alerts" aria-live="polite"></div>
   <div class="net" id="net"></div>
+  <button class="provload" id="provLoad" hidden></button>
   <span class="windchip" id="sunChip" hidden></span>
   <span class="windchip" id="windChip" hidden></span>
   <div class="nav" id="nav" hidden>
@@ -380,7 +383,9 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     Topo map and ground elevation: Natural Resources Canada. Contains information licensed under the Open Government Licence – Canada.<br>
     Wind and temperature: Data Source: Environment and Climate Change Canada (HRDPS model).<br>
     Satellite: Esri, Maxar, Earthstar Geographics.<br>
+    Province and territory outlines: adapted from Statistics Canada, 2021 Census Cartographic Boundary Files, under the <a href="https://www.statcan.gc.ca/en/reference/licence" target="_blank" rel="noopener noreferrer">Statistics Canada Open Licence</a>. This does not constitute an endorsement by Statistics Canada of this product.<br>
     Property lines: Service Nova Scotia (NSPRD), shown from the Province's map service. Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions. Lines are for reference only, not a legal survey. <a href="nsprd-licence.pdf" target="_blank" rel="noopener">NSPRD licence</a> (<a href="https://nsgiwa.novascotia.ca/documents/licenses/MapService/Restricted%20Map%20Services%20License%20-%20NSPRD%20v1.pdf" target="_blank" rel="noopener noreferrer">Province's copy</a>).</div>
+    <div class="credits" id="provCredits" hidden></div>
   </div>
   <div id="layBody">
   <div class="grp">Map style</div>
@@ -389,9 +394,9 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 </div>
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
-  <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer management zones</label>
+  <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer &amp; wildlife management zones</label>
   <label><input type="checkbox" data-k="wind"><span class="sw" style="background:linear-gradient(90deg,#7dd3fc,#4ade80,#facc15,#f97316,#dc2626);border-color:#475569"></span>Wind</label>
-  <div class="grp">Protected (Province of NS)</div>
+  <div class="grp">Protected areas</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
   <label><input type="checkbox" data-k="wma" checked><span class="sw" style="background:rgba(234,88,12,.25);border-color:#ea580c;border-style:dashed"></span>Wildlife areas &amp; sanctuaries</label>

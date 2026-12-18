@@ -16,14 +16,31 @@ L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 // The big offline street map (OpenStreetMap data via Protomaps), cut into small 256 KB pieces so it works on any
 // static host (some, like Cloudflare's free one, don't serve partial downloads); joined on the phone when saved offline
 const ARCHIVES = {
-  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:262144, parts:548, ver:"20261206"}
+  ns:   {path:"basemap/ns.pmtiles.", size:143419135, partSize:262144, parts:548, ver:"20261206", n:"Nova Scotia", bounds:[-66.45,43.35,-59.65,47.08]}
 };
+// Street maps for other provinces live on a second free static host (listed in its maps.json); NS's ships with the app.
+const MAPS_HOST = "https://ns-hunting-maps.nscl-f057734a.workers.dev/";
+function addMaps(list){
+  let added = false;
+  for(const k in list || {}){
+    const A = list[k];
+    if(k === "ns" || !A || !/^v\/[0-9]+\/[a-z]{2}\.pmtiles\.$/.test(A.path) || !(A.parts > 0)) continue;
+    if(ARCHIVES[k] && ARCHIVES[k].ver === A.ver) continue;
+    ARCHIVES[k] = {path:MAPS_HOST + A.path, size:+A.size, partSize:+A.partSize, parts:+A.parts, ver:String(A.ver), n:String(A.n || k), bounds:(A.bounds || []).map(Number)};
+    delete bmTiles[k]; delete savedBlobs[k];
+    added = true;
+  }
+  return added;
+}
 const savedBlobs = {};
 async function offlineBlob(k){
   if(savedBlobs[k]) return savedBlobs[k];
   try{
     let r = await (await caches.open("crown-" + k + "-" + ARCHIVES[k].ver)).match(k + ".pmtiles");
     if(!r && k === "ns") r = await (await caches.open("crown-basemap-20261206")).match("ns.pmtiles"); // saved by the earlier version
+    if(!r) for(const c of (await caches.keys()).filter(c => c.startsWith("crown-" + k + "-")).sort().reverse()){   // an older saved copy still works
+      r = await (await caches.open(c)).match(k + ".pmtiles"); if(r) break;
+    }
     if(r){ savedBlobs[k] = await r.blob(); return savedBlobs[k]; }
   }catch(e){}
   return null;
@@ -57,9 +74,32 @@ function splitSource(k){
     }
   };
 }
-const bmArchive = new pmtiles.PMTiles(splitSource("ns"));
-const streetMap = protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
+// One street map made of every province's archive: each tile comes from the first archive that covers it,
+// trying the ones saved on the phone first (so it works with no signal), then Nova Scotia's, then the rest.
+const bmTiles = {}, bmSaved = new Set();
+const bmGet = k => bmTiles[k] || (bmTiles[k] = new pmtiles.PMTiles(splitSource(k)));
+function tileBox(z, x, y){
+  const n = Math.pow(2, z), lon = v => v / n * 360 - 180, lat = v => Math.atan(Math.sinh(Math.PI * (1 - 2 * v / n))) * 180 / Math.PI;
+  return [lon(x), lat(y + 1), lon(x + 1), lat(y)];
+}
+const bmArchive = {
+  async getZxy(z, x, y, signal){
+    const [w, s, e, n] = tileBox(z, x, y);
+    const ks = Object.keys(ARCHIVES).filter(k => { const b = ARCHIVES[k].bounds; return !b || b.length !== 4 || (e > b[0] && w < b[2] && n > b[1] && s < b[3]); });
+    ks.sort((a, b) => (bmSaved.has(b) ? 1 : 0) - (bmSaved.has(a) ? 1 : 0));
+    for(const k of ks){
+      try{ const r = await bmGet(k).getZxy(z, x, y, signal); if(r) return r; }
+      catch(err){ if(signal && signal.aborted) throw err; delete bmTiles[k]; }
+    }
+    return undefined;
+  }
+};
+// the other provinces' street maps known from last time, so they work with no signal (refreshed from maps.json further down)
+try{ addMaps(JSON.parse(localStorage.getItem("mapsIndex") || "{}")); }catch(e){}
+for(const k in ARCHIVES) offlineBlob(k).then(b => { if(b) bmSaved.add(k); });
+const makeStreet = () => protomapsL.leafletLayer({url: bmArchive, flavor:"light", lang:"en", maxDataZoom:14,
   attribution:'&copy; <a href="https://openstreetmap.org/copyright">OpenStreetMap</a> · Protomaps'});
+let streetMap = makeStreet();
 
 // Land use overlays from OpenStreetMap (mapped areas, not legal zoning)
 const LANDUSE = {
@@ -68,25 +108,32 @@ const LANDUSE = {
   industrial: {kinds:["industrial"], fill:"#7c3aed", stroke:"#7c3aed"}
 };
 const overlays = {};
-for(const k in LANDUSE){
-  const d = LANDUSE[k];
-  overlays[k] = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:5, attribution:"", labelRules:[], paintRules:[{
+const makeOverlay = k => { const d = LANDUSE[k];
+  return protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:5, attribution:"", labelRules:[], paintRules:[{
     dataLayer:"landuse",
     symbolizer: new protomapsL.PolygonSymbolizer({fill:d.fill, opacity:0.35, stroke:d.stroke, width:1.5}),
     filter:(z, f) => d.kinds.includes(f.props.kind)
-  }]});
-}
+  }]}); };
+for(const k in LANDUSE) overlays[k] = makeOverlay(k);
 
 // Trails and woods roads from OpenStreetMap, always drawn on top so they stand out
 const TRAIL_KINDS = ["path","footway","track","bridleway","cycleway","steps"];
 const isTrack = (z,f) => f.props.kind === "path" && f.props.kind_detail === "track";
 const isFoot = (z,f) => f.props.kind === "path" && f.props.kind_detail !== "track" && TRAIL_KINDS.includes(f.props.kind_detail);
-const trails = protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:6, attribution:"", labelRules:[], paintRules:[
+const makeTrails = () => protomapsL.leafletLayer({url: bmArchive, maxDataZoom:14, zIndex:6, attribution:"", labelRules:[], paintRules:[
   {dataLayer:"roads", minzoom:11, filter:(z,f) => isTrack(z,f) || isFoot(z,f), symbolizer:new protomapsL.LineSymbolizer({color:"rgba(255,255,255,0.9)", width:(z)=> z<14 ? 4 : 6})},
   {dataLayer:"roads", minzoom:11, filter:isTrack, symbolizer:new protomapsL.LineSymbolizer({color:"#7a3b10", width:(z)=> z<14 ? 2 : 3, dash:[7,4]})},
   {dataLayer:"roads", minzoom:11, filter:isFoot, symbolizer:new protomapsL.LineSymbolizer({color:"#d9480f", width:(z)=> z<14 ? 2 : 3, dash:[2,3], lineCap:"round"})}
 ]});
+let trails = makeTrails();
 trails.addTo(map);
+// a new province's street map arrived: rebuild the street layers so tiles drawn blank before are drawn again
+function rebuildStreet(){
+  const swap = (old, fresh) => { const on = map.hasLayer(old); if(on){ map.removeLayer(old); fresh.addTo(map); } return fresh; };
+  streetMap = swap(streetMap, makeStreet()); bases[0][1] = streetMap;
+  trails = swap(trails, makeTrails());
+  for(const k in LANDUSE) overlays[k] = swap(overlays[k], makeOverlay(k));
+}
 
 // Property lot lines: drawn live by the Province's own NSPRD map service when zoomed in close
 // (no copy is kept in the app; areas you've looked at stay viewable offline in the tile cache)
@@ -139,51 +186,129 @@ const bases = [
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
 
-// Save the whole offline street map onto the phone
+// Offline: pick the provinces to keep on the phone (street map plus that province's crown land and protected areas)
 const dlBtn = document.getElementById("dl"), dlText = document.getElementById("dlText");
-async function allSaved(){ for(const k in ARCHIVES) if(!(await offlineBlob(k))) return false; return true; }
+let offlineSet = ["ns"], offlineBusy = false;
+try{ const v = JSON.parse(localStorage.getItem("offlineSet") || "null"); if(Array.isArray(v) && v.length) offlineSet = v.filter(k => typeof k === "string" && /^[a-z]{2}$/.test(k)); }catch(e){}
+const saveOfflineSet = () => { try{ localStorage.setItem("offlineSet", JSON.stringify(offlineSet)); }catch(e){} };
+const offName = k => (ARCHIVES[k] && ARCHIVES[k].n) || (typeof PROV_NAMES !== "undefined" && PROV_NAMES[k]) || k.toUpperCase();
+async function regionSaved(k){
+  if(ARCHIVES[k] && !(await offlineBlob(k))) return false;
+  if(k !== "ns" && provIndex && provIndex.provinces[k] && !(await provPackSaved(k))) return false;
+  return !!(ARCHIVES[k] || (provIndex && provIndex.provinces[k]));
+}
 async function showSaved(){
-  if(await allSaved()){ dlText.textContent = "Offline ✓"; dlBtn.classList.add("done"); dlBtn.disabled = true; }
+  if(offlineBusy) return;
+  let all = true;
+  for(const k of offlineSet) if(!(await regionSaved(k))){ all = false; break; }
+  dlText.textContent = all ? "Offline ✓" : "Offline";
+  dlBtn.classList.toggle("done", all);
 }
 showSaved();
-dlBtn.onclick = async () => {
-  if(dlBtn.disabled) return;
-  dlBtn.disabled = true;
-  try{
-    if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
-    const totalSize = Object.values(ARCHIVES).reduce((t, A) => t + A.size, 0);
-    let got = 0;
-    for(const k in ARCHIVES){
-      const A = ARCHIVES[k];
-      if(await offlineBlob(k)){ got += A.size; continue; }
-      // several pieces at a time, kept in order
-      const pieces = new Array(A.parts); let next = 0;
-      const worker = async () => {
-        while(next < A.parts){
-          const i = next++;
-          let tries = 0;
-          for(;;){
-            try{
-              const r = await fetch(A.path + i, {cache:"no-store"});
-              if(!r.ok) throw new Error("HTTP " + r.status);
-              const b = await r.blob(); pieces[i] = b; got += b.size; break;
-            }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
-          }
-          dlText.textContent = "Saving " + Math.round(got / totalSize * 100) + "%";
-        }
-      };
-      await Promise.all(Array.from({length:6}, worker));
-      const blob = new Blob(pieces);
-      if(blob.size !== A.size) throw new Error("size mismatch");
-      await (await caches.open("crown-" + k + "-" + A.ver)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
-      savedBlobs[k] = null;
+async function saveArchive(k, onBytes){
+  const A = ARCHIVES[k];
+  if(await offlineBlob(k)) return;
+  // several pieces at a time, kept in order
+  const pieces = new Array(A.parts); let next = 0;
+  const worker = async () => {
+    while(next < A.parts){
+      const i = next++;
+      let tries = 0;
+      for(;;){
+        try{
+          const r = await fetch(A.path + i, {cache:"no-store"});
+          if(!r.ok) throw new Error("HTTP " + r.status);
+          const b = await r.blob(); pieces[i] = b; onBytes(b.size); break;
+        }catch(err){ if(++tries >= 3) throw err; await new Promise(res => setTimeout(res, 1500 * tries)); }
+      }
     }
-    await showSaved();
-  }catch(e){
-    dlBtn.disabled = false;
-    dlText.textContent = "Retry";
+  };
+  await Promise.all(Array.from({length:6}, worker));
+  const blob = new Blob(pieces);
+  if(blob.size !== A.size) throw new Error("size mismatch");
+  const name = "crown-" + k + "-" + A.ver;
+  await (await caches.open(name)).put(k + ".pmtiles", new Response(blob, {headers:{"Content-Type":"application/octet-stream"}}));
+  // older copies of this province's map aren't needed once the new one is saved
+  for(const c of await caches.keys()) if(c !== name && c.startsWith("crown-" + k + "-") && !(k === "ns" && c === "crown-basemap-20261206")) await caches.delete(c);
+  delete savedBlobs[k]; bmSaved.add(k);
+}
+async function removeRegion(k){
+  if(k === "ns") return;
+  for(const c of await caches.keys()) if(c.startsWith("crown-" + k + "-")) await caches.delete(c);
+  delete savedBlobs[k]; bmSaved.delete(k); delete bmTiles[k];
+  await provPackDelete(k);
+  if(provData[k]) unloadProvince(k);
+}
+async function openOffline(){
+  if(typeof setPanel === "function") setPanel("");
+  draft = null; sheet.dataset.mode = "offline"; sheet.hidden = false;
+  const here = last ? provinceAt(last[0], last[1]) : null;
+  const keys = [...new Set(Object.keys(ARCHIVES).concat(provIndex ? Object.keys(provIndex.provinces) : []))]
+    .sort((a, b) => (a === "ns" ? -1 : b === "ns" ? 1 : 0) || (a === here ? -1 : b === here ? 1 : 0) || offName(a).localeCompare(offName(b)));
+  const info = {};
+  for(const k of keys){
+    info[k] = {map: ARCHIVES[k] ? ARCHIVES[k].size : 0, data: k === "ns" ? 0 : packSize(k), saved: await regionSaved(k)};
   }
-};
+  const pick = new Set(offlineSet.filter(k => keys.includes(k)));
+  if(here && keys.includes(here)) pick.add(here);
+  let free = "";
+  try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); if(e.quota) free = mbText(Math.max(0, e.quota - (e.usage || 0))); } }catch(e){}
+  const iosTab = /iphone|ipad|ipod/i.test(navigator.userAgent) && !(matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+  const draw = () => {
+    let total = 0;
+    for(const k of pick) if(!info[k].saved) total += info[k].map + info[k].data;
+    const rows = keys.map(k => {
+      const I = info[k], parts = [];
+      if(I.map) parts.push("street map " + mbText(I.map)); else parts.push("no street map yet");
+      if(I.data) parts.push("crown land and protected areas " + mbText(I.data));
+      return '<li><input type="checkbox" data-k="' + esc(k) + '"' + (pick.has(k) ? " checked" : "") + ' aria-label="' + esc(offName(k)) + '">' +
+        '<span class="nm">' + esc(offName(k)) + (k === here ? " (you're here)" : "") + '<small>' + (I.saved ? "Saved · " : "") + esc(parts.join(" · ")) + '</small></span>' +
+        (I.saved && k !== "ns" ? '<button class="danger" data-rm="' + esc(k) + '">Remove</button>' : '') + '</li>';
+    }).join("");
+    sheet.innerHTML = '<h2>Offline maps <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      '<p class="note">Pick the provinces to keep on this phone, so the street map, crown land and protected areas work with no signal.</p>' +
+      '<ul class="plist">' + rows + '</ul>' +
+      '<p class="note">' + (total ? "To download: " + mbText(total) + ". Best on Wi-Fi." : "Everything you picked is saved.") + (free ? " Free space on this phone for the app: about " + free + "." : "") + '</p>' +
+      (iosTab ? '<p class="note">On iPhone, add the app to your Home Screen first, so iOS doesn\u2019t clear saved maps.</p>' : '') +
+      '<div class="row"><button class="primary" id="offSave"' + (total ? "" : " disabled") + '>Save selected</button></div><p class="note" id="offMsg" hidden></p>';
+    sheet.querySelector("#shClose").onclick = closeSheet;
+    sheet.querySelectorAll("input[data-k]").forEach(cb => cb.onchange = () => { cb.checked ? pick.add(cb.dataset.k) : pick.delete(cb.dataset.k); offlineSet = [...pick]; saveOfflineSet(); draw(); showSaved(); });
+    sheet.querySelectorAll("button[data-rm]").forEach(b => b.onclick = async () => {
+      if(b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Tap to remove"; return; }
+      const k = b.dataset.rm; await removeRegion(k); info[k].saved = false; pick.delete(k); offlineSet = [...pick]; saveOfflineSet(); draw(); showSaved();
+    });
+    const go = sheet.querySelector("#offSave");
+    go.onclick = async () => {
+      if(offlineBusy) return;
+      offlineBusy = true; go.disabled = true;
+      const msg = sheet.querySelector("#offMsg"); msg.hidden = false;
+      const todo = [...pick].filter(k => !info[k].saved);
+      const size = todo.reduce((t, k) => t + info[k].map + info[k].data, 0) || 1;
+      let got = 0;
+      const show = () => { const p = Math.min(99, Math.round(got / size * 100)); msg.textContent = "Saving " + p + "%… you can keep using the map."; dlText.textContent = "Saving " + p + "%"; };
+      show();
+      try{
+        if(navigator.storage && navigator.storage.persist) await navigator.storage.persist();
+        for(const k of todo){
+          if(k !== "ns" && provIndex && provIndex.provinces[k]){
+            const P = provIndex.provinces[k];
+            for(const n of Object.keys(P.files)){ await provFile(k, n, P.built + "-" + P.files[n]); got += P.files[n]; show(); }
+          }
+          if(ARCHIVES[k]) await saveArchive(k, b => { got += b; show(); });
+          info[k].saved = true;
+        }
+        offlineBusy = false;
+        if(sheet.dataset.mode === "offline") draw();
+      }catch(e){
+        offlineBusy = false;
+        if(sheet.dataset.mode === "offline"){ go.disabled = false; go.textContent = "Retry"; msg.textContent = "Couldn't finish saving. Check your signal and tap Retry. What's done so far is kept."; }
+      }
+      showSaved();
+    };
+  };
+  draw();
+}
+dlBtn.onclick = () => openOffline();
 
 const segBtns = [...document.querySelectorAll("#seg button")];
 function setBase(i){
@@ -251,7 +376,11 @@ function askNsprd(){
   document.body.appendChild(box);
   box.querySelector(".go").focus();
 }
+// other provinces' layers, filled in when a province is loaded (see "Other provinces" below)
+const provGroups = {};
+function provApply(k){ if(provGroups[k]){ if(layerOn[k]) provGroups[k].addTo(map); else map.removeLayer(provGroups[k]); } }
 function applyLayer(k){
+  provApply(k);
   if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); if(!firstRun) askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
   const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
@@ -425,7 +554,14 @@ function nearestEdgeKm(lat,lng){
 
 var statusPoint = null;
 function check(lat,lng,who){
-  statusPoint = [lat, lng];
+  statusPoint = [lat, lng]; statusWho = who;
+  // outside Nova Scotia: that province's own maps, if it has any (a spot on an NS parcel or protected area stays with NS)
+  const pc = provinceAt(lat, lng) || provinceByData(lat, lng);
+  if(pc && pc !== "ns" && !findParcel(lat, lng) && !protectedAt(lat, lng).length){
+    if(hi){ crownLayer.resetStyle(hi); hi = null; }
+    regionCheck(pc, lat, lng, who); return;
+  }
+  if(provHi){ provHi.setStyle(crownStyle); provHi = null; }
   if(!parcels.length) return;
   const q = findParcel(lat,lng);
   if(hi){ q && hi===q.layer ? 0 : crownLayer.resetStyle(hi); hi=null; }
@@ -461,6 +597,290 @@ fetch("crown.geojson").then(r => r.json()).then(data => {
 }).catch(() => {
   document.getElementById("loading").textContent = "Couldn't load crown land. Open once with signal to save it.";
 });
+
+// ---------- Other provinces and territories ----------
+// Each province's layers come as a pack (prov/<code>/*.geojson), loaded only when you're there or ask for it,
+// and kept on the phone after that. Nova Scotia's layers above are unchanged and always load.
+const PROV_NAMES = {nl:"Newfoundland and Labrador", pe:"Prince Edward Island", ns:"Nova Scotia", nb:"New Brunswick", qc:"Quebec", on:"Ontario",
+  mb:"Manitoba", sk:"Saskatchewan", ab:"Alberta", bc:"British Columbia", yt:"Yukon", nt:"Northwest Territories", nu:"Nunavut"};
+const OGL_CA = '<a href="https://open.canada.ca/en/open-government-licence-canada" target="_blank" rel="noopener noreferrer">Open Government Licence – Canada</a>';
+// who supplied each layer and under which licence: shown in Data sources once that province is loaded, and on its first load
+const PROV_SOURCES = {
+  nb: 'Crown land, wildlife management zones, wildlife refuges and wildlife management areas: Province of New Brunswick. Contains information licensed under the <a href="https://www.snb.ca/e/2000/data-E.html" target="_blank" rel="noopener noreferrer">Open Government Licence – New Brunswick</a>.',
+  cpcad: 'Protected and conserved areas: Canadian Protected and Conserved Areas Database, Environment and Climate Change Canada. Contains information licensed under the ' + OGL_CA + '. Its boundaries are for planning, not legal boundaries.',
+  clss: 'First Nations reserves and other Indigenous lands: Natural Resources Canada, Canada Lands Survey System. Contains information licensed under the ' + OGL_CA + '.'
+};
+const PROV_HAS = {crown:"crown land", zones:"wildlife management zones", refuges:"wildlife refuges and wildlife management areas", protected:"parks and other protected and conserved areas", reserves:"First Nations reserves"};
+const ZONE_WORD = {nb:"WMZ"};
+// protected area kinds from the national database, shown with the matching Nova Scotia layer switch
+const KIND_TOGGLE = {np:"park", pp:"park", gov:"wild", nwa:"wma", mbs:"wma", wr:"wma", wma:"wma", priv:"trust", fed:"trust"};
+for(const k of ["crown", "deer", "park", "wild", "wma", "trust", "fn"]){ provGroups[k] = L.layerGroup(); provApply(k); }
+const provData = {}, provBusy = {}, provFailed = {};
+var provIndex = null, canadaAreas = [], statusWho = "You're";
+let provOn = [];
+try{ provOn = JSON.parse(localStorage.getItem("provOn") || "[]").filter(c => PROV_NAMES[c] && c !== "ns"); }catch(e){}
+const saveProvOn = () => { try{ localStorage.setItem("provOn", JSON.stringify(provOn)); }catch(e){} };
+const provShade = L.layerGroup().addTo(map);
+const mbText = b => b >= 1e9 ? (b / 1e9).toFixed(1) + " GB" : Math.max(1, Math.round(b / 1e6)) + " MB";
+const titleCase = t => String(t || "").toLowerCase().replace(/(^|[\s(\-'])([a-z\u00e0-\u00ff])/g, (m, a, b) => a + b.toUpperCase()).replace(/\bNo\. /g, "No. ");
+const packSize = c => { const P = provIndex && provIndex.provinces[c]; return P ? Object.values(P.files).reduce((t, v) => t + v, 0) : 0; };
+const inBox = (b, lat, lng) => !(lng < b[0] || lng > b[2] || lat < b[1] || lat > b[3]);
+
+// which province or territory a spot is in: the fine outline of a loaded pack first, then the coarse outline of Canada
+function provinceAt(lat, lng){
+  for(const c in provData){ const o = provData[c].outline; if(o && inBox(o.bb, lat, lng) && inGeom(lng, lat, o.f.geometry)) return c; }
+  for(const a of canadaAreas) if(inBox(a.bb, lat, lng) && inGeom(lng, lat, a.f.geometry)) return a.c;
+  return null;
+}
+
+// a pack file: from the phone if it's there, otherwise downloaded and kept (older copies are dropped once a newer one is kept)
+async function provFile(c, name, built){
+  const url = "prov/" + c + "/" + name + ".geojson", key = new URL(url + "?v=" + built, location.href).href;
+  const cache = await caches.open("crown-prov");
+  let r = await cache.match(key);
+  if(!r){
+    try{
+      const net = await fetch(url, {cache:"no-cache"});
+      if(!net.ok) throw new Error("HTTP " + net.status);
+      await cache.put(key, net.clone());
+      for(const q of await cache.keys()) if(q.url !== key && q.url.split("?")[0] === key.split("?")[0]) cache.delete(q);
+      r = net;
+    }catch(err){
+      // no signal: an older copy is better than nothing
+      for(const q of await cache.keys()) if(q.url.split("?")[0] === key.split("?")[0]){ r = await cache.match(q); break; }
+      if(!r) throw err;
+    }
+  }
+  return r.json();
+}
+async function provPackSaved(c){
+  const P = provIndex && provIndex.provinces[c]; if(!P) return false;
+  try{
+    const keys = (await (await caches.open("crown-prov")).keys()).map(q => q.url.split("?")[0]);
+    return Object.keys(P.files).every(n => keys.includes(new URL("prov/" + c + "/" + n + ".geojson", location.href).href));
+  }catch(e){ return false; }
+}
+async function provPackDelete(c){
+  const cache = await caches.open("crown-prov");
+  for(const q of await cache.keys()) if(q.url.includes("/prov/" + c + "/")) await cache.delete(q);
+}
+
+function zoneLabels(R, feats, word){
+  const best = {};
+  for(const f of feats){ const bb = bboxOf(f.geometry), area = (bb[2]-bb[0]) * (bb[3]-bb[1]); const z = f.properties.z;
+    if(!best[z] || area > best[z].area) best[z] = {f, bb, area}; }
+  for(const z in best){
+    const {f, bb} = best[z], cx = (bb[0]+bb[2])/2, cy = (bb[1]+bb[3])/2, cand = [];
+    for(let i = 1; i < 10; i++) for(let j = 1; j < 10; j++) cand.push([bb[0]+(bb[2]-bb[0])*i/10, bb[1]+(bb[3]-bb[1])*j/10]);
+    cand.sort((a, b) => Math.hypot(a[0]-cx, a[1]-cy) - Math.hypot(b[0]-cx, b[1]-cy));
+    const spot = cand.find(p => inGeom(p[0], p[1], f.geometry)); if(!spot) continue;
+    L.marker([spot[1], spot[0]], {keyboard:false, interactive:false, zIndexOffset:500,
+      icon: L.divIcon({className:"", html:'<span class="deerlab">' + esc(word) + ' ' + esc(z) + '</span>', iconSize:[0,0]})}).addTo(R.groups.deer);
+  }
+}
+function addPack(c, R, name, data){
+  const feats = (data.features || []).filter(f => f.geometry && /Polygon/.test(f.geometry.type));
+  if(name === "outline"){ if(feats[0]) R.outline = {f:feats[0], bb:bboxOf(feats[0].geometry)}; return; }
+  if(name === "crown"){
+    L.geoJSON({type:"FeatureCollection", features:feats}, {style:crownStyle, interactive:false,
+      onEachFeature(f, layer){ R.crown.push({f, layer, bb:bboxOf(f.geometry)}); }}).addTo(R.groups.crown);
+  } else if(name === "zones"){
+    const fc = {type:"FeatureCollection", features:feats};
+    L.geoJSON(fc, {interactive:false, style:{color:"#ffffff", weight:6, opacity:0.8, fill:false}}).addTo(R.groups.deer);
+    L.geoJSON(fc, {interactive:false, style:{color:"#b91c1c", weight:3, dashArray:"10 5", fill:false}}).addTo(R.groups.deer);
+    for(const f of feats) R.zones.push({f, bb:bboxOf(f.geometry)});
+    zoneLabels(R, feats, ZONE_WORD[c] || "Zone");
+  } else if(name === "reserves"){
+    const st = PROT.fn;
+    for(const f of feats){ f.properties.n = titleCase(f.properties.n); f.properties.t = f.properties.t || "First Nations reserve"; R.res.push({f, bb:bboxOf(f.geometry)}); }
+    L.geoJSON({type:"FeatureCollection", features:feats}, {interactive:false, style:{color:st.color, weight:2, fillColor:st.color, fillOpacity:st.fill}}).addTo(R.groups.fn);
+  } else {   // protected, refuges
+    const by = {};
+    for(const f of feats){ if(f.properties.n) f.properties.n = String(f.properties.n).replace(/ Of (Canada|the) /g, (m, w) => " of " + w + " ").replace(/ Of Canada$/, " of Canada"); const g = KIND_TOGGLE[f.properties.k] || "trust"; (by[g] = by[g] || []).push(f); R.prot.push({f, bb:bboxOf(f.geometry)}); }
+    for(const g in by){ const st = PROT[g];
+      L.geoJSON({type:"FeatureCollection", features:by[g]}, {interactive:false, style:{color:st.color, weight:2, fillColor:st.color, fillOpacity:st.fill, dashArray:st.dash || null}}).addTo(R.groups[g]); }
+  }
+}
+
+function loadProvince(c){
+  if(provData[c]) return Promise.resolve(true);
+  if(provBusy[c]) return provBusy[c];
+  const P = provIndex && provIndex.provinces[c];
+  if(!P) return Promise.resolve(false);
+  delete provFailed[c];
+  provBusy[c] = (async () => {
+    const R = {crown:[], prot:[], res:[], zones:[], outline:null, groups:{}};
+    for(const g in provGroups) R.groups[g] = L.layerGroup();
+    for(const name of Object.keys(P.files)) addPack(c, R, name, await provFile(c, name, P.built + "-" + P.files[name]));
+    provData[c] = R;
+    for(const g in R.groups) R.groups[g].addTo(provGroups[g]);
+    if(!provOn.includes(c)){ provOn.push(c); saveProvOn(); }
+    drawShade(); provCredits();
+    if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
+    areaAt = null;
+    provNotice(c);
+    return true;
+  })().catch(err => { provFailed[c] = true; if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho); return false; })
+    .finally(() => { delete provBusy[c]; refreshLoadBtn(); });
+  refreshLoadBtn();
+  if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
+  return provBusy[c];
+}
+function unloadProvince(c){
+  const R = provData[c]; if(!R) return;
+  for(const g in R.groups) provGroups[g].removeLayer(R.groups[g]);
+  if(provHi && R.crown.some(q => q.layer === provHi)){ provHi = null; }
+  delete provData[c];
+  provOn = provOn.filter(x => x !== c); saveProvOn();
+  drawShade(); provCredits(); refreshLoadBtn();
+  if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
+}
+
+// provinces you haven't loaded yet are shaded grey, with a button to load the one you're looking at
+function drawShade(){
+  provShade.clearLayers();
+  if(!provIndex) return;
+  for(const a of canadaAreas) if(a.c !== "ns" && provIndex.provinces[a.c] && !provData[a.c])
+    L.geoJSON(a.f, {interactive:false, style:{color:"#475569", weight:1.5, dashArray:"4 6", fillColor:"#64748b", fillOpacity:0.1}}).addTo(provShade);
+}
+const provBtn = document.getElementById("provLoad");
+function refreshLoadBtn(){
+  if(!provBtn) return;
+  const ctr = map.getCenter();
+  let c = map.getZoom() >= 5 ? provinceAt(ctr.lat, ctr.lng) : null;
+  if(!c || c === "ns" || provData[c] || !(provIndex && provIndex.provinces[c])){
+    // the spot you checked may be in a province that isn't loaded, even if the map has moved on
+    const s = statusPoint && provinceAt(statusPoint[0], statusPoint[1]);
+    c = s && s !== "ns" && !provData[s] && provIndex && provIndex.provinces[s] ? s : null;
+  }
+  if(!c){ provBtn.hidden = true; return; }
+  provBtn.hidden = false;
+  provBtn.dataset.c = c;
+  provBtn.disabled = !!provBusy[c];
+  provBtn.textContent = provBusy[c] ? "Loading " + PROV_NAMES[c] + "…" : (provFailed[c] ? "Couldn't load. Try " : "Load ") + PROV_NAMES[c] + " (" + mbText(packSize(c)) + ")";
+}
+if(provBtn) provBtn.onclick = () => { const c = provBtn.dataset.c; if(c) loadProvince(c); };
+map.on("moveend", refreshLoadBtn);
+
+// what's at a spot in a loaded province, and the status line for it (Nova Scotia keeps its own, in check() above)
+function regionAt(c, lat, lng){
+  const R = provData[c], hits = list => list.filter(a => inBox(a.bb, lat, lng) && inGeom(lng, lat, a.f.geometry));
+  return {crown:hits(R.crown)[0] || null, prot:hits(R.prot).map(a => a.f.properties), res:hits(R.res).map(a => a.f.properties)[0] || null,
+    zone:(hits(R.zones)[0] || {f:{properties:{}}}).f.properties.z || null};
+}
+var provHi = null;
+// distance to the nearest crown parcel's edge (big parcels' boxes overlap everything, so boxes alone aren't enough here)
+function nearestKm(list, lat, lng){
+  const kx = 111.32 * Math.cos(lat * Math.PI / 180), ky = 110.57;
+  const boxKm = b => Math.hypot(Math.max(b[0]-lng, 0, lng-b[2]) * kx, Math.max(b[1]-lat, 0, lat-b[3]) * ky);
+  let best = Infinity;
+  for(const q of list.map(q => [boxKm(q.bb), q]).sort((a, b) => a[0] - b[0])){
+    if(q[0] >= best) break;
+    const g = q[1].f.geometry, polys = g.type === "Polygon" ? [g.coordinates] : g.coordinates;
+    for(const p of polys) for(const r of p) for(let i = 1; i < r.length; i++){
+      const ax = (r[i-1][0]-lng) * kx, ay = (r[i-1][1]-lat) * ky, bx = (r[i][0]-lng) * kx, by = (r[i][1]-lat) * ky;
+      const dx = bx - ax, dy = by - ay, L2 = dx*dx + dy*dy, t = L2 ? Math.max(0, Math.min(1, -(ax*dx + ay*dy) / L2)) : 0;
+      const d = Math.hypot(ax + t*dx, ay + t*dy); if(d < best) best = d;
+    }
+  }
+  return best;
+}
+// a spot just off a province's outline (a beach, a spit) can still be inside one of its loaded areas
+function provinceByData(lat, lng){
+  for(const c in provData){
+    const R = provData[c];
+    if(R.outline && !inBox(R.outline.bb, lat, lng)) continue;
+    const h = regionAt(c, lat, lng);
+    if(h.crown || h.prot.length || h.res) return c;
+  }
+  return null;
+}
+function regionCheck(c, lat, lng, who){
+  const name = PROV_NAMES[c] || "this province", R = provData[c];
+  if(provHi){ provHi.setStyle(crownStyle); provHi = null; }
+  refreshLoadBtn();
+  // the province you're standing in loads by itself; others wait for a tap
+  if(!R && who === "You're" && provIndex && provIndex.provinces[c] && !provFailed[c] && !provBusy[c]) loadProvince(c);
+  if(!R){
+    if(!(provIndex && provIndex.provinces[c])) setStatus(false, who + " in " + name, "The app doesn't have crown land or protected area maps for " + name + " yet.");
+    else if(provBusy[c]) setStatus(false, who + " in " + name, "Loading " + name + "'s crown land and protected areas (" + mbText(packSize(c)) + ")…");
+    else if(provFailed[c]) setStatus(false, who + " in " + name, "Couldn't load " + name + "'s maps. Check your signal and tap the button below to try again.");
+    else setStatus(false, who + " in " + name, "Tap “Load " + name + "” below to see what the app has for it (" + mbText(packSize(c)) + ").");
+    return;
+  }
+  const h = regionAt(c, lat, lng);
+  const zone = h.zone ? " · " + (ZONE_WORD[c] || "Zone") + " " + h.zone : "";
+  const pub = h.prot.filter(x => x.k !== "priv" && x.k !== "fed");
+  if(h.crown){
+    provHi = h.crown.layer; provHi.setStyle(hiStyle);
+    setStatus(true, who + " ON crown land", name + " crown land" + (h.prot.length ? " · Inside " + names(h.prot) : "") + zone);
+  } else if(pub.length) setStatus("prot", who + " in a protected area", "Inside " + names(pub) + ". Public land with its own rules (motor vehicles, hunting, camping)." + zone);
+  else if(h.res) setStatus(false, who + " on a First Nations reserve", "Inside " + names([h.res]) + ". Not crown land." + zone);
+  else if(R.crown.length){
+    const km = nearestKm(R.crown, lat, lng);
+    const hint = km < 0.05 ? "Right at the edge of a crown parcel." : km === Infinity ? "" : "Nearest crown land about " + (km < 1 ? Math.round(km*1000) + " m" : km.toFixed(1) + " km") + " away.";
+    setStatus(false, who + " NOT on crown land", (h.prot.length ? "Inside " + names(h.prot) + ", privately protected land. " : "") + hint + zone);
+  }
+  else setStatus(false, who + " in " + name, "The app has no free crown land map for " + name + " yet" + (h.prot.length ? ". Inside " + names(h.prot) : "") + "." + zone);
+}
+// protected-area warnings for loaded provinces (added to Nova Scotia's in areaRules)
+function regionRules(lat, lng){
+  const out = [], c = provinceAt(lat, lng) || provinceByData(lat, lng);
+  if(!c || !provData[c]) return out;
+  for(const a of regionAt(c, lat, lng).prot){
+    const n = a.n || a.t, k = "area:" + c + ":" + a.k + ":" + n;
+    if(a.k === "np") out.push([k, "Inside " + n, "No hunting in national parks. Federal firearm rules apply."]);
+    else if(a.k === "nwa") out.push([k, "Inside " + n, "Hunting and trapping gear isn't allowed in national wildlife areas."]);
+    else if(a.k === "mbs") out.push([k, "Inside " + n, "No migratory bird hunting here."]);
+    else if(a.k === "pp") out.push([k, "Inside " + n, "Hunting is prohibited or restricted in provincial parks."]);
+    else if(a.k === "wr" && c === "nb") out.push([k, "Inside " + n, "Hunting isn't allowed in New Brunswick wildlife refuges."]);
+  }
+  return out;
+}
+
+// first time a province loads: what's in it, who it's from, and that it's for reference only
+function provNotice(c){
+  let seen = false; try{ seen = localStorage.getItem("provSeen_" + c) === "1"; }catch(e){}
+  if(seen || document.getElementById("provBox") || firstRun) return;
+  const P = provIndex.provinces[c], name = PROV_NAMES[c];
+  const has = Object.keys(P.files).filter(k => PROV_HAS[k]).map(k => PROV_HAS[k]);
+  const box = document.createElement("div");
+  box.id = "provBox"; box.className = "nsprd";
+  box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "provTitle");
+  box.innerHTML = '<div class="nsprdcard"><b id="provTitle">' + esc(name) + ' maps loaded</b>' +
+    '<p>For ' + esc(name) + ' the app shows ' + esc(has.join(", ").replace(/, ([^,]*)$/, " and $1")) + '.' + (P.files.crown ? '' : ' It has no free crown land map for ' + esc(name) + ' yet.') + '</p>' +
+    '<p>These maps are for reference only. They aren\u2019t legal boundaries and may be out of date. Check ' + esc(name) + '\u2019s hunting rules before you hunt.</p>' +
+    '<p class="nsprdsmall">' + (P.credits || []).filter(k => PROV_SOURCES[k]).map(k => PROV_SOURCES[k]).join(" ") + '</p>' +
+    '<div class="nsprdbtns"><button class="go">OK</button></div></div>';
+  box.querySelector(".go").onclick = () => { try{ localStorage.setItem("provSeen_" + c, "1"); }catch(e){} box.remove(); };
+  document.body.appendChild(box);
+  box.querySelector(".go").focus();
+}
+// Data sources lists only the provinces you've loaded
+function provCredits(){
+  const el = document.getElementById("provCredits"); if(!el) return;
+  const loaded = Object.keys(provData).sort();
+  el.hidden = !loaded.length;
+  el.innerHTML = loaded.map(c => '<b>' + esc(PROV_NAMES[c]) + ':</b> ' + (provIndex.provinces[c].credits || []).filter(k => PROV_SOURCES[k]).map(k => PROV_SOURCES[k]).join(" ")).join("<br>");
+}
+
+// start-up: the list of packs and Canada's outline (both kept on the phone by the app's offline cache),
+// then the provinces you've loaded before, then the street maps list
+Promise.all([
+  fetch("prov/index.json", {cache:"no-cache"}).then(r => r.json()).then(j => { if(j && j.provinces) provIndex = j; }).catch(() => {}),
+  fetch("prov/canada.geojson").then(r => r.json()).then(d => {
+    canadaAreas = (d.features || []).filter(f => f.geometry && PROV_NAMES[f.properties.c]).map(f => ({c:f.properties.c, f, bb:bboxOf(f.geometry)}));
+  }).catch(() => {})
+]).then(() => {
+  drawShade(); showSaved();
+  for(const c of provOn) loadProvince(c);
+  refreshLoadBtn();
+  if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
+});
+fetch(MAPS_HOST + "maps.json", {cache:"no-cache", credentials:"omit"}).then(r => r.json()).then(j => {
+  try{ localStorage.setItem("mapsIndex", JSON.stringify(j)); }catch(e){}
+  if(addMaps(j)){ for(const k in ARCHIVES) offlineBlob(k).then(b => { if(b) bmSaved.add(k); }); rebuildStreet(); showSaved(); }
+}).catch(() => {});
 
 // Live GPS (works without cell signal)
 let me, acc, following = true, last = null;
@@ -1826,11 +2246,11 @@ function areaRules(lat, lng){
       a.sp === "chignecto" ? "Bows only, during deer season." : "Hunting is prohibited in game sanctuaries."]);
     else if(n === "Tobeatic Wildlife Management Area") out.push([k, "Inside the Tobeatic Wildlife Management Area", "Only a one-week hunt from the third Monday in October: muzzleloader, bow or crossbow, no motors. No deer baiting."]);
   }
-  return out;
+  return out.concat(regionRules(lat, lng));
 }
 let areaAt = null;
 function areaAlerts(ll){
-  if(!protAreas.length) return;
+  if(!protAreas.length && !Object.keys(provData).length) return;
   if(areaAt && distM(areaAt, ll) < 15) return;   // only re-check after you've moved a bit
   areaAt = ll.slice();
   const keys = new Set();
@@ -1893,7 +2313,7 @@ const TOUR = [
   {el:"party", t:"Hunting party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
   {el:"aimBtn", t:"Shooting direction", d:"Set the direction you're shooting so your party sees your lane on the map. You get a warning if someone is in it, or if you walk into theirs."},
   {el:"toolsBtn", t:"Tools", d:"Today's legal shooting hours and open seasons for where you stand, and the other hunting tools."},
-  {el:"dl", t:"Offline", d:"Save the map before you head out, so it still works with no cell signal."},
+  {el:"dl", t:"Offline", d:"Pick the provinces to save before you head out, so the map still works with no cell signal."},
   {el:"gameBtn", t:"No deer?", d:"Play Oh Deer! while you wait."}
 ];
 const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); }catch(e){} };

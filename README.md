@@ -15,6 +15,18 @@ Gold districts (NovaRoc "Historic Gold Mining Areas"), gold occurrences (NS Mine
 Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through ntfy.sh. Temperature and wind: Data Source: Environment and Climate Change Canada (MSC GeoMet, HRDPS model). Ground elevation: Natural Resources Canada CDEM elevation API, Open Government Licence – Canada.
 Wind layer: wind speed, direction and gusts from Environment and Climate Change Canada's HRDPS 2.5 km model (MSC GeoMet WCS), a 7x7 grid around the view refreshed every 5 minutes and kept on the phone for offline use.
 
+## Other provinces and territories
+
+Each province gets a data pack in `prov/<code>/` (built by `tools/build-provinces.mjs` in the "Build province data" workflow; the provinces to build are listed in `tools/build-args.txt`). The app loads a pack only when you're in that province or tap "Load", keeps it on the phone, and shows that province's sources and a "reference only" notice the first time. Nova Scotia's own layers above are unchanged.
+
+- Province and territory outlines (`prov/canada.geojson`, and a finer one in each pack): adapted from Statistics Canada, 2021 Census Cartographic Boundary Files, Statistics Canada Open Licence. This does not constitute an endorsement by Statistics Canada of this product.
+- Protected and conserved areas: Canadian Protected and Conserved Areas Database (CPCAD), Environment and Climate Change Canada, Open Government Licence – Canada. Planning boundaries, not legal ones.
+- First Nations reserves and other Indigenous lands: Canada Lands Survey System administrative boundaries, Natural Resources Canada, Open Government Licence – Canada.
+- New Brunswick crown land, wildlife management zones, wildlife refuges and wildlife management areas: Province of New Brunswick open data (GeoNB), Open Government Licence – New Brunswick.
+- Prince Edward Island: outline, protected areas and reserves only. PEI's own wildlife management areas and public land come from GeoLinc, whose terms don't allow reuse, so they're left out.
+
+Street maps for other provinces are cut from the Protomaps daily planet build (© OpenStreetMap contributors, ODbL) by the "Deploy province street maps" workflow (`tools/build-maps.sh`, provinces in `tools/maps-args.txt`) and served from a second free Cloudflare worker, `ns-hunting-maps` (`maps-site/`), listed in its `maps.json`.
+
 Topo map: Natural Resources Canada Toporama (CanVec), Open Government Licence – Canada.
 
 Satellite: Esri World Imagery. Set `ESRI_KEY` in index.html to an ArcGIS Location Platform API key (free account; its free tier allows commercial apps, pay-as-you-go stays off so it can't bill; restrict the key to the app's address). Without a key the app falls back to Esri's public tiles, which are for non-commercial use only.
