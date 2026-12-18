@@ -126,11 +126,11 @@ jobs:
             echo "-- $l: $(grep -o '<Title>[^<]*</Title>' cap.xml | sed -n 2p) $(grep -o '<Dimension name="time"[^>]*>[^<]*' cap.xml | head -1)"
           done
           echo "== WCS output formats for pressure, precipitation, cloud (and wind, which works) =="
-          for l in HRDPS.CONTINENTAL_PN HRDPS.CONTINENTAL_PR HRDPS.CONTINENTAL_NT HRDPS.CONTINENTAL_WSPD; do
+          for l in HRDPS.CONTINENTAL_PN HRDPS.CONTINENTAL_P0 HRDPS.CONTINENTAL_PS HRDPS.CONTINENTAL_PRMSL HRDPS.CONTINENTAL_MSL HRDPS.CONTINENTAL_PR HRDPS.CONTINENTAL_NT; do
             curl -sS -m 60 "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=DescribeCoverage&COVERAGEID=$l" -o dc.xml || true
-            echo "-- $l: $(grep -oE '<[a-z0-9:]*(nativeFormat|formatSupported|uom|swe:uom)[^>]*>[^<]*|uom code=\"[^\"]*\"|<gmlcov:rangeType>.{0,300}' dc.xml | head -8 | tr '\n' ' ')"
+            echo "-- $l: $(grep -oE '<[a-z0-9:]*(nativeFormat|formatSupported|uom|swe:uom)[^>]*>[^<]*|uom code=\"[^\"]*\"|<gmlcov:rangeType>.{0,300}' dc.xml | head -8 | tr '\n' ' ') $(grep -oE 'CoverageId>[^<]*|ExceptionText>[^<]{0,120}' dc.xml | head -2 | tr '\n' ' ')"
           done
-          curl -sS -m 60 "https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCapabilities&SECTIONS=ServiceMetadata" | grep -oE '<wcs:formatSupported>[^<]*' | sort -u | tr '\n' ' ' || true; echo
+          echo "-- pressure coverages offered: $(curl -sS -m 120 'https://geo.weather.gc.ca/geomet?SERVICE=WCS&VERSION=2.0.1&REQUEST=GetCapabilities' | grep -oE 'CoverageId>HRDPS\.CONTINENTAL_[A-Z0-9_]*' | sed 's/CoverageId>HRDPS.CONTINENTAL_//' | sort -u | tr '\n' ' ')"
           echo "== New fields and radar through the worker =="
           for f in PN PR NT TT; do
             curl -sS -m 60 -o f.txt -w "$f: HTTP %{http_code}\n" -H 'Origin: https://ns-crown-land.nscl-f057734a.workers.dev' "${{ steps.deploy.outputs.url }}/wx?f=$f&s=43.3500&w=-66.4500&n=47.0500&e=-59.6500&nx=68&ny=37" || true
