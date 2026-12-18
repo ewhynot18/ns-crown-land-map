@@ -130,17 +130,18 @@ if(!survey){
 }
 function provinceOf(g){ const [x, y] = samplePoint(g); return Object.keys(outline).find(c => pointIn(x, y, outline[c])); }
 
-// CPCAD kinds, as the app groups them
+// CPCAD kinds, as the app groups them:
+// np national park, nwa national wildlife area, mbs migratory bird sanctuary (federal rules the app can state),
+// pp provincial/territorial park, gov other government-held protected land, priv private or charity land, fed other federal land
 function cpcadKind(a){
-  const t = (a.TYPE_E || "").toLowerCase(), o = a.OWNER_TYPE;
+  const t = (a.TYPE_E || "").toLowerCase(), o = +a.OWNER_TYPE;
   if(/national park/.test(t)) return "np";
   if(/national wildlife area/.test(t)) return "nwa";
   if(/migratory bird/.test(t)) return "mbs";
-  if(/national marine|marine conservation/.test(t)) return "marine";
-  if(/ecological reserve|nature reserve|wilderness/.test(t) && o === 2) return "er";
-  if(/park/.test(t) && o === 2) return "pp";
-  if(a.PA_OECM_DF === 2 || a.PA_OECM_DF === 4) return "oecm";
-  return "other";
+  if(/provincial park|territorial park/.test(t)) return "pp";
+  if(o === 1) return "fed";
+  if(o === 2 || o === 3) return "gov";
+  return "priv";
 }
 
 const credits = {nb:["nb", "cpcad", "clss", "statcan"], pe:["cpcad", "clss", "statcan"]};
@@ -190,9 +191,10 @@ for(const c of want){
     const ref = [];
     for(const L of svc.layers || []){
       const r = await query(SRC.nbRefuge + "/" + L.id, {offset:0.00003});
-      if(r.feats[0]) console.log("  refuge fields", JSON.stringify(r.feats[0].properties).slice(0, 300));
+      const cls = {}; for(const f of r.feats) cls[f.properties.W_CLASS] = (cls[f.properties.W_CLASS] || 0) + 1; console.log("  refuge classes", JSON.stringify(cls));
       for(const f of r.feats){ const a = f.properties; const n = a.NAME || a.Name || a.REFUGE_NAME || a.REFUGENAME || a.NAME_E || "";
-        ref.push({type:"Feature", properties:{k:"wr", t:L.name || "Wildlife refuge", n}, geometry:f.geometry}); }
+        const wma = /WMA/i.test(a.W_CLASS || "");
+        ref.push({type:"Feature", properties:{k:wma ? "wma" : "wr", t:wma ? "Wildlife management area" : "Wildlife refuge", n}, geometry:f.geometry}); }
     }
     if(!survey && ref.length) files.refuges = shape(writeTmp("nb-ref", ref), dir + "/refuges.geojson");
   }
