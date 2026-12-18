@@ -119,13 +119,14 @@ const today = new Date().toISOString().slice(0, 10);
 
 // 1. Province and territory outlines (Statistics Canada cartographic boundaries)
 console.log("Outlines");
-const outl = (await query(SRC.statcan, {fields:"PRUID,PRENAME", offset:0.002, page:20})).feats;
+const outl = (await query(SRC.statcan, {fields:"PRUID,PRENAME", offset:0.0005, page:4})).feats;
 const outline = {};
 for(const f of outl){ const c = Object.keys(PROVINCES).find(k => PROVINCES[k].pr === +f.properties.PRUID); if(c) outline[c] = f.geometry; }
 if(!survey){
   const f = writeTmp("canada", outl.map(f => { const c = Object.keys(PROVINCES).find(k => PROVINCES[k].pr === +f.properties.PRUID); return {type:"Feature", properties:{c, n:PROVINCES[c].n}, geometry:f.geometry}; }));
-  // small islands dropped; this is only for knowing which province you're looking at
-  shape(f, OUT + "/canada.geojson", {interval:400, extra:["-filter-islands", "min-area=4km2", "remove-empty"]});
+  // coarse (about 1.5 km), small islands dropped: for shading provinces not loaded yet and knowing roughly where you are.
+  // Each pack also has its own finer outline (about 150 m) for deciding which side of a border a spot is on.
+  shape(f, OUT + "/canada.geojson", {interval:1500, extra:["-filter-islands", "min-area=40km2", "remove-empty"]});
   console.log("  canada.geojson", fs.statSync(OUT + "/canada.geojson").size);
 }
 function provinceOf(g){ const [x, y] = samplePoint(g); return Object.keys(outline).find(c => pointIn(x, y, outline[c])); }
@@ -151,6 +152,7 @@ for(const c of want){
   console.log("== " + P.n);
   const dir = path.join(OUT, c); fs.mkdirSync(dir, {recursive:true});
   const files = {};
+  if(!survey) files.outline = shape(writeTmp(c + "-outline", [{type:"Feature", properties:{c}, geometry:outline[c]}]), dir + "/outline.geojson", {interval:150, extra:["-filter-islands", "min-area=0.5km2", "remove-empty"]});
   const bb = bboxOf([{geometry:outline[c]}]).map((v, i) => +(v + (i < 2 ? -0.05 : 0.05)).toFixed(3));
 
   // protected and conserved areas (national database, all governments)
@@ -158,7 +160,7 @@ for(const c of want){
     const {feats} = await query(SRC.cpcad, {where:"LOC=" + P.loc + " AND BIOME='T'", fields:"NAME_E,TYPE_E,OWNER_TYPE,PA_OECM_DF,MGMT_E", offset:0.00005, page:200});
     const kinds = {};
     const out = feats.map(f => { const a = f.properties, k = cpcadKind(a); kinds[k] = (kinds[k] || 0) + 1;
-      return {type:"Feature", properties:{k, t:a.TYPE_E || "", n:a.NAME_E || "", m:a.MGMT_E || ""}, geometry:f.geometry}; });
+      return {type:"Feature", properties:{k, t:a.TYPE_E || "", n:a.NAME_E || ""}, geometry:f.geometry}; });
     console.log("  kinds", JSON.stringify(kinds));
     const types = {}; for(const f of feats) types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] = (types[f.properties.TYPE_E + " / owner " + f.properties.OWNER_TYPE] || 0) + 1;
     console.log("  types", JSON.stringify(types));

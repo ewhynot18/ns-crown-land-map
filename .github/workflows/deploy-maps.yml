@@ -29,15 +29,14 @@ jobs:
         with:
           node-version: 22
 
-      - name: Get the pmtiles tool (official Protomaps release, checksum-verified)
+      - name: Get the pmtiles tool (official Protomaps release, pinned digest)
         run: |
           set -euo pipefail
           base="https://github.com/protomaps/go-pmtiles/releases/download/v${PMTILES_VERSION}"
           f="go-pmtiles_${PMTILES_VERSION}_Linux_x86_64.tar.gz"
           curl -fsSLO "$base/$f"
-          curl -fsSL "$base/checksums.txt" -o checksums.txt
-          grep " $f\$" checksums.txt | sha256sum -c -
-          sha256sum "$f"
+          # digest GitHub shows for this release asset
+          echo "3ed7dbf4ec2e6dfe5e25b6f70d1ffc932729f93c86db353bf514dd71010a312f  $f" | sha256sum -c -
           tar xzf "$f" pmtiles
           ./pmtiles version
 
