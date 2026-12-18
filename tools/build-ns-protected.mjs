@@ -11,6 +11,18 @@ import fs from "node:fs";
 import {execFileSync} from "node:child_process";
 
 const survey = process.argv[2] === "survey";
+// survey of the Nova Scotia Topographic Database designated areas (OGL-NS): which kinds of area it holds
+if(survey){
+  const d = await getJson("https://data.novascotia.ca/api/geospatial/ty4r-gcnk?method=export&format=GeoJSON");
+  const fs0 = d.features || [];
+  console.log("NSTDB designated areas:", fs0.length, JSON.stringify(fs0[0]?.properties || {}).slice(0, 800));
+  const vals = {};
+  for(const f of fs0) for(const [k, v] of Object.entries(f.properties || {})){ (vals[k] = vals[k] || {}); const x = String(v ?? "").slice(0, 80); vals[k][x] = (vals[k][x] || 0) + 1; }
+  for(const k in vals){ const n = Object.keys(vals[k]).length; console.log("  " + k + " (" + n + " values)", n <= 80 ? JSON.stringify(vals[k]) : ""); }
+  for(const u of [SRC.clss, SRC.cpcad]) try{ await getJson(u + "?f=json", 2); console.log("  reachable", u); }catch(e){ console.log("  NOT reachable", e.message); }
+  const geo = {}; for(const f of fs0){ const t = f.geometry?.type || "none"; geo[t] = (geo[t] || 0) + 1; } console.log("  geometry", JSON.stringify(geo));
+  process.exit(0);
+}
 const TMP = "/tmp/nsprot"; fs.mkdirSync(TMP, {recursive:true});
 const SRC = {
   nsPas: "https://data.novascotia.ca/api/geospatial/ticv-5du5?method=export&format=GeoJSON",
@@ -71,8 +83,7 @@ console.log("NS Protected Areas System");
 const pas = await getJson(SRC.nsPas);
 const pasF = (pas.features || []).filter(polyOnly);
 console.log("  features:", pasF.length, " fields:", JSON.stringify(pasF[0]?.properties || {}).slice(0, 600));
-const nameKey = Object.keys(pasF[0]?.properties || {}).find(k => /^(name|site_?name|pa_?name|area_?name|name_?e(ng)?)$/i.test(k)) ||
-  Object.keys(pasF[0]?.properties || {}).find(k => /name/i.test(k) && !/type|desig|class|own/i.test(k));
+const nameKey = "pro_name";
 console.log("  name field:", nameKey);
 const kinds = {}, unknown = {};
 const values = p => Object.entries(p).filter(([k]) => k !== nameKey).map(([, v]) => String(v ?? "")).join(" | ");
