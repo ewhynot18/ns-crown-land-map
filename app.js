@@ -1,4 +1,4 @@
-// NS Hunting: the map app (kept out of index.html so the page can forbid inline scripts).
+// Sunstone: the map app (kept out of index.html so the page can forbid inline scripts).
 {
 // First open: a skippable tour, then the disclaimer, once only (see the end of this file).
 // Checked before anything else runs, since startup saves some settings. Anyone who has used the app before is treated as having seen it, so they aren't sent through it again.
@@ -2491,7 +2491,7 @@ showAimBtn();
   try{ dismissed = Date.now() - (+localStorage.getItem("installSnooze") || 0) < 3 * 86400000; localStorage.removeItem("installDismissed"); }catch(e){}
   const hide = (snooze) => { box.hidden = true; if(snooze){ try{ localStorage.setItem("installSnooze", String(Date.now())); }catch(e){} } };
   const iosSteps = () => { txt.innerHTML = "<b>Two taps</b>Tap Share in the toolbar, then “Add to Home Screen”."; go.hidden = true; };
-  const showBanner = () => { txt.innerHTML = "<b>NS Hunting app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
+  const showBanner = () => { txt.innerHTML = "<b>Sunstone app</b>Add it to your home screen"; go.hidden = false; box.hidden = false;
     go.onclick = prompted ? async () => { prompted.prompt(); const r = await prompted.userChoice.catch(() => null); if(r && r.outcome === "accepted") hide(false); } : iosSteps; };
   const addLink = document.getElementById("addHome");
   if(standalone()){ if(addLink) addLink.hidden = true; }
@@ -2712,7 +2712,7 @@ function place(){
 function render(){
   const list = steps(), s = list[step];
   if(step < 0){
-    card.innerHTML = '<b id="tourTitle">Welcome to NS Hunting</b><p>Want a quick look around? It takes about a minute.</p>' +
+    card.innerHTML = '<b id="tourTitle">Welcome to Sunstone</b><p>Want a quick look around? It takes about a minute.</p>' +
       '<div class="tourbtns"><button class="linkbtn tskip">Skip the tour</button><button class="go tnext">Show me around</button></div>';
   } else {
     card.innerHTML = '<small class="tourstep">' + (step + 1) + ' of ' + list.length + '</small><b id="tourTitle">' + s.t + '</b><p>' + s.d + '</p>' +
@@ -2750,7 +2750,7 @@ function showDisclaimer(){
   const d = document.createElement("div");
   d.className = "nsprd"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "discTitle");
   d.innerHTML = '<div class="nsprdcard"><b id="discTitle">Before you head out</b>' +
-    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules. It\u2019s free and comes with no guarantee. Party spots and shooting arcs can be late or missing, so always identify your target and what\u2019s beyond it.</p>' +
+    '<p>Sunstone is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules. It\u2019s free and comes with no guarantee. Party spots and shooting arcs can be late or missing, so always identify your target and what\u2019s beyond it.</p>' +
     '<b class="discsub">Property lines</b>' + NSPRD_TEXT +
     '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca. As an Amazon Associate I earn from qualifying purchases. More under Layers \u203a Legend \u203a Data sources.</p>' +
     '<div class="nsprdbtns"><button class="no">Continue without property lines</button><button class="go">I agree</button></div></div>';

@@ -1,4 +1,4 @@
-// NS Hunting: extra hunting tools, kept out of app.js (which it reads through the NSH object app.js leaves behind).
+// Sunstone: extra hunting tools, kept out of app.js (which it reads through the NSH object app.js leaves behind).
 //   Legal shooting hours and today's open seasons (Nova Scotia), with a harvest-report reminder after a deer-down marker.
 //   Measure (distance and area), Where am I (emergency card) and party check-in times, tracks and GPX.
 // Everything here works on the phone with no signal unless it says otherwise.
@@ -544,7 +544,7 @@ setInterval(() => { if(rec) recDraw(); }, 30000);
 const xesc = t => String(t).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&apos;"}[c]));
 const iso = t => new Date(t).toISOString();
 function gpx(tracks, wpts){
-  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="NS Hunting" xmlns="http://www.topografix.com/GPX/1/1">\n';
+  let x = '<?xml version="1.0" encoding="UTF-8"?>\n<gpx version="1.1" creator="Sunstone" xmlns="http://www.topografix.com/GPX/1/1">\n';
   for(const w of wpts) x += '<wpt lat="' + (+w.lat).toFixed(6) + '" lon="' + (+w.lng).toFixed(6) + '"><name>' + xesc(w.name) + '</name>' +
     (KIND[w.icon] ? '<type>' + xesc(KIND[w.icon]) + '</type>' : '') + '</wpt>\n';
   for(const t of tracks){
@@ -626,7 +626,7 @@ function openTracks(msg){
   q("#shClose").onclick = closeSheet;
   q("#trRec").onclick = recStart;
   q("#trImp").onclick = pickGPX;
-  q("#trAll").onclick = () => saveFile("ns-hunting-" + new Date().toISOString().slice(0, 10) + ".gpx", gpx(trLoad(), NSH.markers));
+  q("#trAll").onclick = () => saveFile("sunstone-" + new Date().toISOString().slice(0, 10) + ".gpx", gpx(trLoad(), NSH.markers));
   sheet.querySelectorAll(".trl li").forEach(li => li.querySelectorAll("[data-a]").forEach(b => b.onclick = () => {
     const all = trLoad(), t = all.find(x => x.id === li.dataset.id); if(!t) return;
     const a = b.dataset.a;

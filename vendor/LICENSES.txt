@@ -1,4 +1,4 @@
-Third-party software bundled with NS Hunting
+Third-party software bundled with Sunstone
 ============================================
 
 vendor/leaflet.js and leaflet.css: Leaflet 1.9.4
