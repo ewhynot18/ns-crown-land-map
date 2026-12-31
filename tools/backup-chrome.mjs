@@ -47,16 +47,16 @@ await check("code shown", `document.getElementById("bkCode").textContent`, code)
 await check("says saved", `/^Saved /.test(document.getElementById("bkState").textContent)`, true);
 await shot("2-code-made");
 let rows = await dump(); const sealed = JSON.stringify(rows);
-await check("server holds one backup, sealed", JSON.stringify([rows.length, [code, code && code.slice(4), A, B, "Testy", "Camp crew", "Secret"].some(x => sealed.includes(x))]), JSON.stringify([1, false]));
+await check("server holds one backup, sealed", JSON.stringify([rows.length, [code, code && code.slice(4), A, B, "Testy", "Camp crew", "Secret"].some(x => sealed.includes(x))]), [1, false]);
 
 console.log("--- a change saves by itself");
 const before = rows[0].b;
 await ev(`(() => { const l = JSON.parse(localStorage.getItem("partyRecent")); l[0].last = 9999; localStorage.setItem("partyRecent", JSON.stringify(l)); })()`);
 await sleep(22000);
-await check("just using a party doesn't write again", JSON.stringify((await dump())[0].b === before), "true");
+await check("just using a party doesn't write again", JSON.stringify((await dump())[0].b === before), true);
 await ev(`(() => { const l = JSON.parse(localStorage.getItem("partyRecent")); l[1].name = "Renamed gang"; localStorage.setItem("partyRecent", JSON.stringify(l)); })()`);
 await sleep(22000);
-await check("a renamed party does", JSON.stringify((await dump())[0].b !== before), "true");
+await check("a renamed party does", JSON.stringify((await dump())[0].b !== before), true);
 
 console.log("--- the app is removed and added again: restore from the first screen");
 await phone({});
@@ -64,7 +64,7 @@ await check("first screen offers it", shown(".modesask .haveCode"), true);
 await shot("3-first-screen");
 typed = code.toLowerCase().replace(/-/g, " "); asked.length = 0;
 await click(".modesask .haveCode"); await sleep(8000);
-await check("asked for the code, then to confirm", JSON.stringify([asked.length, /2 parties/.test(asked[1] || "")]), JSON.stringify([2, true]));
+await check("asked for the code, then to confirm", JSON.stringify([asked.length, /2 parties/.test(asked[1] || "")]), [2, true]);
 await check("activities back", `localStorage.getItem("modes")`, '["hunt","paddle"]');
 await check("map style back", `localStorage.getItem("base")`, "2");
 await check("name and icon back, not in a party", `(() => { const p = JSON.parse(localStorage.getItem("party")); return [p.name, p.av, p.spread, p.share, p.code, p.id === "oldphone"]; })()`, ["Testy", 2, 20, false, "", false]);
@@ -90,7 +90,7 @@ console.log("--- turn off and delete");
 await openBackup();
 await click("#bkOff"); await click("#bkOff"); await sleep(2500);
 await check("gone from the phone", `localStorage.getItem("backupCode")`, null);
-await check("gone from the server", JSON.stringify((await dump()).length), "0");
+await check("gone from the server", JSON.stringify((await dump()).length), 0);
 await check("panel back to the start", shown("#bkMake"), true);
 if(errors.length){ failed++; console.log("FAIL page errors:\n" + errors.join("\n")); }
 console.log(failed ? failed + " check(s) failed" : "All checks passed");
