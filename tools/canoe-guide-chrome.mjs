@@ -22,7 +22,7 @@ const box = `document.querySelector('#layers input[data-k="guide"]')`;
 const shot = async name => { const s = await send("Page.captureScreenshot", {format: "png"}); fs.writeFileSync(name, Buffer.from(s.result.data, "base64")); };
 await send("Runtime.enable"); await send("Page.enable");
 await send("Page.navigate", {url: APP}); await sleep(3000);
-await ev(`localStorage.setItem("welcomeDone", "1"); localStorage.setItem("nsprdOk", "1")`);
+await ev(`localStorage.setItem("welcomeDone", "1"); localStorage.setItem("modes", JSON.stringify(["hunt"])); localStorage.setItem("nsprdOk", "1")`);
 await send("Page.reload", {}); await sleep(12000);
 check(await ev(`${SHAPES} === 0 && !${box}.checked`), "off until ticked");
 await ev(`${box}.click()`); await sleep(1500);

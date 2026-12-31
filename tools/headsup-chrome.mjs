@@ -20,7 +20,7 @@ await send("Browser.grantPermissions", {origin: new URL(APP).origin, permissions
 await send("Emulation.setGeolocationOverride", {latitude: +LAT, longitude: +LNG, accuracy: 15});
 // skip the first-run tour and disclaimer, as a returning user would
 await send("Page.navigate", {url: APP}); await sleep(3000);
-await ev(`localStorage.setItem("welcomeDone", "1")`);
+await ev(`localStorage.setItem("welcomeDone", "1"); localStorage.setItem("modes", JSON.stringify(["hunt"]))`);
 await send("Page.reload", {}); await sleep(15000);
 console.log("cache version:", await ev(`caches.keys().then(k => k.join(","))`));
 console.log("GPS spot in app:", await ev(`JSON.stringify(NSH.last)`));

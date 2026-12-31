@@ -19,7 +19,7 @@ const send = (method, params = {}) => new Promise(r => { const id = ++n; waits[i
 const ev = async js => { const r = await send("Runtime.evaluate", {expression: js, awaitPromise: true, returnByValue: true}); return r.result && (r.result.exceptionDetails ? "threw " + JSON.stringify(r.result.exceptionDetails).slice(0, 300) : r.result.result.value); };
 await send("Runtime.enable"); await send("Page.enable");
 await send("Page.navigate", {url: APP}); await sleep(3000);
-await ev(`localStorage.setItem("welcomeDone", "1"); localStorage.setItem("offlineSet", '["ns","pe"]')`);
+await ev(`localStorage.setItem("welcomeDone", "1"); localStorage.setItem("modes", JSON.stringify(["hunt"])); localStorage.setItem("offlineSet", '["ns","pe"]')`);
 await send("Page.reload", {}); await sleep(12000);
 console.log("cache version:", await ev(`caches.keys().then(k => k.join(","))`));
 const rows = `[...document.querySelectorAll('#sheet small[data-st]')].filter(s => /ns|pe/.test(s.dataset.st)).map(s => s.dataset.st + ": " + s.textContent).join(" | ") + " || " + ((document.getElementById('offMsg')||{}).textContent || "")`;
