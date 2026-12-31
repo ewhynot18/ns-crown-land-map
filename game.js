@@ -1188,22 +1188,57 @@ function highScores(){
   $("gBack").onclick = menu;
 }
 
-// ---------- hunting gear (affiliate links: no ad code runs in the app, it's just links) ----------
+// ---------- gear shop (affiliate links: no ad code runs in the app, it's just links) ----------
 const AMAZON_TAG = "nshuntingapp-20";   // Amazon.ca Associates tracking ID (e.g. "yourname-20"); links still work without one
-const GEAR = [
-  ["🦺", "Blaze orange", "blaze orange hunting vest", "Vests and hats for the required orange"],
-  ["📷", "Trail cameras", "trail camera cellular", "See what's using your bait pile or trail"],
-  ["🔭", "Binoculars", "hunting binoculars 10x42", "Glass the field edges at first light"],
-  ["📏", "Rangefinders", "hunting rangefinder", "Know the real distance before the shot"],
-  ["🦌", "Deer calls", "deer grunt call", "Grunt tubes, bleats and rattle bags"],
-  ["🧴", "Scent control", "scent eliminator spray hunting", "Sprays and soaps to stay downwind of notice"],
-  ["🔥", "Hand warmers", "hand warmers", "For long cold sits in the stand"],
-  ["🪢", "Tree stand harness", "tree stand safety harness", "Full-body harnesses and lifelines"],
-  ["🔦", "Headlamps", "headlamp rechargeable", "For the walk in before dawn and out after dark"],
-  ["🔪", "Field dressing", "field dressing kit hunting", "Knives, gloves and gutting kits"],
-  ["🎒", "Packs & game bags", "hunting backpack game bags", "Getting your deer out of the woods"],
-  ["🧦", "Wool socks", "merino wool socks", "Warm feet for a full day out"]
-];
+// one list per activity; the shop shows the ticked ones, and an item two of them share is listed once
+const GEAR = {
+  hunt: [
+    ["🦺", "Blaze orange", "blaze orange hunting vest", "Vests and hats for the required orange"],
+    ["📷", "Trail cameras", "trail camera cellular", "See what's using your bait pile or trail"],
+    ["🔭", "Binoculars", "hunting binoculars 10x42", "Glass the field edges at first light"],
+    ["📏", "Rangefinders", "hunting rangefinder", "Know the real distance before the shot"],
+    ["🦌", "Deer calls", "deer grunt call", "Grunt tubes, bleats and rattle bags"],
+    ["🧴", "Scent control", "scent eliminator spray hunting", "Sprays and soaps to stay downwind of notice"],
+    ["🔥", "Hand warmers", "hand warmers", "For long cold sits in the stand"],
+    ["🪢", "Tree stand harness", "tree stand safety harness", "Full-body harnesses and lifelines"],
+    ["🔦", "Headlamps", "headlamp rechargeable", "For the walk in before dawn and out after dark"],
+    ["🔪", "Field dressing", "field dressing kit hunting", "Knives, gloves and gutting kits"],
+    ["🎒", "Packs & game bags", "hunting backpack game bags", "Getting your deer out of the woods"],
+    ["🧦", "Wool socks", "merino wool socks", "Warm feet for a full day out"]
+  ],
+  paddle: [
+    ["🦺", "Paddling life jackets", "paddling life jacket PFD Transport Canada approved", "Check for the Transport Canada approval label"],
+    ["🛶", "Canoe paddles", "canoe paddle", "A main paddle and a spare"],
+    ["🛍️", "Dry bags", "dry bag waterproof", "Keep the sleeping bag and lunch dry"],
+    ["🪢", "Throw bags", "rescue throw bag floating rope", "Floating line to reach someone in the water"],
+    ["📣", "Boat safety kit", "canoe safety kit bailer whistle heaving line", "Bailer, whistle and line"],
+    ["💪", "Portage yoke pads", "canoe portage yoke pads", "Easier on the shoulders between lakes"],
+    ["🎣", "Rods and reels", "spinning rod and reel combo", "For fishing from the canoe"],
+    ["🐟", "Trout lures", "trout lures kit", "Spinners and spoons"],
+    ["⛺", "Tents", "backpacking tent", "For the campsite at the end of the day"]
+  ],
+  hike: [
+    ["🥾", "Hiking boots", "waterproof hiking boots", "Dry feet on wet trails"],
+    ["🎒", "Day packs", "hiking daypack", "Room for water, layers and food"],
+    ["🥢", "Trekking poles", "trekking poles", "Steadier on slopes and crossings"],
+    ["💧", "Water filters", "backpacking water filter", "For longer trips"],
+    ["🩹", "First aid kits", "hiking first aid kit", "Small enough to always carry"],
+    ["🐜", "Tick kit", "icaridin insect repellent tick remover", "Repellent and a tick remover"],
+    ["🔦", "Headlamps", "headlamp rechargeable", "In case you're out after dark"],
+    ["🧦", "Wool socks", "merino wool socks", "Warm feet for a full day out"],
+    ["⛺", "Tents", "backpacking tent", "For overnight hikes"]
+  ],
+  sail: [
+    ["🦺", "Sailing life jackets", "inflatable sailing life jacket Transport Canada approved", "Check for the Transport Canada approval label"],
+    ["🧥", "Foul weather gear", "waterproof sailing jacket", "Spray and rain"],
+    ["🧤", "Sailing gloves", "sailing gloves", "Save your hands on the lines"],
+    ["👟", "Deck shoes", "sailing deck shoes non slip", "Grip on a wet deck"],
+    ["📻", "Marine VHF radios", "handheld marine VHF radio", "Using one takes an operator's certificate"],
+    ["📯", "Signal horns", "marine air horn", "To be heard in fog"],
+    ["🧭", "Compasses", "hand bearing compass marine", "Bearings without a phone"],
+    ["🛍️", "Dry bags", "dry bag waterproof", "Keep spare clothes dry"]
+  ]
+};
 const gearUrl = q => "https://www.amazon.ca/s?k=" + encodeURIComponent(q) + (AMAZON_TAG ? "&tag=" + encodeURIComponent(AMAZON_TAG) : "");
 // The shop is part of the map app, not the game: it opens in the app's normal panel, in the app's normal style.
 function gear(){
@@ -1211,11 +1246,16 @@ function gear(){
   const sh = document.getElementById("sheet");
   if(!sh) return;
   sh.dataset.mode = "gear";
-  sh.innerHTML = '<h2>Hunting gear <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+  const mine = Modes.ALL.filter(m => Modes.has(m.k)), listed = new Set();
+  const row = g => '<li><span class="gicon" aria-hidden="true">' + g[0] + '</span><span class="nm">' + esc(g[1]) +
+    '<small>' + esc(g[3]) + '</small></span><a class="gshop" href="' + esc(gearUrl(g[2])) + '" target="_blank" rel="noopener sponsored">Shop</a></li>';
+  const sections = mine.map(m => {
+    const items = GEAR[m.k].filter(g => !listed.has(g[2])); items.forEach(g => listed.add(g[2]));
+    return (mine.length > 1 ? '<h3 class="psub">' + m.n + '</h3>' : '') + '<ul class="plist">' + items.map(row).join("") + '</ul>';
+  }).join("");
+  sh.innerHTML = '<h2>' + (mine.length > 1 ? "Gear" : mine[0].n + " gear") + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
     '<p class="note">Opens Amazon.ca in your browser. Check that an item ships from Canada before you buy.</p>' +
-    '<ul class="plist">' + GEAR.map(g => '<li><span class="gicon" aria-hidden="true">' + g[0] + '</span><span class="nm">' + esc(g[1]) +
-      '<small>' + esc(g[3]) + '</small></span><a class="gshop" href="' + esc(gearUrl(g[2])) + '" target="_blank" rel="noopener sponsored">Shop</a></li>').join("") + '</ul>' +
-    (AMAZON_TAG ? '<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>' : '');
+    (AMAZON_TAG ? '<p class="note">As an Amazon Associate I earn from qualifying purchases.</p>' : '') + sections;
   sh.hidden = false;
   sh.querySelector("#shClose").onclick = () => { if(typeof closeSheet === "function") closeSheet(); else { sh.hidden = true; sh.dataset.mode = ""; } };
 }
@@ -1233,7 +1273,7 @@ function menu(){
     <button class="gb" id="gParty">${inParty ? "Play with the party" : "Play with the party (join one first)"}</button>
     <button class="gb alt" id="gHi">Trophy wall</button>
     <p class="sub" style="margin-top:12px">Party play: one hunter, everyone else is a deer. Drop in or out any time — the best deer each round becomes the next hunter.</p>
-    <div class="gm-shop"><span>Not part of the game</span><button id="gGear">🛒 Shop real hunting gear</button></div>`);
+    <div class="gm-shop"><span>Not part of the game</span><button id="gGear">🛒 Shop real gear</button></div>`);
   $("gSolo").onclick = () => soloStart(1);
   if(run) $("gCont").onclick = () => soloStart(run.level, run);
   $("gParty").onclick = () => inParty ? mpEnter() : (closeGame(), document.getElementById("party").click());
@@ -1408,7 +1448,7 @@ juke.addEventListener("pointerdown", ev => {
 setInterval(() => { if(mode === "deer" && !juke.hidden) jukeLabel(); }, 300);
 
 function onGame(m){
-  if(!m || !m.g || !m.id) return;
+  if(!m || !m.g || !m.id || !Modes.hunt()) return;
   gLog.push([Date.now(), m.g, m.t]); if(gLog.length > 50) gLog.shift();
   if(Date.now() - (m.t || 0) > TOO_OLD) return;   // stale catch-up from the relay
   const n = String(m.n || "Someone").slice(0, 16);
@@ -1489,7 +1529,11 @@ function closeGame(){
 }
 $("gmX").onclick = closeGame;
 addEventListener("resize", () => { if(!root.hidden) resize(); });
-document.getElementById("gameBtn").onclick = openGame;
+// the game sits under Hunting in Tools; the gear shop is there for everyone
+if(window.NSHunt && NSHunt.addTool){
+  NSHunt.addTool({id:"ohdeer", hunt:true, ic:"🦌", t:"Oh Deer! (game)", d:"For when the real ones won't show up", run:openGame});
+  NSHunt.addTool({id:"gear", ic:"🛒", t:"Gear shop", d:"Gear for what you do, on Amazon.ca", run:gear});
+}
 if(typeof party !== "undefined" && party.game) party.game.hook(onGame);
 addEventListener("pagehide", () => { if(mp.inLobby) mpBye(); });
 window.ohDeer = {open: openGame, close: closeGame, _state: () => ({mode, sim, mp, log: gLog}), _solo: soloStart};   // handy for testing

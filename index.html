@@ -125,6 +125,14 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
 .windscale i{display:inline-block;width:14px;height:8px;border-radius:2px}
 .lgpin{width:28px;text-align:center;font-size:16px;flex:none}
 .layers .grp{font-size:12px;color:var(--no);padding:6px 10px 0}
+body.nohunt .huntonly,body.nohunt #aimBtn,body.nowater .wateronly{display:none!important}
+.modesrow{display:flex;align-items:center;justify-content:space-between;gap:10px;width:calc(100% - 20px);margin:4px 10px 6px;box-shadow:none;border:1px solid #d5dbdf;background:#fff;text-align:left}
+.modesrow .go{color:#1a73e8;flex:none}
+label.modepick{display:flex;align-items:flex-start;gap:12px;padding:10px 2px;border-top:1px solid #edf0f2;cursor:pointer;text-align:left}
+.modepick input{width:24px;height:24px;margin:0;flex:none;accent-color:var(--ink)}
+.modepick b,.nsprdcard .modepick b{display:block;font-size:16px;margin:0}
+.modepick small{display:block;font-size:13px;line-height:1.35;color:#555}
+.nsprdbtns .go:disabled{opacity:.45}
 .layers label{display:flex;align-items:center;gap:8px;min-height:36px;padding:0 10px;cursor:pointer;font-size:14px}
 .layers input{width:20px;height:20px;margin:0;accent-color:var(--ink)}
 .layers .hint{font-size:12px;color:var(--no);padding:2px 10px 4px}
@@ -376,7 +384,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span><span>Crown land</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(214,18,126,.55);border-color:#ffea00"></span><span>Crown parcel you’re on (highlighted)</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#475569" stroke-width="1.5"/></svg><span>Property lines (zoom in close; needs signal the first time you view an area)</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="6"/><line x1="2" y1="7" x2="26" y2="7" stroke="#b91c1c" stroke-width="3" stroke-dasharray="9 4"/></svg><span>Deer zone borders (tap a zone label to shade the whole zone)</span></div>
+    <div class="lgrow huntonly"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="6"/><line x1="2" y1="7" x2="26" y2="7" stroke="#b91c1c" stroke-width="3" stroke-dasharray="9 4"/></svg><span>Deer zone borders (tap a zone label to shade the whole zone)</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span><span>Wilderness areas &amp; nature reserves</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span><span>Provincial &amp; national parks</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(234,88,12,.25);border-color:#ea580c;border-style:dashed"></span><span>Wildlife areas &amp; sanctuaries</span></div>
@@ -388,7 +396,7 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     <div class="grp">Wind (when switched on)</div>
     <div class="lgrow" style="flex-wrap:wrap"><span class="windscale"><i style="background:#7dd3fc"></i>0<i style="background:#4ade80"></i>10<i style="background:#facc15"></i>20<i style="background:#f97316"></i>30<i style="background:#dc2626"></i>45+ km/h</span></div>
     <div class="lgrow"><span>Moving streaks show which way the wind blows and how hard</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M3 7 L26 1 Q28 7 26 13 Z" fill="#f9a8d4" fill-opacity=".6" stroke="#be185d" stroke-dasharray="3 2"/></svg><span>Scent cone: where scent from a Tree stand or Ground blind marker drifts (Tools › Wind forecast and scent picks the hour). A circle means calm air.</span></div>
+    <div class="lgrow huntonly"><svg class="lg" viewBox="0 0 28 14"><path d="M3 7 L26 1 Q28 7 26 13 Z" fill="#f9a8d4" fill-opacity=".6" stroke="#be185d" stroke-dasharray="3 2"/></svg><span>Scent cone: where scent from a Tree stand or Ground blind marker drifts (Tools › Wind forecast and scent picks the hour). A circle means calm air.</span></div>
     <div class="grp">Rain and snow radar (when switched on)</div>
     <div class="lgrow"><span>Environment Canada radar, a new picture every 6 minutes. Pale blues and greens are light rain or snow; yellow, orange and red are heavier. Auto shows the snow picture when it’s about freezing or colder. Tap the radar time at the top for the last hour and the forecast.</span></div>
     <div class="grp">Hillshade and slope (when switched on)</div>
@@ -401,18 +409,18 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="9" cy="7" r="6" fill="#facc15" stroke="#713f12" stroke-width="2"/><circle cx="22" cy="7" r="3.5" fill="#fde68a" stroke="#713f12" stroke-width="1.5"/></svg><span>Gold find: big dot = placer (stream) gold, small = other</span></div>
     <div class="lgrow"><span class="sw" style="background:rgba(120,113,108,.5);border-color:#57534e"></span><span>Old gold tailings (can hold arsenic and mercury)</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="4.5" fill="#fff" stroke="#dc2626" stroke-width="2.5"/></svg><span>Old mine shaft or opening (hazard)</span></div>
-    <div class="grp">Hunting party</div>
+    <div class="grp" id="legParty">Hunting party</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M6 12 L27 6 L27 14 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/><circle cx="6" cy="2.6" r="1.8" fill="#f1c7a3"/><path d="M4.2 5.2h3.6v4.6H4.2z" fill="#f97316"/><path d="M4.4 9.8h1.3v3.6H4.4zM6.3 9.8h1.3v3.6H6.3z" fill="#4b5563"/></svg><span>Party member (with name) and their shooting direction; tap for details</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Your shooting direction: tap the Aim button (beam icon) above the locate button</span></div>
+    <div class="lgrow huntonly"><svg class="lg" viewBox="0 0 28 14"><path d="M4 7 L26 1 L26 13 Z" fill="#f97316" fill-opacity=".35" stroke="#ea580c"/></svg><span>Your shooting direction: tap the Aim button (beam icon) above the locate button</span></div>
     <div class="grp">Trails and water</div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="6 3"/></svg><span>Woods roads &amp; ATV tracks</span></div>
     <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#fff" stroke-width="5"/><line x1="3" y1="7" x2="26" y2="7" stroke="#d9480f" stroke-width="3" stroke-dasharray="0.1 4.5" stroke-linecap="round"/></svg><span>Footpaths &amp; hiking trails</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#0369a1" stroke-width="3.5" stroke-dasharray="8 4"/></svg><span>Canoe routes</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="0.1 5" stroke-linecap="round"/></svg><span>Portages</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="5" fill="#0369a1" stroke="#fff" stroke-width="2"/></svg><span>Canoe put-ins</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#6d28d9" stroke-width="3.5"/></svg><span>1983 guide route (switch on in Layers, tap for details)</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><line x1="3" y1="7" x2="26" y2="7" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="1 6"/></svg><span>1983 guide lake paddle</span></div>
-    <div class="lgrow"><svg class="lg" viewBox="0 0 28 14"><circle cx="7" cy="7" r="5" fill="#6d28d9" stroke="#fff" stroke-width="2"/><circle cx="21" cy="7" r="5" fill="#111827" stroke="#fff" stroke-width="2"/></svg><span>1983 guide put-in (purple) and take-out (black)</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#0369a1" stroke-width="3.5" stroke-dasharray="8 4"/></svg><span>Canoe routes</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#7a3b10" stroke-width="3" stroke-dasharray="0.1 5" stroke-linecap="round"/></svg><span>Portages</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><circle cx="14" cy="7" r="5" fill="#0369a1" stroke="#fff" stroke-width="2"/></svg><span>Canoe put-ins</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><line x1="2" y1="7" x2="26" y2="7" stroke="#6d28d9" stroke-width="3.5"/></svg><span>1983 guide route (switch on in Layers, tap for details)</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><line x1="3" y1="7" x2="26" y2="7" stroke="#6d28d9" stroke-width="3.5" stroke-linecap="round" stroke-dasharray="1 6"/></svg><span>1983 guide lake paddle</span></div>
+    <div class="lgrow wateronly"><svg class="lg" viewBox="0 0 28 14"><circle cx="7" cy="7" r="5" fill="#6d28d9" stroke="#fff" stroke-width="2"/><circle cx="21" cy="7" r="5" fill="#111827" stroke="#fff" stroke-width="2"/></svg><span>1983 guide put-in (purple) and take-out (black)</span></div>
     <div class="hint">Tap the map to check any spot. Press and hold to drop a marker.</div>
     <div class="grp">Data sources</div>
     <div class="credits"><b>Privacy:</b> Sunstone has no accounts and no ads or trackers. Your shared location, markers and party name are encrypted on your phone with the party code before they leave it, so the app's own party relay and marker backup (on Cloudflare) can't read them; they only see your internet address and when you sync. Both only serve phones in that party, keep no logs, and the relay deletes live spots after 12 hours. Map requests go straight to the government and map providers. Weather and ground elevation are looked up for a rough area (the 5 km square you're in, and a point rounded to about 100 m), never your exact spot. Weather is fetched from Environment Canada through the app's own Cloudflare server, which keeps no logs; if that server is down, your phone asks Environment Canada directly. In a party, everyone with the code sees your name and icon, your exact spot, your shooting direction, shared markers and back-by time. Shared markers and the party name stay in the encrypted backup with no end date; deleting a marker removes its details from the backup. Markers you don't share, tracks and settings stay on your phone. The app sets no cookies. The hosting, map and weather providers (including Cloudflare and, for satellite, Esri, which may handle data outside Canada) see your internet address and can tell roughly what area you're looking at. Shop links go to Amazon.ca, which sets its own cookies once you tap one. As an Amazon Associate I earn from qualifying purchases.</div>
@@ -431,19 +439,21 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
     <div class="credits" id="provCredits" hidden></div>
   </div>
   <div id="layBody">
+  <div class="grp">My activities</div>
+  <button type="button" class="modesrow" id="modesBtn"><span id="modesTxt">Hunting</span><span class="go">Change</span></button>
   <div class="grp">Map style</div>
   <div class="seg inpanel" id="seg" role="group" aria-label="Map style">
   <button data-i="0">Street</button><button data-i="1">Satellite</button><button data-i="2">Topo</button>
 </div>
   <label><input type="checkbox" data-k="crown" checked><span class="sw" style="background:rgba(214,18,126,.4);border-color:#d6127e"></span>Crown land</label>
   <label><input type="checkbox" data-k="lots" checked><span class="sw" style="background:transparent;border-color:#334155"></span>Property lines (zoom in close)</label>
-  <label><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer &amp; wildlife management zones</label>
+  <label class="huntonly"><input type="checkbox" data-k="deer" checked><span class="sw" style="background:transparent;border-color:#b91c1c;border-width:3px"></span>Deer &amp; wildlife management zones</label>
   <label><input type="checkbox" data-k="wind"><span class="sw" style="background:linear-gradient(90deg,#7dd3fc,#4ade80,#facc15,#f97316,#dc2626);border-color:#475569"></span>Wind</label>
   <label><input type="checkbox" data-k="relief"><span class="sw" style="background:linear-gradient(135deg,#f8fafc 40%,#64748b);border-color:#475569"></span>Hillshade (lidar ground relief)</label>
   <label><input type="checkbox" data-k="slope"><span class="sw" style="background:linear-gradient(90deg,#ffffff,#9ca3af,#374151);border-color:#475569"></span>Slope (steep ground)</label>
-  <label><input type="checkbox" data-k="scent"><span class="sw" style="background:rgba(249,168,212,.6);border-color:#be185d;border-style:dashed"></span>Scent cones at stands</label>
+  <label class="huntonly"><input type="checkbox" data-k="scent"><span class="sw" style="background:rgba(249,168,212,.6);border-color:#be185d;border-style:dashed"></span>Scent cones at stands</label>
   <label><input type="checkbox" data-k="radar"><span class="sw" style="background:linear-gradient(90deg,#a5f3fc,#22c55e,#facc15,#ef4444);border-color:#475569"></span>Rain and snow radar</label>
-  <label><input type="checkbox" data-k="guide"><span class="sw" style="background:rgba(109,40,217,.25);border-color:#6d28d9"></span>Canoe routes from a 1983 guide (tap for details)</label>
+  <label class="wateronly"><input type="checkbox" data-k="guide"><span class="sw" style="background:rgba(109,40,217,.25);border-color:#6d28d9"></span>Canoe routes from a 1983 guide (tap for details)</label>
   <div class="grp">Protected areas</div>
   <label><input type="checkbox" data-k="wild" checked><span class="sw" style="background:rgba(21,128,61,.3);border-color:#15803d"></span>Wilderness areas &amp; nature reserves</label>
   <label><input type="checkbox" data-k="park" checked><span class="sw" style="background:rgba(13,148,136,.3);border-color:#0d9488"></span>Provincial &amp; national parks</label>
@@ -492,7 +502,6 @@ input.need{border-color:#c62828 !important;box-shadow:0 0 0 3px rgba(198,40,40,.
   <button id="party"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2 20c0-3.3 3.1-6 7-6s7 2.7 7 6M16.5 11a3 3 0 1 0 0-6M18 14c2.4.5 4 2.5 4 5"/></svg><span>Party</span></button>
   <button id="dl"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M4 20h16"/></svg><span id="dlText">Offline</span></button>
   <button id="toolsBtn"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5 13.4 13.4 8.5 15.5 10.6 10.6z"/></svg><span>Tools</span></button>
-  <button id="gameBtn" aria-label="No deer? Play Oh Deer!"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21c-1.9 0-3.3-3-3.3-5.8 0-2 1.4-3.4 3.3-3.4s3.3 1.4 3.3 3.4C15.3 18 13.9 21 12 21zM9.3 12.6 5.5 11.8M14.7 12.6l3.8-.8M9.6 11.4 6.8 7.6M6.8 7.6 4.3 8.2M6.8 7.6 6.6 4.4M14.4 11.4l2.8-3.8M17.2 7.6l2.5.6M17.2 7.6l.2-3.2"/><path d="M10.8 15.4h.01M13.2 15.4h.01" stroke-width="2.4"/></svg><span>No deer?</span></button>
 </nav>
 
 

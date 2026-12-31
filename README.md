@@ -37,7 +37,11 @@ Satellite: Esri World Imagery through ArcGIS Location Platform. `ESRI_KEY` in ap
 
 Third-party libraries in `vendor/` (Leaflet, PMTiles, protomaps-leaflet and what they bundle) are BSD, MIT or ISC licensed; their notices are in `vendor/LICENSES.txt`.
 
-Shop links in Oh Deer! are Amazon.ca Associates links (tracking ID in game.js). Amazon's operating agreement asks for the exact line "As an Amazon Associate I earn from qualifying purchases.", which the shop, the first-run notice and the privacy note show.
+Gear shop links are Amazon.ca Associates links (lists and tracking ID in game.js). Amazon's operating agreement asks for the exact line "As an Amazon Associate I earn from qualifying purchases.", which the shop, the first-run notice and the privacy note show.
+
+## My activities
+
+People tick Hunting, Paddling, Hiking and/or Sailing (asked on first open, changed under Layers). Hunting owns the zones, legal hours and seasons, hunting warnings, shooting direction, scent cones and Oh Deer! (under Tools › Hunting). The gear shop (Tools › Gear shop) lists gear for every ticked activity. Anyone who used the app before the choice existed is set to Hunting. `?for=paddling` (or `hunting`, `hiking`, `sailing`) on a shared link ticks that box on a new phone. Other people's shooting directions and the warnings about them show in every mode.
 
 ## Party marker storage (Cloudflare Worker, free plan)
 
