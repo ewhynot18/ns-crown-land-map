@@ -41,9 +41,9 @@ await check("nothing ticked, Continue greyed out", `[document.querySelectorAll("
 await shot("1-first-open");
 await ev(`document.querySelector('.modesask input[value="paddle"]').click(); document.querySelector(".modesask .go").click()`);
 await check("tour follows", shown(".tour"), true);
+await check("new name on the welcome card", `document.querySelector(".tourcard").textContent.includes("Welcome to Sunstone")`, true);
 await ev(`document.querySelector(".tour .tskip").click()`);
-// the app is still called NS Hunting, so its name doesn't count
-await check("disclaimer has no hunting words", `/hunt/i.test(document.querySelector(".nsprdcard").textContent.replace(/NS Hunting/g, ""))`, false);
+await check("disclaimer has no hunting words", `/hunt/i.test(document.querySelector(".nsprdcard").textContent)`, false);
 await ev(`document.querySelector(".nsprd .no").click()`); await sleep(1500);
 await check("saved", `localStorage.getItem("modes")`, '["paddle"]');
 await check("no shooting direction button", shown("#aimBtn"), false);
