@@ -62,7 +62,7 @@ function nextStart(now, lat, lng){
 // Fills in the sun chip. Returns false outside Nova Scotia (app.js then shows plain sunrise / sunset).
 window.legalChip = function(c){
   const chip = NSH.sunChip;
-  if(!chip || !inNS(c[0], c[1])) return false;
+  if(!chip || !Modes.hunt() || !inNS(c[0], c[1])) return false;
   const now = Date.now(), w = legalDay(now, c[0], c[1]);
   if(!w) return false;
   let txt, warn = false;
@@ -83,9 +83,13 @@ window.legalChip = function(c){
   chip.hidden = false;
   return true;
 };
-NSH.sunChip.setAttribute("role", "button");
-NSH.sunChip.title = "Today's legal hours and open seasons";
-NSH.sunChip.onclick = () => openToday();
+function chipRole(){
+  const on = Modes.hunt();
+  if(on){ NSH.sunChip.setAttribute("role", "button"); NSH.sunChip.title = "Today's legal hours and open seasons"; }
+  else { NSH.sunChip.removeAttribute("role"); NSH.sunChip.title = ""; }
+}
+chipRole();
+NSH.sunChip.onclick = () => { if(Modes.hunt()) openToday(); };
 
 // ---------- Seasons (Nova Scotia, from the Province's summary booklet) ----------
 // Typed in from the 2026 Hunting and Fur Harvesting Summary of Regulations (checked 2026-12-18). Update each year:
@@ -187,6 +191,7 @@ function repSet(v){ try{ v ? localStorage.setItem(REP_KEY, JSON.stringify(v)) : 
 function repShow(){
   const r = repGet(), now = Date.now();
   if(!r || now > r.t + DAY + 6 * HOUR){ if(r) repSet(null); if(repEl){ repEl.remove(); repEl = null; } return; }
+  if(!Modes.hunt()){ if(repEl){ repEl.remove(); repEl = null; } return; }
   if(!repEl){
     repEl = document.createElement("div"); repEl.className = "alert rep"; repEl.setAttribute("role", "button");
     repEl.innerHTML = '<b></b><small></small><button class="ax" aria-label="Dismiss">×</button>';
@@ -212,7 +217,7 @@ function openReport(){
   sheet.querySelector("#repNo").onclick = () => { repSet(null); closeSheet(); };
 }
 window.huntMarkerAdded = m => {
-  if(m.icon === "🎯" && inNS(m.lat, m.lng)) repSet({t:Date.now(), id:m.id});
+  if(Modes.hunt() && m.icon === "🎯" && inNS(m.lat, m.lng)) repSet({t:Date.now(), id:m.id});
 };
 repShow(); setInterval(repShow, 60000);
 
@@ -220,13 +225,17 @@ repShow(); setInterval(repShow, 60000);
 // Each tool adds itself to this list; the Tools tab shows them in order.
 const tools = H.tools = [];
 H.addTool = t => tools.push(t);
-H.addTool({id:"today", ic:"📅", t:"Today: legal hours and seasons", d:"Shooting hours, what's open, your deer zone", run:openToday});
+H.addTool({id:"today", hunt:true, ic:"📅", t:"Today: legal hours and seasons", d:"Shooting hours, what's open, your deer zone", run:openToday});
+H.onModes = () => { chipRole(); repShow(); if(H.drawScent) H.drawScent(true); };
 function openTools(){
   if(typeof setPanel === "function") setPanel("");
   if(!sheet.hidden && sheet.dataset.mode === "tools"){ closeSheet(); return; }
   sheet.dataset.mode = "tools"; sheet.hidden = false;
-  sheet.innerHTML = '<h2>Tools <button id="shClose" class="xbtn" aria-label="Close">×</button></h2><ul class="mlist tools">' +
-    tools.map(t => '<li><button class="toolbtn" data-t="' + esc(t.id) + '"><span class="ic">' + (t.ic || "") + '</span><span class="nm">' + esc(t.t) + '<small>' + esc(typeof t.d === "function" ? t.d() : t.d) + '</small></span></button></li>').join("") + '</ul>';
+  const val = v => typeof v === "function" ? v() : v;
+  const list = arr => '<ul class="mlist tools">' + arr.map(t => '<li><button class="toolbtn" data-t="' + esc(t.id) + '"><span class="ic">' + (t.ic || "") + '</span><span class="nm">' + esc(val(t.t)) + '<small>' + esc(typeof t.d === "function" ? t.d() : t.d) + '</small></span></button></li>').join("") + '</ul>';
+  const hunting = Modes.hunt() ? tools.filter(t => t.hunt) : [], rest = tools.filter(t => !t.hunt);
+  sheet.innerHTML = '<h2>Tools <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    (hunting.length ? '<h3 class="psub">Hunting</h3>' + list(hunting) + '<h3 class="psub">Everyone</h3>' : '') + list(rest);
   sheet.querySelector("#shClose").onclick = closeSheet;
   sheet.querySelectorAll("[data-t]").forEach(b => b.onclick = () => { const t = tools.find(x => x.id === b.dataset.t); if(t) t.run(); });
 }
@@ -669,7 +678,7 @@ function reliefHint(){
   if(!show && reliefChip){ reliefChip.remove(); reliefChip = null; }
 }
 H.applyLayer = k => {
-  if(k === "scent"){ if(NSH.layerOn.scent) scentGroup.addTo(map); else map.removeLayer(scentGroup); if(H.drawScent) H.drawScent(true); return true; }
+  if(k === "scent"){ if(NSH.layerOn.scent && Modes.hunt()) scentGroup.addTo(map); else map.removeLayer(scentGroup); if(H.drawScent) H.drawScent(true); return true; }
   const lyr = reliefLayers[k]; if(!lyr) return false;
   if(NSH.layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
   reliefHint();
@@ -749,7 +758,7 @@ let scentSig = "", scentNote = null;
 const stands = () => NSH.allMarkers().filter(m => !m.del && STANDS[m.icon] && isFinite(m.lat) && isFinite(m.lng));
 const aheadMs = () => hourStart(Date.now()) + fcHour * HOUR;
 async function drawScent(force){
-  if(!NSH.layerOn.scent){ scentGroup.clearLayers(); scentSig = ""; scentNoteSet(""); return; }
+  if(!NSH.layerOn.scent || !Modes.hunt()){ scentGroup.clearLayers(); scentSig = ""; scentNoteSet(""); return; }
   const f = fcHour ? await fcGet(aheadMs()) : null;
   const ws = NSH.windLayer && NSH.windLayer._state().field;
   const list = stands();
@@ -782,13 +791,14 @@ function openWindFc(){
   const now = Date.now(), {c, label} = where();
   const ns = c[0] > 43.3 && c[0] < 47.1 && c[1] > -66.5 && c[1] < -59.6;
   const saved = Object.keys(fc).length;
-  sheet.innerHTML = '<h2>Wind forecast and scent <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+  const hunting = Modes.hunt();
+  sheet.innerHTML = '<h2>' + (hunting ? "Wind forecast and scent" : "Wind forecast") + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
     (ns ? "" : '<p class="warnnote">The wind forecast covers Nova Scotia only for now.</p>') +
     '<label class="psub" for="fcH">Hour: <b id="fcWhen"></b></label>' +
     '<input type="range" id="fcH" min="0" max="24" step="1" value="' + fcHour + '" style="width:100%">' +
     '<div id="fcBody" class="note"></div>' +
-    '<label class="row"><input type="checkbox" id="fcCone"' + (NSH.layerOn.scent ? " checked" : "") + '> Show scent cones at my stands on the map</label>' +
-    '<p class="psub">Cones point downwind from each Tree stand and Ground blind marker. They are a guide: scent swirls in light wind and follows valleys.</p>' +
+    (hunting ? '<label class="row"><input type="checkbox" id="fcCone"' + (NSH.layerOn.scent ? " checked" : "") + '> Show scent cones at my stands on the map</label>' +
+    '<p class="psub">Cones point downwind from each Tree stand and Ground blind marker. They are a guide: scent swirls in light wind and follows valleys.</p>' : '') +
     '<p><button class="btnlink" id="fcSave">Save the next 24 hours for no signal</button> <span id="fcSaveMsg" class="psub">' + (saved ? saved + " hours saved" : "") + '</span></p>' +
     '<p class="credits">Forecast: Environment and Climate Change Canada (HRDPS model), 10 km grid, refreshed every few hours.</p>';
   const q = s => sheet.querySelector(s);
@@ -802,14 +812,14 @@ function openWindFc(){
     if(!q("#fcBody") || +q("#fcH").value !== fcHour) return;
     if(fcHour && !f){ body.innerHTML = navigator.onLine ? "Couldn't get that hour from Environment Canada. Try again in a minute." : "That hour isn't saved on this phone. It needs signal once."; return; }
     const line = (name, lat, lng) => { const w = windAt(lat, lng, f); if(!w) return "<li>" + esc(name) + ": no wind data here</li>";
-      return "<li><b>" + esc(name) + "</b>: " + (w.k < 3 ? "calm, scent pools around you" : Math.round(w.k) + " km/h from " + NSH.compassName(w.from) +
-        (w.g ? ", gusts " + Math.round(w.g) : "") + ". Scent drifts " + NSH.compassName((w.from + 180) % 360)) + "</li>"; };
-    const st = stands();
+      return "<li><b>" + esc(name) + "</b>: " + (w.k < 3 ? (hunting ? "calm, scent pools around you" : "calm") : Math.round(w.k) + " km/h from " + NSH.compassName(w.from) +
+        (w.g ? ", gusts " + Math.round(w.g) : "") + (hunting ? ". Scent drifts " + NSH.compassName((w.from + 180) % 360) : "")) + "</li>"; };
+    const st = hunting ? stands() : [];
     body.innerHTML = '<ul class="plist">' + line(label, c[0], c[1]) + st.map(m => line(m.name || ICON_LABEL[m.icon], m.lat, m.lng)).join("") + "</ul>" +
-      (st.length ? "" : '<p class="psub">Add a Tree stand or Ground blind marker to see where its scent goes.</p>');
+      (st.length || !hunting ? "" : '<p class="psub">Add a Tree stand or Ground blind marker to see where its scent goes.</p>');
   };
   q("#fcH").oninput = () => { fcHour = +q("#fcH").value; show(); drawScent(true); };
-  q("#fcCone").onchange = () => {
+  if(hunting) q("#fcCone").onchange = () => {
     const on = q("#fcCone").checked; NSH.layerOn.scent = on;
     try{ localStorage.setItem("layers", JSON.stringify(NSH.layerOn)); }catch(e){}
     const cb = document.querySelector('#layers input[data-k="scent"]'); if(cb) cb.checked = on;
@@ -833,7 +843,7 @@ function openWindFc(){
 }
 const ICON_LABEL = {"🪜":"Tree stand", "🛖":"Ground blind"};
 H.openWindFc = openWindFc;
-H.addTool({id:"windfc", ic:"🍃", t:"Wind forecast and scent", d:"Hour by hour wind for the next day, and which way your scent goes from each stand", run:openWindFc});
+H.addTool({id:"windfc", ic:"🍃", t:() => Modes.hunt() ? "Wind forecast and scent" : "Wind forecast", d:() => Modes.hunt() ? "Hour by hour wind for the next day, and which way your scent goes from each stand" : "Hour by hour wind for the next day", run:openWindFc});
 
 // ---------- Weather: rain and snow radar, forecast at your spot, air pressure, moon ----------
 // Radar and forecast: Environment and Climate Change Canada (MSC GeoMet), free with credit. Both come through the

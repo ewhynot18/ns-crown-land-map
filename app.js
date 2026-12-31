@@ -9,6 +9,45 @@ try{
     if(used) localStorage.setItem("welcomeDone", "1"); else firstRun = true;
   }
 }catch(e){}
+// What the person does out here (My activities). Each one switches on its own things. Anyone who used the app
+// before this choice existed is a hunter, so nothing changes for them; a new phone is asked on first open.
+var Modes = (() => {
+  const ALL = [
+    {k:"hunt",   url:"hunting",  n:"Hunting",  d:"Zones, seasons and legal hours, shooting direction, scent cones, Oh Deer! and hunting gear."},
+    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, the 1983 guide routes, and paddling and fishing gear."},
+    {k:"hike",   url:"hiking",   n:"Hiking",   d:"Trails and woods roads, GPX tracks, weather and hiking gear."},
+    {k:"sail",   url:"sailing",  n:"Sailing",  d:"Wind, weather, radar and sailing gear. No marine charts yet, so not for navigation."}
+  ];
+  const clean = a => ALL.map(m => m.k).filter(k => Array.isArray(a) && a.includes(k));
+  let on = [], ask = false, preset = [];
+  try{ on = clean(JSON.parse(localStorage.getItem("modes"))); }catch(e){}
+  try{
+    if(!on.length){
+      // "modesAsk" remembers an unanswered question if the app is closed before it's answered
+      if(firstRun || localStorage.getItem("modesAsk") === "1"){ ask = true; firstRun = true; localStorage.setItem("modesAsk", "1"); }
+      else localStorage.setItem("modes", JSON.stringify(["hunt"]));
+    }
+  }catch(e){}
+  if(!on.length) on = ["hunt"];
+  // a shared link such as ?for=paddling ticks that box ahead of time on a new phone
+  const want = new URLSearchParams(location.search).get("for");
+  if(want){
+    preset = ALL.filter(m => want.split(",").includes(m.url)).map(m => m.k);
+    history.replaceState(null, "", location.pathname + location.hash);
+  }
+  const has = k => on.includes(k);
+  const hunt = () => has("hunt");
+  const water = () => has("hunt") || has("paddle");   // canoe lines: hunters had them already
+  const paint = () => { document.body.classList.toggle("nohunt", !hunt()); document.body.classList.toggle("nowater", !water()); };
+  paint();
+  return {ALL, ask, preset, has, hunt, water, list: () => on.slice(),
+    set(list){
+      const next = clean(list); if(!next.length) return false;
+      on = next; paint();
+      try{ localStorage.setItem("modes", JSON.stringify(on)); localStorage.removeItem("modesAsk"); }catch(e){}
+      return true;
+    }};
+})();
 const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
@@ -175,11 +214,13 @@ const LotTiles = L.TileLayer.extend({
 });
 const lots = new LotTiles("", {minZoom:14, maxZoom:20, zIndex:4, keepBuffer:1, updateWhenZooming:false, attribution:"Property lines: Service Nova Scotia (NSPRD)"});
 
-// Canoe routes, portages and put-ins (OpenStreetMap), always on
+// Canoe routes, portages and put-ins (OpenStreetMap), on for paddling and hunting
 const canoeLayer = L.geoJSON(null, {interactive:false,
   style: f => f.properties.k === "portage" ? {color:"#7a3b10", weight:3, dashArray:"1 6", lineCap:"round"} : {color:"#0369a1", weight:4, opacity:0.85, dashArray:"10 6"},
   pointToLayer: (f, ll) => L.circleMarker(ll, {radius:6, color:"#fff", weight:2, fillColor:"#0369a1", fillOpacity:1})
-}).addTo(map);
+});
+const applyCanoe = () => { if(Modes.water()) canoeLayer.addTo(map); else map.removeLayer(canoeLayer); };
+applyCanoe();
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
 // Canoe routes listed in a 1983 guide: facts in our own words, lines and lake outlines traced on OpenStreetMap water.
@@ -498,7 +539,7 @@ segBtns.forEach(b => b.onclick = () => setBase(+b.dataset.i));
 const statusEl = document.getElementById("status");
 statusEl.addEventListener("click", () => statusEl.classList.toggle("expanded"));
 function setStatus(on, title, sub){
-  if(typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
+  if(Modes.hunt() && typeof deerZoneAt === "function" && statusPoint){ const z = deerZoneAt(statusPoint[0], statusPoint[1]); if(z) sub += " · Deer zone " + z; }
   const wasOpen = statusEl.classList.contains("expanded");
   statusEl.className = "status" + (on === "prot" ? " prot" : on === "ok" ? " okst" : on ? " on" : "") + (wasOpen ? " expanded" : "");
   statusEl.innerHTML = "";
@@ -513,6 +554,22 @@ addEventListener("online", showNet); addEventListener("offline", showNet); showN
 // Layer toggles
 let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false, guide:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
+// A few layers start on or off depending on the ticked activities, until the person sets them by hand
+const MODE_DEF = {guide: () => Modes.has("paddle"), gdist: Modes.hunt, gocc: Modes.hunt, gtail: Modes.hunt};
+let handSet = {};
+try{
+  const h = JSON.parse(localStorage.getItem("layersSet"));
+  if(h) handSet = h;
+  else {   // first run of this version: whatever differs from the old defaults was chosen by hand
+    const saved = JSON.parse(localStorage.getItem("layers") || "{}"), was = {guide:false, gdist:true, gocc:true, gtail:true};
+    for(const k in was) if(k in saved && saved[k] !== was[k]) handSet[k] = true;
+    localStorage.setItem("layersSet", JSON.stringify(handSet));
+  }
+}catch(e){}
+function modeDefaults(){ for(const k in MODE_DEF) if(!handSet[k]) layerOn[k] = MODE_DEF[k](); }
+modeDefaults();
+// hunting layers stay off the map without Hunting, whatever their saved setting
+const layerAllowed = k => (k === "deer" || k === "scent") ? Modes.hunt() : k === "guide" ? Modes.water() : true;
 // The Province's NSPRD licence: people must accept its disclaimer before the property lines service is turned on,
 // and the app links to the licence (the copy GeoNOVA sent, kept offline, plus the Province's own copy)
 const NSPRD_LICENCE = "nsprd-licence.pdf";
@@ -551,7 +608,7 @@ function askNsprd(){
 }
 // other provinces' layers, filled in when a province is loaded (see "Other provinces" below)
 const provGroups = {};
-function provApply(k){ if(provGroups[k]){ if(layerOn[k]) provGroups[k].addTo(map); else map.removeLayer(provGroups[k]); } }
+function provApply(k){ if(provGroups[k]){ if(layerOn[k] && layerAllowed(k)) provGroups[k].addTo(map); else map.removeLayer(provGroups[k]); } }
 function applyLayer(k){
   if(window.NSHunt && NSHunt.applyLayer && NSHunt.applyLayer(k)) return;   // hillshade and slope (hunt.js)
   provApply(k);
@@ -559,13 +616,14 @@ function applyLayer(k){
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
   const lyr = k === "guide" ? guideLayer : k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
-  if(layerOn[k]) lyr.addTo(map); else map.removeLayer(lyr);
+  if(layerOn[k] && layerAllowed(k)) lyr.addTo(map); else map.removeLayer(lyr);
 }
 document.querySelectorAll("#layers input").forEach(cb => {
   const k = cb.dataset.k;
   cb.checked = layerOn[k];
   cb.onchange = () => {
     layerOn[k] = cb.checked;
+    if(k in MODE_DEF){ handSet[k] = true; try{ localStorage.setItem("layersSet", JSON.stringify(handSet)); }catch(e){} }
     try{ localStorage.setItem("layers", JSON.stringify(layerOn)); }catch(e){}
     applyLayer(k);
   };
@@ -994,7 +1052,7 @@ function regionCheck(c, lat, lng, who){
     return;
   }
   const h = regionAt(c, lat, lng);
-  const zone = h.zone ? " · " + (ZONE_WORD[c] || "Zone") + " " + h.zone : "";
+  const zone = h.zone && Modes.hunt() ? " · " + (ZONE_WORD[c] || "Zone") + " " + h.zone : "";
   const pub = h.prot.filter(x => x.k !== "priv" && x.k !== "fed");
   if(h.crown){
     provHi = h.crown.layer; provHi.setStyle(hiStyle);
@@ -1030,14 +1088,14 @@ function provNotice(c){
   let seen = false; try{ seen = localStorage.getItem("provSeen_" + c) === "1"; }catch(e){}
   if(seen || document.getElementById("provBox") || firstRun) return;
   const P = provIndex.provinces[c], name = PROV_NAMES[c];
-  const has = Object.keys(P.files).filter(k => PROV_HAS[k]).map(k => (PROV_HAS_BY[c] || {})[k] || PROV_HAS[k]);
+  const has = Object.keys(P.files).filter(k => PROV_HAS[k] && (Modes.hunt() || (k !== "zones" && k !== "refuges"))).map(k => (PROV_HAS_BY[c] || {})[k] || PROV_HAS[k]);
   const list = has.length > 2 ? has.slice(0, -1).join(", ") + ", and " + has[has.length - 1] : has.join(" and ");
   const box = document.createElement("div");
   box.id = "provBox"; box.className = "nsprd";
   box.setAttribute("role", "dialog"); box.setAttribute("aria-modal", "true"); box.setAttribute("aria-labelledby", "provTitle");
   box.innerHTML = '<div class="nsprdcard"><b id="provTitle">' + esc(name) + ' maps loaded</b>' +
     '<p>For ' + esc(name) + ' the app shows ' + esc(list) + '.' + (P.files.crown ? '' : ' It has no free crown land map for ' + esc(name) + ' yet.') + '</p>' +
-    '<p>These maps are for reference only. They aren\u2019t legal boundaries and may be out of date. Check ' + esc(name) + '\u2019s hunting rules before you hunt.</p>' +
+    '<p>These maps are for reference only. They aren\u2019t legal boundaries and may be out of date. Check ' + esc(name) + (Modes.hunt() ? '\u2019s hunting rules before you hunt.' : '\u2019s rules before you go.') + '</p>' +
     '<p class="nsprdsmall">' + (P.credits || []).filter(k => PROV_SOURCES[k]).map(k => PROV_SOURCES[k]).join(" ") + '</p>' +
     '<div class="nsprdbtns"><button class="go">OK</button></div></div>';
   box.querySelector(".go").onclick = () => { try{ localStorage.setItem("provSeen_" + c, "1"); }catch(e){} box.remove(); };
@@ -1151,6 +1209,7 @@ map.on("click", e => {
 
 // ---------- Markers and waypoint navigation (saved on this phone) ----------
 const ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+const HUNT_ICONS = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎"];
 const ICON_NAMES = {"🦌":"Deer seen","🛖":"Ground blind","🪜":"Tree stand","📷":"Trail camera","🐾":"Tracks / rub / scrape","🎯":"Shot / deer down","🌽":"Bait pile","🍎":"Food source","💧":"Water","🚗":"Truck","⛺":"Camp","🔥":"Fire","🥾":"Trailhead","🌲":"Landmark tree","🎣":"Fishing spot","🏠":"House / no hunting","⚠️":"Hazard","📍":"Spot","⭐":"Favourite"};
 const partyOn = () => typeof party !== "undefined" && party.inParty();
 const allMarkers = () => markers.concat(typeof party !== "undefined" ? party.sharedMarkers() : []);
@@ -1270,10 +1329,10 @@ function openSheet(mode, arg){
       setFollow(false); map.setView([m.lat, m.lng], Math.max(map.getZoom(), 16)); closeSheet();
     });
   } else if(mode === "add"){
-    draft = {lat:arg.lat, lng:arg.lng, icon:ICONS[0]};
+    draft = {lat:arg.lat, lng:arg.lng, icon: Modes.hunt() ? ICONS[0] : "📍"};
     sheet.innerHTML = '<h2>New marker <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
-      '<div class="icons">' + ICONS.map((ic, i) => '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (i === 0 ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
-      '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[ICONS[0]]) + '</p>' +
+      '<div class="icons">' + ICONS.map((ic, i) => !Modes.hunt() && HUNT_ICONS.includes(ic) ? "" : '<button data-i="' + i + '" title="' + esc(ICON_NAMES[ic]) + '"' + (ic === draft.icon ? ' class="sel"' : '') + '>' + ic + '</button>').join("") + '</div>' +
+      '<p class="note" id="mKind" style="margin:-4px 0 8px;font-weight:600;color:#13242e">' + esc(ICON_NAMES[draft.icon]) + '</p>' +
       '<p class="warnnote" id="mBait" hidden></p>' +
       '<input type="text" id="mName" placeholder="Name or note (optional)" maxlength="60" autocomplete="off">' +
       (partyOn() ? '<label class="sw2"><input type="checkbox" id="mShare" checked> Share with my party</label>' : '<p class="note">Join a party (Party tab) to share markers with others.</p>') +
@@ -2261,7 +2320,7 @@ var party = (() => {
   function renderSheet(){
     sheet.dataset.mode = "party";
     if(!st.code){
-      sheet.innerHTML = '<h2>Hunting party <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+      sheet.innerHTML = '<h2>' + (Modes.hunt() ? "Hunting party" : "Party") + ' <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
         '<p class="pintro">See each other on the map and which way everyone is shooting (set yours with the aim button). Everyone joins with the same code. Positions are encrypted with it and need cell signal to send.</p>' +
         '<h3 class="psub">You</h3><div class="pcard">' +
         '<input type="text" id="pName" placeholder="Your name (e.g. Eli)" maxlength="30" value="' + esc(st.name) + '">' +
@@ -2509,7 +2568,7 @@ showAimBtn();
 {
 const NEW_HOME = "https://ns-crown-land.nscl-f057734a.workers.dev/";
 const OLD_HOST = /\.github\.io$/.test(location.hostname);
-const MOVE_KEYS = ["markers", "target", "party", "partyRecent", "layers", "base", "deerHi", "deerRun", "deerName", "deerPlan"];
+const MOVE_KEYS = ["markers", "target", "party", "partyRecent", "layers", "base", "deerHi", "deerRun", "deerName", "deerPlan", "modes", "layersSet"];
 const enc = str => { let b = ""; for(const x of new TextEncoder().encode(str)) b += String.fromCharCode(x); return btoa(b).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, ""); };
 const dec = t => { const b = atob(t.replace(/-/g, "+").replace(/_/g, "/")); return new TextDecoder().decode(Uint8Array.from(b, c => c.charCodeAt(0))); };
 function exportCode(){
@@ -2535,6 +2594,7 @@ function importCode(code){
   if(!lines.length) return alert("There was nothing to bring over in that code.");
   if(!confirm("Bring this over from the old app?\n\n" + lines.join("\n") + "\n\nThis replaces what's on this copy of the app." + (clean.party && /"code":"[^"]/.test(clean.party) ? "\n\nIt joins a hunting party: everyone in that party will see where you are. Only continue if you copied this from your own old app." : "") + "\n\nShared party markers come back from the party when you're online. Save the offline map again from the Offline tab.")) return;
   for(const k in clean){ try{ localStorage.setItem(k, clean[k]); }catch(e){} }
+  try{ if(!clean.modes) localStorage.setItem("modes", JSON.stringify(["hunt"])); if(!clean.layersSet) localStorage.removeItem("layersSet"); }catch(e){}
   history.replaceState(null, "", location.pathname);
   location.reload();
 }
@@ -2610,6 +2670,7 @@ function clearAlerts(prefix, keep){
 // Rules that come with being inside a particular area (where you are, not general rules)
 function areaRules(lat, lng){
   const out = [];
+  if(!Modes.hunt()) return out;
   for(const a of protectedAt(lat, lng)){
     const n = a.n, k = "area:" + a.t + ":" + n;
     if(a.t === "Provincial park") out.push([k, "Inside " + n, "Hunting is prohibited or restricted in provincial parks."]);
@@ -2679,23 +2740,73 @@ function sunTick(){
 }
 sunTick(); setInterval(sunTick, 30000);
 
+// ---------- My activities: asked once on a new phone, changed any time under Layers ----------
+const modeBoxes = sel => Modes.ALL.map(m => '<label class="modepick"><input type="checkbox" value="' + m.k + '"' + (sel.includes(m.k) ? " checked" : "") +
+  '><span><b>' + m.n + '</b><small>' + m.d + '</small></span></label>').join("");
+const ticked = el => [...el.querySelectorAll(".modepick input:checked")].map(i => i.value);
+function applyModes(){
+  modeDefaults();
+  for(const k of ["deer", "scent", "guide", "gdist", "gocc", "gtail"]){
+    const cb = document.querySelector('#layers input[data-k="' + k + '"]'); if(cb) cb.checked = !!layerOn[k];
+    applyLayer(k);
+  }
+  applyCanoe();
+  document.getElementById("modesTxt").textContent = Modes.ALL.filter(m => Modes.has(m.k)).map(m => m.n).join(", ");
+  document.getElementById("legParty").textContent = Modes.hunt() ? "Hunting party" : "Party";
+  // no shooting direction stays shared once Hunting is off (other people's still show, for safety)
+  if(!Modes.hunt()){
+    if(!aimCard.hidden) closeAim();
+    if(party.getDir() != null) party.setDir(null);
+    showAimBtn(); clearAlerts("area:", new Set());
+  }
+  areaAt = null; if(last) areaAlerts(last);
+  if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
+  sunChip.classList.remove("warnchip"); sunTick();
+  if(window.NSHunt && NSHunt.onModes) NSHunt.onModes();
+}
+function openModes(){
+  setPanel("");
+  draft = null; sheet.dataset.mode = "modes"; sheet.hidden = false;
+  sheet.innerHTML = '<h2>My activities <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    '<p class="note">Tick all that you do. Each one switches on its own map layers, tools and gear.</p>' + modeBoxes(Modes.list()) +
+    '<p class="warnnote" id="modeWarn" hidden>Keep at least one ticked.</p>';
+  sheet.querySelector("#shClose").onclick = closeSheet;
+  sheet.querySelectorAll(".modepick input").forEach(cb => cb.onchange = () => {
+    const warn = sheet.querySelector("#modeWarn");
+    if(!Modes.set(ticked(sheet))){ cb.checked = true; warn.hidden = false; return; }
+    warn.hidden = true; applyModes();
+  });
+}
+function askModes(then){
+  const d = document.createElement("div");
+  d.className = "nsprd modesask"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "modesTitle");
+  d.innerHTML = '<div class="nsprdcard"><b id="modesTitle">What do you do out here?</b><p>Tick all that apply. You can change this later under Layers.</p>' +
+    modeBoxes(Modes.preset) + '<div class="nsprdbtns"><button class="go">Continue</button></div></div>';
+  const go = d.querySelector(".go"), sync = () => { go.disabled = !ticked(d).length; };
+  d.querySelectorAll(".modepick input").forEach(cb => cb.onchange = sync);
+  go.onclick = () => { if(!Modes.set(ticked(d))) return; d.remove(); applyModes(); if(then) then(); };
+  sync(); document.body.appendChild(d);
+}
+document.getElementById("modesBtn").onclick = openModes;
+applyModes();
+
 // ---------- First open: a short tour (skippable at any step), then the disclaimer. Neither shows again. ----------
 {
 const TOUR = [
   {el:"status", t:"Crown land check", d:"This tells you if the spot you're standing on is crown land, private, a park or a reserve. Tap anywhere on the map to check another spot."},
   {el:"follow", t:"Find me", d:"Live GPS. Tap it to put the map back on you and keep it following you as you walk."},
-  {el:"layBtn", t:"Layers", d:"Switch between Street, Satellite and Topo, and turn on property lines, deer zones, wind and gold spots. The legend and data sources are in here too."},
-  {el:"mk", t:"Markers", d:"Press and hold the map to drop a marker, like your stand or the truck. Pick one here and an arrow points you back to it."},
-  {el:"party", t:"Hunting party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
+  {el:"layBtn", t:"Layers", d:() => "Switch between Street, Satellite and Topo, and turn on property lines, " + (Modes.hunt() ? "deer zones, " : "") + "wind and gold spots. My activities, the legend and data sources are in here too."},
+  {el:"mk", t:"Markers", d:() => "Press and hold the map to drop a marker, like " + (Modes.hunt() ? "your stand or the truck" : "your camp or the car") + ". Pick one here and an arrow points you back to it."},
+  {el:"party", t:() => Modes.hunt() ? "Hunting party" : "Party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
   {el:"aimBtn", t:"Shooting direction", d:"Set the direction you're shooting so your party sees your lane on the map. You get a warning if someone is in it, or if you walk into theirs."},
-  {el:"toolsBtn", t:"Tools", d:"Today's legal shooting hours and open seasons for where you stand, and the other hunting tools."},
-  {el:"dl", t:"Offline", d:"Pick the provinces to save before you head out, so the map still works with no cell signal."},
-  {el:"gameBtn", t:"No deer?", d:"Play Oh Deer! while you wait."}
+  {el:"toolsBtn", t:"Tools", d:() => Modes.hunt() ? "Under Hunting: today's legal shooting hours and open seasons, and the Oh Deer! game. Below that, the other tools and the gear shop." : "Weather, tracks, measuring, the gear shop and more."},
+  {el:"dl", t:"Offline", d:"Pick the provinces to save before you head out, so the map still works with no cell signal."}
 ];
 const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); }catch(e){} };
 let box = null, card = null, hole = null, step = -1, afterTour = null;
 const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 const steps = () => TOUR.filter(s => shown(document.getElementById(s.el)));
+const val = v => typeof v === "function" ? v() : v;
 function place(){
   if(!box) return;
   const list = steps(), s = list[step];
@@ -2715,7 +2826,7 @@ function render(){
     card.innerHTML = '<b id="tourTitle">Welcome to NS Hunting</b><p>Want a quick look around? It takes about a minute.</p>' +
       '<div class="tourbtns"><button class="linkbtn tskip">Skip the tour</button><button class="go tnext">Show me around</button></div>';
   } else {
-    card.innerHTML = '<small class="tourstep">' + (step + 1) + ' of ' + list.length + '</small><b id="tourTitle">' + s.t + '</b><p>' + s.d + '</p>' +
+    card.innerHTML = '<small class="tourstep">' + (step + 1) + ' of ' + list.length + '</small><b id="tourTitle">' + val(s.t) + '</b><p>' + val(s.d) + '</p>' +
       '<div class="tourbtns"><button class="linkbtn tskip">Skip the tour</button>' + (step > 0 ? '<button class="tback">Back</button>' : '') +
       '<button class="go tnext">' + (step === list.length - 1 ? 'Done' : 'Next') + '</button></div>';
   }
@@ -2750,9 +2861,9 @@ function showDisclaimer(){
   const d = document.createElement("div");
   d.className = "nsprd"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "discTitle");
   d.innerHTML = '<div class="nsprdcard"><b id="discTitle">Before you head out</b>' +
-    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules. It\u2019s free and comes with no guarantee. Party spots and shooting arcs can be late or missing, so always identify your target and what\u2019s beyond it.</p>' +
+    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s ' + (Modes.hunt() ? 'hunting laws' : 'laws') + ' and safety rules. It\u2019s free and comes with no guarantee. Party spots and shooting arcs can be late or missing, so always identify your target and what\u2019s beyond it.</p>' +
     '<b class="discsub">Property lines</b>' + NSPRD_TEXT +
-    '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca. As an Amazon Associate I earn from qualifying purchases. More under Layers \u203a Legend \u203a Data sources.</p>' +
+    '<p class="nsprdsmall">No accounts, ads or trackers. Shop links go to Amazon.ca. As an Amazon Associate I earn from qualifying purchases. More under Layers \u203a Legend \u203a Data sources.</p>' +
     '<div class="nsprdbtns"><button class="no">Continue without property lines</button><button class="go">I agree</button></div></div>';
   const done = ok => { d.remove(); setDone(); firstRun = false; nsprdAnswer(ok); };
   d.querySelector(".go").onclick = () => done(true);
@@ -2762,7 +2873,8 @@ function showDisclaimer(){
 }
 const again = document.getElementById("tourAgain");
 if(again) again.onclick = () => startTour();
-if(firstRun) startTour(showDisclaimer);
+if(Modes.ask) askModes(() => startTour(showDisclaimer));
+else if(firstRun) startTour(showDisclaimer);
 }
 // read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
 var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer, wxProxy,
