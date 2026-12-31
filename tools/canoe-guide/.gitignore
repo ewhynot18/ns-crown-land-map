@@ -1,0 +1,6 @@
+ns.pmtiles
+ns.pkl
+out/
+canoe-guide.geojson
+*.png
+__pycache__/
