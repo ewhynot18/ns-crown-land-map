@@ -381,7 +381,7 @@ const pHunt = () => typeof party !== "undefined" && party.hunt && party.inParty(
 function checkinHtml(){
   const ci = ciGet(), now = Date.now();
   let h = '<h3 class="psub">Check-in with your party</h3>';
-  if(!pHunt()) return h + '<p class="note">Join a hunting party (Party tab) to tell them when you\u2019ll be back. If you\u2019re not back by then, their app tells them you\u2019re overdue.</p>';
+  if(!pHunt()) return h + '<p class="note">Join a hunting party (Party tab) to tell them when you\u2019ll be back. If you\u2019re not back by then, their app shows you\u2019re overdue the next time it\u2019s open. It can\u2019t ring or notify them.</p>';
   if(ci && ci.due > now - DAY){
     h += '<p class="note">Your party expects you back by <b>' + esc(when(ci.due, now)) + '</b>' + (ci.sent ? '' : ' (not sent yet: no signal)') + '.</p>';
     h += '<div class="row"><button id="ciBack" class="primary">I\u2019m back</button><button id="ciMore">Change the time</button></div>';
@@ -389,7 +389,7 @@ function checkinHtml(){
   const def = new Date(ci && ci.due > now ? ci.due : now + 4 * HOUR); def.setMinutes(Math.ceil(def.getMinutes() / 15) * 15, 0, 0);
   h += '<div class="row ciset"' + (ci && ci.due > now - DAY ? ' hidden' : '') + '><label class="cilbl">Back by <input type="time" id="ciTime" value="' +
     String(def.getHours()).padStart(2, "0") + ':' + String(def.getMinutes()).padStart(2, "0") + '"></label><button id="ciSend" class="primary">Tell my party</button></div>';
-  h += '<p class="note">Your party sees you as overdue if you haven\u2019t tapped I\u2019m back by then, with the spot you sent. Their app shows it while it\u2019s open, or the next time they open it.</p>';
+  h += '<p class="note">Your party sees you as overdue if you haven\u2019t tapped I\u2019m back by then, with the spot you sent. Their app shows it while it\u2019s open, or the next time they open it. It can\u2019t ring or notify them, so tell someone your plan too.</p>';
   return h;
 }
 function wireCheckin(){

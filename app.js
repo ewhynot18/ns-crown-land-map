@@ -2309,7 +2309,7 @@ var party = (() => {
         '<div class="pmeacts">' + (st.name ? '<button class="pmini" id="pRename">Change my name</button>' : '') +
         '</div><details class="pavdet"><summary class="pavsum">' + avSum() + '</summary>' + pickerHtml() + '</details></div>' +
         '<div id="pLive">' + liveHtml() + '</div>' +
-        '<p class="psafety"><b>Safety aid only.</b> Always identify your target and what\'s beyond it. Positions can be minutes old or missing where there\'s no signal.</p>' +
+        '<p class="psafety"><b>Safety aid only.</b> Always identify your target and what\'s beyond it. Positions can be minutes old, or missing where there\'s no signal or when the app isn\'t open on screen. Shooting arcs are drawn 400 m long; a bullet goes much farther.</p>' +
         recentHtml() +
         '<button id="pLeave" class="pleave">Leave party</button>';
       wireLive(); wireRecent();
@@ -2533,7 +2533,7 @@ function importCode(code){
   if(clean.deerHi) lines.push("• Oh Deer! trophy wall");
   if(clean.layers || clean.base) lines.push("• Map and layer settings");
   if(!lines.length) return alert("There was nothing to bring over in that code.");
-  if(!confirm("Bring this over from the old app?\n\n" + lines.join("\n") + "\n\nThis replaces what's on this copy of the app. Shared party markers come back from the party when you're online. Save the offline map again from the Offline tab.")) return;
+  if(!confirm("Bring this over from the old app?\n\n" + lines.join("\n") + "\n\nThis replaces what's on this copy of the app." + (clean.party && /"code":"[^"]/.test(clean.party) ? "\n\nIt joins a hunting party: everyone in that party will see where you are. Only continue if you copied this from your own old app." : "") + "\n\nShared party markers come back from the party when you're online. Save the offline map again from the Offline tab.")) return;
   for(const k in clean){ try{ localStorage.setItem(k, clean[k]); }catch(e){} }
   history.replaceState(null, "", location.pathname);
   location.reload();
@@ -2750,7 +2750,7 @@ function showDisclaimer(){
   const d = document.createElement("div");
   d.className = "nsprd"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "discTitle");
   d.innerHTML = '<div class="nsprdcard"><b id="discTitle">Before you head out</b>' +
-    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules.</p>' +
+    '<p>NS Hunting is a guide, not a legal survey. Land and zone borders can be out of date or off by several metres, and GPS can drift. You are responsible for knowing where you are, getting permission on private land, and following Nova Scotia\u2019s hunting laws and safety rules. It\u2019s free and comes with no guarantee. Party spots and shooting arcs can be late or missing, so always identify your target and what\u2019s beyond it.</p>' +
     '<b class="discsub">Property lines</b>' + NSPRD_TEXT +
     '<p class="nsprdsmall">No accounts, ads or trackers. Shop links in Oh Deer! go to Amazon.ca. As an Amazon Associate I earn from qualifying purchases. More under Layers \u203a Legend \u203a Data sources.</p>' +
     '<div class="nsprdbtns"><button class="no">Continue without property lines</button><button class="go">I agree</button></div></div>';
