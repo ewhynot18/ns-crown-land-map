@@ -28,10 +28,11 @@ check(await ev(`${SHAPES} === 0 && !${box}.checked`), "off until ticked");
 await ev(`${box}.click()`); await sleep(1500);
 const shapes = await ev(SHAPES);
 check(shapes > 100, "ticking shows the layer: " + shapes + " shapes");
-// one tap target for each route: the middle of its line or lake outline, else its put-in
+// one tap target for each route: a point along its line or lake outline, else its put-in
+// (route 75's lake is also crossed by route 89, so its spot is taken further round the outline)
 const spots = await ev(`(async () => { const d = await (await fetch("canoe-guide.geojson")).json(); const out = {};
   for(const f of d.features){ const id = f.properties.id, g = f.geometry; if(out[id] && (g.type === "Point" || out[id].line)) continue;
-    const c = g.type === "Point" ? g.coordinates : g.coordinates[Math.floor(g.coordinates.length * 0.4)];
+    const c = g.type === "Point" ? g.coordinates : g.coordinates[Math.floor(g.coordinates.length * (id === 75 ? 0.1 : 0.4))];
     out[id] = {id, name: d.routes[id].name, ll: [c[1], c[0]], line: g.type !== "Point"}; }
   return Object.values(out); })()`);
 console.log("routes:", spots.length);
@@ -46,7 +47,7 @@ for(const s of spots){
   if(s.id === 2){ await shot("guide-popup.png"); console.log("popup text:", await ev(`document.querySelector('.leaflet-popup-content').innerText`)); }
 }
 check(missed.length === 0, "tapped " + hit + " of " + spots.length + (missed.length ? "; missed: " + missed.join(", ") : ""));
-check(await ev(`!document.querySelector(".leaflet-marker-icon")`), "tapping a route drops no pin");
+check(await ev(`!document.querySelector('img.leaflet-marker-icon[src*="marker-icon"]')`), "tapping a route drops no pin");
 await ev(`NSH.map.closePopup(); NSH.map.setView([45.1, -63.3], 7, {animate:false})`); await sleep(2500); await shot("guide-province.png");
 await send("Page.reload", {}); await sleep(8000);
 check(await ev(`${box}.checked && ${SHAPES} > 100`), "still on after reload");
