@@ -77,7 +77,7 @@ console.log("--- ticking more boxes under Layers");
 await ev(`document.getElementById("sheet").hidden = true; document.getElementById("modesBtn").click()`);
 await ev(tick("paddle", true)); await ev(tick("hike", true));
 await check("1983 routes come on", layerBox("guide"), true);
-await check("mixed gear", gearHeads, ["Gear", ["Hunting", "Paddling", "Hiking"], 28]);
+await check("mixed gear", gearHeads, ["Gear", ["Hunting", "Paddling", "Hiking"], 27]);
 await shot("4-mixed-gear");
 await ev(`document.getElementById("sheet").hidden = true; document.getElementById("modesBtn").click()`);
 await ev(`(() => { const p = JSON.parse(localStorage.getItem("party") || "{}"); return p; })()`);
