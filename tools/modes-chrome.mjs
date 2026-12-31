@@ -42,7 +42,8 @@ await shot("1-first-open");
 await ev(`document.querySelector('.modesask input[value="paddle"]').click(); document.querySelector(".modesask .go").click()`);
 await check("tour follows", shown(".tour"), true);
 await ev(`document.querySelector(".tour .tskip").click()`);
-await check("disclaimer has no hunting words", `/hunt/i.test(document.querySelector(".nsprdcard").textContent)`, false);
+// the app is still called NS Hunting, so its name doesn't count
+await check("disclaimer has no hunting words", `/hunt/i.test(document.querySelector(".nsprdcard").textContent.replace(/NS Hunting/g, ""))`, false);
 await ev(`document.querySelector(".nsprd .no").click()`); await sleep(1500);
 await check("saved", `localStorage.getItem("modes")`, '["paddle"]');
 await check("no shooting direction button", shown("#aimBtn"), false);
