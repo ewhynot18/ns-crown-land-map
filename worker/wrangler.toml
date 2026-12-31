@@ -53,3 +53,18 @@ simple = { limit = 20, period = 60 }
 name = "POLL_LIMIT"
 namespace_id = "1006"
 simple = { limit = 60, period = 60 }
+
+# Backup codes: one SQLite-backed Durable Object holds the sealed backups.
+[[durable_objects.bindings]]
+name = "VAULT"
+class_name = "BackupVault"
+
+[[migrations]]
+tag = "backup-v1"
+new_sqlite_classes = ["BackupVault"]
+
+# Making, saving and restoring backups, per IP.
+[[ratelimits]]
+name = "BACKUP_LIMIT"
+namespace_id = "1007"
+simple = { limit = 20, period = 60 }

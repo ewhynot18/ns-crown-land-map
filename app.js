@@ -4,7 +4,8 @@
 // Checked before anything else runs, since startup saves some settings. Anyone who has used the app before is treated as having seen it, so they aren't sent through it again.
 let firstRun = false;
 try{
-  if(localStorage.getItem("welcomeDone") !== "1"){
+  if(localStorage.getItem("restoredNew") === "1" && localStorage.getItem("welcomeDone") !== "1") firstRun = true;
+  else if(localStorage.getItem("welcomeDone") !== "1"){
     const used = ["nsprdOk", "layers", "markers", "party", "panelTab", "deerHi", "installSnooze"].some(k => localStorage.getItem(k) != null);
     if(used) localStorage.setItem("welcomeDone", "1"); else firstRun = true;
   }
@@ -2781,7 +2782,13 @@ function askModes(then){
   const d = document.createElement("div");
   d.className = "nsprd modesask"; d.setAttribute("role", "dialog"); d.setAttribute("aria-modal", "true"); d.setAttribute("aria-labelledby", "modesTitle");
   d.innerHTML = '<div class="nsprdcard"><b id="modesTitle">What do you do out here?</b><p>Tick all that apply. You can change this later under Layers.</p>' +
-    modeBoxes(Modes.preset) + '<div class="nsprdbtns"><button class="go">Continue</button></div></div>';
+    modeBoxes(Modes.preset) + '<div class="nsprdbtns"><button class="linkbtn haveCode">I have a backup code</button><button class="go">Continue</button></div></div>';
+  d.querySelector(".haveCode").onclick = async () => {
+    const c = prompt("Type or paste your backup code (it starts with SUN):");
+    if(!c || !window.SunBackup) return;
+    const problem = await SunBackup.restore(c);
+    if(problem) alert(problem);
+  };
   const go = d.querySelector(".go"), sync = () => { go.disabled = !ticked(d).length; };
   d.querySelectorAll(".modepick input").forEach(cb => cb.onchange = sync);
   go.onclick = () => { if(!Modes.set(ticked(d))) return; d.remove(); applyModes(); if(then) then(); };
@@ -2802,7 +2809,9 @@ const TOUR = [
   {el:"toolsBtn", t:"Tools", d:() => Modes.hunt() ? "Under Hunting: today's legal shooting hours and open seasons, and the Oh Deer! game. Below that, the other tools and the gear shop." : "Weather, tracks, measuring, the gear shop and more."},
   {el:"dl", t:"Offline", d:"Pick the provinces to save before you head out, so the map still works with no cell signal."}
 ];
-const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); }catch(e){} };
+const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); localStorage.removeItem("restoredNew"); }catch(e){} };
+let restored = false;
+try{ restored = localStorage.getItem("restoredNew") === "1"; }catch(e){}
 let box = null, card = null, hole = null, step = -1, afterTour = null;
 const shown = el => el && !el.hidden && el.getClientRects().length > 0;
 const steps = () => TOUR.filter(s => shown(document.getElementById(s.el)));
@@ -2874,7 +2883,7 @@ function showDisclaimer(){
 const again = document.getElementById("tourAgain");
 if(again) again.onclick = () => startTour();
 if(Modes.ask) askModes(() => startTour(showDisclaimer));
-else if(firstRun) startTour(showDisclaimer);
+else if(firstRun){ if(restored) showDisclaimer(); else startTour(showDisclaimer); }
 }
 // read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
 var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer, wxProxy,

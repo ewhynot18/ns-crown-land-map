@@ -1,7 +1,7 @@
 // Keeps the app, crown land data and map tiles you've viewed on the phone,
 // so it keeps working with no cell signal. The full offline street map is
 // saved separately by the page itself (Save offline map button).
-const APP = "crown-app-v96";
+const APP = "crown-app-v97";
 const TILES = "crown-tiles-v1";
 // Satellite (Esri) tiles live in their own cache with their own rules, set by Esri's terms and its 24-hour cache time:
 // each is refreshed once it's 12 hours old and there's signal, never kept past 24 hours while the phone can fetch it again,
@@ -13,7 +13,7 @@ const KEEP_FRESH = 7 * 24 * 3600e3;   // only tiles viewed in the last 7 days ge
 const MAX_REFRESH = 1500;             // at most this many per sweep, most recently viewed first
 const SHELL = ["./", "index.html", "crown.geojson", "protected.geojson", "canoe.geojson", "canoe-guide.geojson", "deer.geojson", "gold.geojson", "manifest.json", "prov/index.json", "prov/canada.geojson",
   "icon-192.png", "icon-512.png", "icon-180.png", "nsprd-licence.pdf",
-  "app.js", "hunt.js", "game.js", "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
+  "app.js", "hunt.js", "backup.js", "game.js", "vendor/leaflet.js", "vendor/leaflet.css", "vendor/pmtiles.js", "vendor/protomaps-leaflet.js",
   "vendor/images/marker-icon.png", "vendor/images/marker-icon-2x.png", "vendor/images/marker-shadow.png"];
 
 self.addEventListener("install", e => {

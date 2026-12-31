@@ -1,0 +1,31 @@
+# Checks backup codes in a real Chrome, against this commit's own app and worker code (nothing is deployed).
+name: Check backup codes
+
+on:
+  push:
+    branches: [backup-code]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Serve the app and worker here and check them
+        run: |
+          node tools/backup-server.mjs &
+          sleep 2
+          node tools/backup-chrome.mjs
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: backup-screens
+          path: "*.png"
+          retention-days: 3

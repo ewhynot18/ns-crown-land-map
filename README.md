@@ -19,6 +19,10 @@ Gold districts (Nova Scotia Department of Natural Resources and Renewables, Nova
 Hunting party sharing: positions are end-to-end encrypted with the party code and relayed through the app's own Cloudflare worker (a Durable Object per party, free plan): live over a WebSocket, or a check every 15 seconds over plain HTTPS on networks that block WebSockets. Temperature and wind: Data Source: Environment and Climate Change Canada (MSC GeoMet, HRDPS model). Ground elevation: Natural Resources Canada CDEM elevation API, Open Government Licence – Canada.
 Wind layer: wind speed, direction and gusts from Environment and Climate Change Canada's HRDPS 2.5 km model (MSC GeoMet WCS), a 7x7 grid around the view refreshed every 5 minutes and kept on the phone for offline use.
 
+## Backup codes
+
+Layers > Backup code saves the party list, your name and map icon, and the settings, so they come back on a new phone or a re-added home screen icon. No accounts: `backup.js` makes a random code (125 bits), works out an id, a write key and an AES-GCM key from it, and sends the worker only the id, the write key and ciphertext (`/b/<id>`, a Durable Object with a 32 KB, 10,000-backup and 200-new-a-day cap). A lost code can't be recovered. Changes save by themselves. Markers, tracks, offline maps and game progress aren't included.
+
 ## Other provinces and territories
 
 Each province gets a data pack in `prov/<code>/` (built by `tools/build-provinces.mjs` in the "Build province data" workflow; the provinces to build are listed in `tools/build-args.txt`). The app loads a pack only when you're in that province or tap "Load", keeps it on the phone, and shows that province's sources and a "reference only" notice the first time. Nova Scotia's own layers above are unchanged.

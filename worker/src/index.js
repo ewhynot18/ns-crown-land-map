@@ -256,6 +256,67 @@ async function radar(req, env, ctx, url){
   }catch(e){ return json(req, {error: "geomet unreachable"}, 502); }
 }
 
+// ---------- Backup codes ----------
+// A phone's party list and settings, sealed with its backup code. All this worker gets is an id and a write key that
+// were worked out from the code (only the key's SHA-256 is kept) and ciphertext it has no way to open.
+const BACKUP_ID = /^[0-9a-f]{32}$/;
+const BACKUP_MAX = 32 * 1024;      // characters in one backup (a full list of 50 parties is well under this)
+const BACKUPS_TOTAL = 10000;       // most backups kept at once, so storage stays inside the free plan
+const BACKUPS_PER_DAY = 200;       // most new ones in a day, so nobody can fill that in one go
+
+// One object holds every backup, so the two limits above can be counted.
+export class BackupVault extends DurableObject {
+  constructor(ctx, env){
+    super(ctx, env);
+    this.sql = ctx.storage.sql;
+    this.sql.exec("CREATE TABLE IF NOT EXISTS backup (id TEXT PRIMARY KEY, k TEXT NOT NULL, t INTEGER NOT NULL, b TEXT NOT NULL)");
+    this.sql.exec("CREATE TABLE IF NOT EXISTS count (k TEXT PRIMARY KEY, n INTEGER NOT NULL)");
+  }
+  count(k){ const r = this.sql.exec("SELECT n FROM count WHERE k = ?", k).toArray()[0]; return r ? r.n : 0; }
+  add(k, n){ this.sql.exec("INSERT INTO count (k, n) VALUES (?, ?) ON CONFLICT(k) DO UPDATE SET n = n + ?", k, n, n); }
+  async fetch(req){
+    const id = new URL(req.url).pathname.slice(1), pk = req.headers.get("X-PK") || "";
+    const reply = (body, status = 200) => new Response(JSON.stringify(body), {status});
+    const body = req.method === "POST" ? await req.text() : "";
+    const row = this.sql.exec("SELECT k, t, b FROM backup WHERE id = ?", id).toArray()[0];
+    // a wrong key gets the same answer as a backup that isn't there
+    if(row && !same(pk, row.k)) return reply({error: "none"}, 404);
+    if(req.method === "GET") return row ? reply({t: row.t, b: row.b}) : reply({error: "none"}, 404);
+    if(req.method === "DELETE"){
+      if(row){ this.sql.exec("DELETE FROM backup WHERE id = ?", id); this.add("total", -1); }
+      return reply({ok: true});
+    }
+    const t = Date.now();
+    if(row) this.sql.exec("UPDATE backup SET t = ?, b = ? WHERE id = ?", t, body, id);
+    else {
+      const day = "day:" + new Date(t).toISOString().slice(0, 10);
+      if(this.count("total") >= BACKUPS_TOTAL || this.count(day) >= BACKUPS_PER_DAY) return reply({error: "full"}, 503);
+      this.sql.exec("DELETE FROM count WHERE k LIKE 'day:%' AND k <> ?", day);
+      this.sql.exec("INSERT INTO backup (id, k, t, b) VALUES (?, ?, ?, ?)", id, pk, t, body);
+      this.add("total", 1); this.add(day, 1);
+    }
+    return reply({ok: true, t});
+  }
+}
+
+async function backup(req, env, id){
+  if(!env.VAULT) return json(req, {error: "backups not set up"}, 503);
+  if(!["GET", "POST", "DELETE"].includes(req.method)) return json(req, {error: "method"}, 405);
+  if(await limited(env.BACKUP_LIMIT, req, "b")) return json(req, {error: "slow down"}, 429);
+  const k = req.headers.get("X-Backup-Key") || "";
+  if(!PKEY.test(k)) return json(req, {error: "none"}, 404);
+  let body;
+  if(req.method === "POST"){
+    if((+req.headers.get("Content-Length") || 0) > BACKUP_MAX) return json(req, {error: "too big"}, 413);
+    body = await req.text();
+    if(body.length > BACKUP_MAX) return json(req, {error: "too big"}, 413);
+    if(!BLOB.test(body)) return json(req, {error: "bad backup"}, 400);
+  }
+  const stub = env.VAULT.get(env.VAULT.idFromName("vault"));
+  const r = await stub.fetch(new Request("https://vault/" + id, {method: req.method, headers: {"X-PK": await sha256hex(k)}, body}));
+  return json(req, await r.json(), r.status);
+}
+
 // ---------- Live party relay ----------
 const LIVE_KEEP = 12 * 3600 * 1000;   // how long a party's messages are kept for phones that were out of signal
 const LIVE_MAX = 400;                 // and at most this many
@@ -395,8 +456,8 @@ function cors(req){
   const o = req.headers.get("Origin") || "";
   return {
     "Access-Control-Allow-Origin": ALLOWED_ORIGINS.includes(o) ? o : ALLOWED_ORIGINS[0],
-    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
-    "Access-Control-Allow-Headers": "Content-Type, X-Party-Key",
+    "Access-Control-Allow-Methods": "GET, POST, DELETE, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type, X-Party-Key, X-Backup-Key",
     "Access-Control-Max-Age": "86400",
     "Vary": "Origin"
   };
@@ -411,6 +472,8 @@ export default {
     if(url.pathname === "/radar") return radar(req, env, ctx, url);
     const lv = /^\/live\/([^/]+)$/.exec(url.pathname);
     if(lv){ if(!TOPIC.test(lv[1])) return json(req, {error: "not found"}, 404); return live(req, env, lv[1]); }
+    const bk = /^\/b\/([^/]+)$/.exec(url.pathname);
+    if(bk){ if(!BACKUP_ID.test(bk[1])) return json(req, {error: "not found"}, 404); return backup(req, env, bk[1]); }
     const m = /^\/m\/([^/]+)$/.exec(url.pathname);
     if(!m || !TOPIC.test(m[1])) return json(req, {error: "not found"}, 404);
     const key = "p:" + m[1];

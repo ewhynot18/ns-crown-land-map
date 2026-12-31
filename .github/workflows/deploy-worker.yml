@@ -103,6 +103,15 @@ jobs:
           done
           echo "::error::The live party relay isn't answering as expected."; exit 1
 
+      - name: Check backups answer (a made-up backup must not be found)
+        run: |
+          for i in $(seq 1 10); do
+            code=$(curl -sS -o backup.txt -w '%{http_code}' -H "X-Backup-Key: $(printf 'A%.0s' $(seq 1 43))" "${{ steps.deploy.outputs.url }}/b/00000000000000000000000000000000" || true)
+            if [ "$code" = "404" ] && grep -q '"none"' backup.txt; then echo "Backups are answering"; exit 0; fi
+            echo "Backups answered $code: $(head -c 200 backup.txt). Waiting 15 s ($i/10)"; sleep 15
+          done
+          echo "::error::The backup store isn't answering as expected."; exit 1
+
       - name: Check Environment Canada wind (direct, as a phone would, and through the worker)
         continue-on-error: true
         run: |
