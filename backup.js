@@ -1,9 +1,10 @@
-// Backup code: the party list and settings, sealed on this phone with a long random code and kept on the app's own
-// Cloudflare worker. No accounts. The worker gets an id, a write key (both worked out from the code) and ciphertext:
+// Backup code: the party list, settings, markers, tracks, game scores and which offline maps are downloaded, sealed
+// on this phone with a long random code and kept on the app's own Cloudflare worker. No accounts. The worker gets an id, a write key (both worked out from the code) and ciphertext:
 // never the code and never the key that opens it, so it can't read a backup and nobody can recover a lost code.
-// Once a code exists, changes are saved by themselves. Markers, tracks, map downloads and game progress aren't in it.
+// Once a code exists, changes are saved by themselves. Kept small: a marker is its spot and type, a track is its line
+// (thinned), and an offline map is just its name, so it downloads again on restore.
 (() => {
-const CODE_KEY = "backupCode", SAVED_KEY = "backupSaved";
+const CODE_KEY = "backupCode", SAVED_KEY = "backupSaved", MAPS_KEY = "restoreMaps";
 const ABC = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // 32 letters and digits: no 0 or O, no 1 or I
 // the settings that go in (party list and your name and icon are handled on their own below)
 const SETTINGS = ["modes", "layers", "layersSet", "base", "provOn", "offlineSet", "huntWxWarn", "huntRadarKind"];
@@ -36,6 +37,77 @@ async function keys(code){
 }
 
 // ---------- what goes in a backup ----------
+// marker types by number. The numbers are stored in backups, so only ever add to the end of this list.
+const TYPES = ["🦌","🛖","🪜","📷","🐾","🎯","🌽","🍎","💧","🚗","⛺","🔥","🥾","🌲","🎣","🏠","⚠️","📍","⭐"];
+const TYPE_NAMES = ["Deer seen","Ground blind","Tree stand","Trail camera","Tracks / rub / scrape","Shot / deer down","Bait pile","Food source","Water","Truck","Camp","Fire","Trailhead","Landmark tree","Fishing spot","House / no hunting","Hazard","Spot","Favourite"];
+const SPOT = TYPES.indexOf("📍");
+const MAX_MARKERS = 4000, MAX_PLAIN = 140000;   // characters: keeps the sealed backup under the worker's limit
+const round5 = n => Math.round(n * 1e5) / 1e5;
+const onEarth = (lat, lng) => isFinite(lat) && isFinite(lng) && Math.abs(lat) <= 90 && Math.abs(lng) <= 180;
+
+// a track's line as one short string (Google's "encoded polyline", about 1 m steps)
+function pack(pts){
+  let out = "", la = 0, ln = 0;
+  const num = v => { v = v < 0 ? ~(v << 1) : v << 1; while(v >= 32){ out += String.fromCharCode((32 | (v & 31)) + 63); v >>>= 5; } out += String.fromCharCode(v + 63); };
+  for(const p of pts){ const a = Math.round(p[0] * 1e5), b = Math.round(p[1] * 1e5); num(a - la); num(b - ln); la = a; ln = b; }
+  return out;
+}
+function unpack(s){
+  const pts = []; let i = 0, la = 0, ln = 0;
+  const num = () => { let v = 0, shift = 0, c; do{ c = s.charCodeAt(i++) - 63; v |= (c & 31) << shift; shift += 5; }while(c >= 32 && i < s.length); return v & 1 ? ~(v >>> 1) : v >>> 1; };
+  while(i < s.length && pts.length < 20000){ la += num(); ln += num(); if(onEarth(la / 1e5, ln / 1e5)) pts.push([la / 1e5, ln / 1e5, null, null]); }
+  return pts;
+}
+// leave out points closer than tol metres to the line through their neighbours (Douglas-Peucker)
+function thin(pts, tol){
+  if(pts.length < 3) return pts;
+  const ky = 111320, kx = ky * Math.cos(pts[0][0] * Math.PI / 180), keep = new Uint8Array(pts.length), todo = [[0, pts.length - 1]];
+  keep[0] = keep[pts.length - 1] = 1;
+  while(todo.length){
+    const [a, b] = todo.pop();
+    const ax = pts[a][1] * kx, ay = pts[a][0] * ky, dx = pts[b][1] * kx - ax, dy = pts[b][0] * ky - ay, len = dx * dx + dy * dy;
+    let far = 0, at = 0;
+    for(let i = a + 1; i < b; i++){
+      const px = pts[i][1] * kx - ax, py = pts[i][0] * ky - ay;
+      const u = len ? Math.max(0, Math.min(1, (px * dx + py * dy) / len)) : 0;
+      const d = (px - u * dx) ** 2 + (py - u * dy) ** 2;
+      if(d > far){ far = d; at = i; }
+    }
+    if(far > tol * tol){ keep[at] = 1; todo.push([a, at], [at, b]); }
+  }
+  return pts.filter((p, i) => keep[i]);
+}
+const goodPts = t => (Array.isArray(t && t.pts) ? t.pts : []).filter(p => Array.isArray(p) && onEarth(p[0], p[1]));
+// [name, when (seconds), line, shown on the map]
+function packTracks(tol){
+  const shown = parse(get("huntTracksShown"), {}) || {};
+  return (parse(get("huntTracks"), []) || []).filter(t => goodPts(t).length >= 2).slice(0, 50)
+    .map(t => [String(t.name || "Track").slice(0, 60), Math.round((+t.made || 0) / 1000), pack(thin(goodPts(t), tol)), shown[t.id] ? 1 : 0]);
+}
+let trackMemo = ["", []];   // thinning is only redone when the tracks change
+function tracks(){
+  const raw = (get("huntTracks") || "") + "|" + (get("huntTracksShown") || "");
+  if(raw !== trackMemo[0]) trackMemo = [raw, packTracks(8)];
+  return trackMemo[1];
+}
+// [latitude, longitude, type]
+const markers = () => (parse(get("markers"), []) || []).filter(m => m && onEarth(m.lat, m.lng)).slice(-MAX_MARKERS)
+  .map(m => [round5(m.lat), round5(m.lng), TYPES.includes(m.icon) ? TYPES.indexOf(m.icon) : SPOT]);
+function cleanScores(list){
+  return (Array.isArray(list) ? list : []).filter(x => x && isFinite(x.s))
+    .map(x => ({n:String(x.n || "Hunter").slice(0, 16), s:+x.s, l:+x.l || 1, d:+x.d || 0})).sort((a, b) => b.s - a.s).slice(0, 10);
+}
+function game(){
+  const run = parse(get("deerRun"), null), g = {hi:cleanScores(parse(get("deerHi"), []))};
+  const name = parse(get("deerName"), "");
+  if(name) g.name = String(name).slice(0, 16);
+  if(run && run.level) g.run = run;
+  return g;
+}
+const cleanMaps = list => [...new Set((Array.isArray(list) ? list : []).filter(k => typeof k === "string" && /^[a-z]{2}$/.test(k)))].sort();
+// downloaded on this phone, plus any still waiting to download after a restore
+const maps = () => cleanMaps(Object.keys(parse(get("offSavedAt"), {}) || {}).concat(parse(get(MAPS_KEY), []) || []));
+
 function cleanParties(list){
   const out = [], seen = new Set();
   for(const x of Array.isArray(list) ? list : []){
@@ -52,12 +124,13 @@ function collect(){
   const settings = {};
   for(const k of SETTINGS){ const v = get(k); if(v != null && v.length < 4000) settings[k] = v; }
   return {v:1, me:{name:String(p.name || "").slice(0, 30), av:+p.av || 0, spread:+p.spread || 15, share:p.share !== false},
-    current:p.code || "", parties:list, settings};
+    current:p.code || "", parties:list, settings, markers:markers(), tracks:tracks(), game:game(), maps:maps()};
 }
 // what counts as a change: not when a party was last used or the order of the list, so just opening the app
 // on an old phone doesn't write over a newer backup
 async function fingerprint(d){
-  const s = JSON.stringify([d.me, d.current, d.parties.map(x => x.code + "\n" + x.name).sort(), SETTINGS.map(k => d.settings[k] || "")]);
+  const s = JSON.stringify([d.me, d.current, d.parties.map(x => x.code + "\n" + x.name).sort(), SETTINGS.map(k => d.settings[k] || ""),
+    d.markers || [], d.tracks || [], d.game || {}, d.maps || []]);
   return hex(await crypto.subtle.digest("SHA-256", enc.encode(s)));
 }
 
@@ -74,9 +147,29 @@ async function call(k, method, body){
   return fetch(store + "/b/" + k.id, {method, headers, body, cache:"no-store", signal:AbortSignal.timeout(15000)});
 }
 const fail = status => { const e = new Error(status); e.status = status; return e; };
+// big backups are gzipped before they're sealed (gzip starts 1f 8b, plain ones start with "{")
+const stream = (bytes, T) => new Response(new Blob([bytes]).stream().pipeThrough(new T("gzip"))).arrayBuffer().then(b => new Uint8Array(b));
+async function bytesOf(d){
+  const raw = enc.encode(JSON.stringify(d));
+  return raw.length > 16000 && window.CompressionStream ? stream(raw, CompressionStream) : raw;
+}
+let trimmed = 0;   // tracks left out of the last save because it was too big
+async function fit(d){
+  let out = await bytesOf(d);
+  trimmed = 0;
+  for(const tol of [20, 50, 150]){
+    if(out.length <= MAX_PLAIN) return out;
+    out = await bytesOf(d = Object.assign({}, d, {tracks:packTracks(tol)}));
+  }
+  while(out.length > MAX_PLAIN && d.tracks.length){   // newest are first, so the oldest go
+    trimmed++;
+    out = await bytesOf(d = Object.assign({}, d, {tracks:d.tracks.slice(0, -1)}));
+  }
+  return out;
+}
 async function upload(code, d){
   const k = await keys(code), iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, k.key, enc.encode(JSON.stringify(d)));
+  const ct = await crypto.subtle.encrypt({name:"AES-GCM", iv}, k.key, await fit(d));
   const r = await call(k, "POST", b64(iv) + "." + b64(ct));
   if(!r.ok) throw fail(r.status);
 }
@@ -85,9 +178,17 @@ async function download(code){
   if(r.status === 404) return null;
   if(!r.ok) throw fail(r.status);
   const j = await r.json(), [iv, ct] = String(j.b || "").split(".");
-  const d = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, k.key, unb64(ct))));
+  let plain = new Uint8Array(await crypto.subtle.decrypt({name:"AES-GCM", iv:unb64(iv)}, k.key, unb64(ct)));
+  if(plain[0] === 0x1f && plain[1] === 0x8b) plain = await stream(plain, DecompressionStream);
+  const d = JSON.parse(new TextDecoder().decode(plain));
   if(!d || d.v !== 1 || !d.me || !d.settings) throw new Error("unreadable");
+  // backups made before markers, tracks, scores and maps were included just don't have them
   d.parties = cleanParties(d.parties); d.t = +j.t || 0;
+  d.markers = (Array.isArray(d.markers) ? d.markers : []).filter(m => Array.isArray(m) && onEarth(m[0], m[1])).slice(0, MAX_MARKERS);
+  d.tracks = (Array.isArray(d.tracks) ? d.tracks : []).filter(t => Array.isArray(t) && typeof t[2] === "string").slice(0, 50);
+  d.game = d.game && typeof d.game === "object" ? d.game : {};
+  d.game.hi = cleanScores(d.game.hi);
+  d.maps = cleanMaps(d.maps);
   return d;
 }
 const why = e => e && e.status === 429 ? "Too many tries from this network. Wait a minute."
@@ -135,9 +236,14 @@ async function restore(input){
   const lines = [];
   if(d.me.name) lines.push("• Your name: " + d.me.name);
   if(d.parties.length) lines.push("• " + d.parties.length + (d.parties.length === 1 ? " party" : " parties") + " (tap Rejoin under Party to share your spot again)");
+  const count = (n, one) => n + " " + one + (n === 1 ? "" : "s");
+  if(d.markers.length) lines.push("• " + count(d.markers.length, "marker"));
+  if(d.tracks.length) lines.push("• " + count(d.tracks.length, "track"));
+  if(d.game.hi.length || d.game.run) lines.push("• Your Oh Deer! scores");
   lines.push("• Your map and app settings");
-  if(!confirm("Restore this backup?\n\n" + lines.join("\n") + "\n\nThe settings replace the ones on this phone. Save your offline maps again afterwards.")) return "";
-  await apply(code, d);
+  if(d.maps.length) lines.push("• " + count(d.maps.length, "offline map") + ", downloaded again now. They're big, so use Wi-Fi.");
+  if(!confirm("Restore this backup?\n\n" + lines.join("\n") + "\n\nThe settings replace the ones on this phone.")) return "";
+  if(!await apply(code, d)) return "This phone doesn't have room for the backup. Free some space and try again.";
   location.reload();
   return "";
 }
@@ -147,6 +253,11 @@ async function apply(code, d){
   const p = Object.assign({code:"", dir:null, id:"", saved:null}, mine,
     {name:d.me.name || mine.name || "", av:+d.me.av || 0, spread:+d.me.spread || 15});
   if(!mine.code) p.share = d.me.share !== false;   // already in a party on this phone: leave sharing as it is
+  // markers, tracks and scores are added to what's here. These go first: if the phone is full, backup stays off,
+  // so a half-restored phone can't write over the full backup
+  if(!restoreMarkers(d.markers) || !restoreTracks(d.tracks)) return false;
+  restoreGame(d.game);
+  if(d.maps.length) set(MAPS_KEY, JSON.stringify(cleanMaps(d.maps.concat(parse(get(MAPS_KEY), []) || []))));
   set("party", JSON.stringify(p));
   const have = cleanParties(parse(get("partyRecent"), []));
   const list = d.parties.concat(have.filter(x => !d.parties.some(y => y.code === x.code)));
@@ -160,6 +271,44 @@ async function apply(code, d){
   if(get("welcomeDone") !== "1") set("restoredNew", "1");
   set(CODE_KEY, code);
   set(SAVED_KEY, JSON.stringify({h, t:d.t || Date.now()}));
+  return true;
+}
+const newId = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+function restoreMarkers(list){
+  if(!list.length) return true;
+  const mine = parse(get("markers"), []) || [], key = (lat, lng, t) => round5(lat) + "," + round5(lng) + "," + t;
+  const have = new Set(mine.map(m => key(m.lat, m.lng, TYPES.includes(m.icon) ? TYPES.indexOf(m.icon) : SPOT)));
+  for(const [lat, lng, type] of list){
+    const t = TYPES[type] ? type : SPOT;
+    if(have.has(key(lat, lng, t))) continue;
+    have.add(key(lat, lng, t));
+    mine.push({id:newId(), name:TYPE_NAMES[t], icon:TYPES[t], lat, lng, made:new Date().toLocaleString() + " (from backup)"});
+  }
+  return set("markers", JSON.stringify(mine));
+}
+function restoreTracks(list){
+  if(!list.length) return true;
+  const mine = parse(get("huntTracks"), []) || [], shown = parse(get("huntTracksShown"), {}) || {};
+  const key = (name, made) => name + "|" + made;
+  const have = new Set(mine.map(t => key(String(t.name || "Track").slice(0, 60), Math.round((+t.made || 0) / 1000))));
+  for(const [name, made, line, on] of list){
+    const n = String(name || "Track").slice(0, 60), pts = unpack(line);
+    if(pts.length < 2 || have.has(key(n, +made || 0))) continue;
+    have.add(key(n, +made || 0));
+    const id = newId();
+    mine.push({id, name:n, made:(+made || 0) * 1000, pts});
+    if(on) shown[id] = true;
+  }
+  mine.sort((a, b) => b.made - a.made);
+  return set("huntTracks", JSON.stringify(mine.slice(0, 50))) && set("huntTracksShown", JSON.stringify(shown));
+}
+function restoreGame(g){
+  const seen = new Set(), hi = cleanScores(cleanScores(parse(get("deerHi"), [])).concat(g.hi)
+    .filter(x => { const k = x.n + "|" + x.s + "|" + x.d; return seen.has(k) ? false : seen.add(k); }));
+  if(hi.length) set("deerHi", JSON.stringify(hi));
+  if(g.name && !parse(get("deerName"), "")) set("deerName", JSON.stringify(String(g.name).slice(0, 16)));
+  if(g.run && g.run.level && !parse(get("deerRun"), null))
+    set("deerRun", JSON.stringify({level:+g.run.level || 1, total:+g.run.total || 0, strikes:+g.run.strikes || 0, t:+g.run.t || Date.now()}));
 }
 async function turnOff(){
   const code = get(CODE_KEY);
@@ -183,7 +332,8 @@ function stateText(){
   if(lastErr) return "Not saved yet. " + lastErr;
   if(!navigator.onLine) return "No signal. Changes are saved when you're back online.";
   if(!s.t) return "Saving…";
-  return "Saved " + new Date(s.t).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"}) + ". Changes save by themselves.";
+  return "Saved " + new Date(s.t).toLocaleString([], {month:"short", day:"numeric", hour:"numeric", minute:"2-digit"}) + ". Changes save by themselves." +
+    (trimmed ? " " + trimmed + " of your oldest tracks didn't fit." : "");
 }
 function show(){
   const txt = document.getElementById("backupTxt");
@@ -201,12 +351,12 @@ function render(){
       '<div class="code long" id="bkCode">' + esc(code) + '</div>' +
       '<div class="row"><button id="bkCopy" class="primary">Copy code</button>' + (navigator.share ? '<button id="bkShare">Share code</button>' : '') + '</div>' +
       '<p class="note" id="bkState" role="status"></p>' +
-      '<p class="note">Anyone with this code can see your party codes, so keep it to yourself. If two phones use it, the last change wins.</p>' +
+      '<p class="note">Anyone with this code can see your markers, tracks and party codes, so keep it to yourself. If two phones use it, the last change wins.</p>' +
       '<details class="phelp"><summary>Restore a different code</summary>' + restoreRow + '</details>' +
       '<div class="row"><button id="bkOff" class="danger">Turn off and delete backup</button></div>'
     :
-      '<p class="note">Saves your party list and settings, so you can get them back on a new phone or after removing the app. No account needed. <b>If you lose the code, the backup is gone.</b></p>' +
-      '<p class="note">Markers, tracks, offline maps and game scores aren\'t included.</p>' +
+      '<p class="note">Saves your party list, settings, markers, tracks and game scores, and which offline maps you have, so you can get them back on a new phone or after removing the app. No account needed. <b>If you lose the code, the backup is gone.</b></p>' +
+      '<p class="note">To keep it small, a marker comes back as its spot and type (not a name you typed), a track as its line (no times or heights), and offline maps download again.</p>' +
       '<div class="row"><button id="bkMake" class="primary">Make a backup code</button></div>' +
       '<h3 class="psub">Already have one?</h3>' + restoreRow) +
     '<p class="note warn" id="bkMsg" role="alert" hidden></p>';
