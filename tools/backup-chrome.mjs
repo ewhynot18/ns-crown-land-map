@@ -97,7 +97,8 @@ await check("both lists kept", `JSON.parse(localStorage.getItem("partyRecent")).
 console.log("--- too much to fit: thinned and trimmed, never refused");
 // 50 tracks of random points can't be thinned, so the oldest have to go
 await ev(`(() => { let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
-  localStorage.setItem("huntTracks", JSON.stringify(Array.from({length: 50}, (x, i) => ({id: "x" + i, name: "Big " + i, made: 1798000000000 - i * 1000, pts: Array.from({length: 1500}, () => [44 + rnd(), -64 - rnd(), null, null])})))); })()`);
+  localStorage.setItem("huntTracks", JSON.stringify(Array.from({length: 50}, (x, i) => ({id: "x" + i, name: "Big " + i, made: 1798000000000 - i * 1000, pts: Array.from({length: 1200}, () => [+(44 + rnd()).toFixed(6), +(-64 - rnd()).toFixed(6), null, null])})))); })()`);
+await check("the big tracks are on the phone", `JSON.parse(localStorage.getItem("huntTracks")).length`, 50);
 await sleep(24000);
 await openBackup();
 await check("saved, and says what didn't fit", `/Saved .*oldest tracks didn't fit/.test(document.getElementById("bkState").textContent)`, true);
