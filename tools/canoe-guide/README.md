@@ -1,4 +1,4 @@
-# 1983 guide canoe routes builder
+# Canoe Routes of Nova Scotia builder
 
 Makes `canoe-guide.geojson` from `routes.py` (facts, in our own words) and `spec.py` (put-in and take-out points),
 tracing each route over the water in the app's own offline basemap. Not run by any workflow.

@@ -15,7 +15,7 @@ try{
 var Modes = (() => {
   const ALL = [
     {k:"hunt",   url:"hunting",  n:"Hunting",  d:"Zones, seasons and legal hours, shooting direction, scent cones, Oh Deer! and hunting gear."},
-    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, the 1983 guide routes, and paddling and fishing gear."},
+    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, including Canoe Routes of Nova Scotia, and paddling and fishing gear."},
     {k:"hike",   url:"hiking",   n:"Hiking",   d:"Trails and woods roads, GPX tracks, weather and hiking gear."},
     {k:"sail",   url:"sailing",  n:"Sailing",  d:"Wind, weather, radar and sailing gear. No marine charts yet, so not for navigation."}
   ];
@@ -227,7 +227,7 @@ const applyCanoe = () => { if(Modes.water()) canoeLayer.addTo(map); else map.rem
 applyCanoe();
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
-// Canoe routes listed in a 1983 guide: facts in our own words, lines and lake outlines traced on OpenStreetMap water.
+// Routes listed in the book Canoe Routes of Nova Scotia: facts in our own words, lines and lake outlines traced on OpenStreetMap water.
 // Off until switched on in Layers; tap a route, a lake outline or a put-in for its details.
 const guideLayer = L.layerGroup();
 function guideHtml(n, r, k){
@@ -235,12 +235,12 @@ function guideHtml(n, r, k){
   const row = (label, v) => v ? "<br><i>" + label + ":</i> " + t(v) : "";
   const spot = {putin:"Put-in", takeout:"Take-out", both:"Put-in and take-out"}[k];
   return "<b>" + t(r.name) + "</b>" + (spot ? "<br>" + spot : "") +
-    "<br>1983 guide route " + t(n) + " \u00b7 " + t(r.rating) +
+    "<br>Canoe Routes of Nova Scotia, route " + t(n) + " \u00b7 " + t(r.rating) +
     row("Guide distance", [r.km ? r.km + " km" : "", r.time || ""].filter(Boolean).join(" \u00b7 ")) +
     row("Start", r.start) + row("Finish", r.finish) + row("Carries", r.carries) + row("Other access", r.access) +
     (r.note ? "<br>" + t(r.note) : "") +
     (r.approx ? "<br><b>Map placement:</b> " + t(r.approx) : "") +
-    '<div style="margin-top:6px;color:#92400e"><b>From 1983.</b> Dams, bridges, access, permits and private land may have changed. The line is traced on today\u2019s map, not surveyed. Check before you paddle.</div>';
+    '<div style="margin-top:6px;color:#92400e"><b>Old information.</b> Dams, bridges, access, permits and private land may have changed since the book came out. The line is traced on today\u2019s map, not surveyed. Check before you paddle.</div>';
 }
 fetch("canoe-guide.geojson").then(r => r.json()).then(d => {
   const open = (e, f) => {
