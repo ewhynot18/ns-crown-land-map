@@ -1,4 +1,4 @@
-# Opens the live app in a real Chrome and saves Nova Scotia and PEI offline twice, printing what each province's line says.
+# Opens the live app in a real Chrome, downloads Nova Scotia and PEI offline, updates both, then removes PEI.
 name: Check offline saving in the live app
 
 on:

@@ -298,29 +298,48 @@ const bases = [
 let baseIdx = 0;
 try{ baseIdx = Math.max(0, Math.min(2, +localStorage.getItem("base") || 0)); }catch(e){}
 
-// Offline: pick the provinces to keep on the phone (street map plus that province's crown land and protected areas)
+// Offline: each province or territory has its own button that downloads it (street map plus that province's crown land
+// and protected areas) and shows where the download stands, and another that removes it from the phone
 const dlBtn = document.getElementById("dl"), dlText = document.getElementById("dlText");
-let offlineSet = ["ns"], offlineBusy = false;
-try{ const v = JSON.parse(localStorage.getItem("offlineSet") || "null"); if(Array.isArray(v) && v.length) offlineSet = v.filter(k => typeof k === "string" && /^[a-z]{2}$/.test(k)); }catch(e){}
+let offlineSet = ["ns"];   // the areas kept for offline use (part of a backup code)
+try{ const v = JSON.parse(localStorage.getItem("offlineSet") || "null"); if(Array.isArray(v)) offlineSet = v.filter(k => typeof k === "string" && /^[a-z]{2}$/.test(k)); }catch(e){}
 const saveOfflineSet = () => { try{ localStorage.setItem("offlineSet", JSON.stringify(offlineSet)); }catch(e){} };
+// when each province was last downloaded to this phone, shown in the Offline sheet
+let offSavedAt = {};
+try{ offSavedAt = JSON.parse(localStorage.getItem("offSavedAt") || "{}") || {}; }catch(e){}
+const markSaved = k => { offSavedAt[k] = Date.now(); try{ localStorage.setItem("offSavedAt", JSON.stringify(offSavedAt)); }catch(e){} };
+// downloads go one at a time: each area's place in line, progress or failure, and what's on the phone for each
+const offSt = {}, offWhy = {}, offInfo = {}, offQueue = [], offRemoving = new Set();
+let offNow = null, offBatch = {total:0, got:0, ok:[]}, offDone = "", offFree = "", offArm = null, offArmTimer = 0;
 const offName = k => (ARCHIVES[k] && ARCHIVES[k].n) || (typeof PROV_NAMES !== "undefined" && PROV_NAMES[k]) || k.toUpperCase();
+const isMapCache = (k, c) => c.startsWith("crown-" + k + "-") || (k === "ns" && c === "crown-basemap-20261206");
 async function regionSaved(k){
   if(ARCHIVES[k] && !(await mapSaved(k))) return false;
   if(k !== "ns" && provIndex && provIndex.provinces[k] && !(await provPackSaved(k))) return false;
   return !!(ARCHIVES[k] || (provIndex && provIndex.provinces[k]));
 }
+// anything of this area's on the phone, whole or not: what its remove button clears
+// (Nova Scotia's crown land comes with the app, so only its street map counts)
+async function regionStored(k){
+  try{
+    for(const c of await caches.keys()) if(isMapCache(k, c) && (await (await caches.open(c)).keys()).length) return true;
+    if(k !== "ns") return (await (await caches.open("crown-prov")).keys()).some(q => q.url.includes("/prov/" + k + "/"));
+  }catch(e){}
+  return false;
+}
+// the Offline tab shows a tick when what you've downloaded is all still there
 async function showSaved(){
-  if(offlineBusy) return;
-  let all = true;
-  for(const k of offlineSet) if(!(await regionSaved(k))){ all = false; break; }
-  dlText.textContent = all ? "Offline ✓" : "Offline";
-  dlBtn.classList.toggle("done", all);
+  if(offNow) return;   // the tab is showing the download's progress
+  // a download that failed with no saved copy behind it takes the tick away
+  let any = false, all = !Object.keys(offSt).some(k => offSt[k] === "fail" && !(offInfo[k] && offInfo[k].saved));
+  for(const k of new Set(["ns", ...offlineSet, ...Object.keys(offSavedAt)])){
+    if(await regionSaved(k)) any = true; else if(offSavedAt[k]) all = false;
+  }
+  if(offNow) return;
+  dlText.textContent = any && all ? "Offline ✓" : "Offline";
+  dlBtn.classList.toggle("done", any && all);
 }
 showSaved();
-// when each province was last saved on this phone, shown in the Offline sheet
-let offSavedAt = {};
-try{ offSavedAt = JSON.parse(localStorage.getItem("offSavedAt") || "{}") || {}; }catch(e){}
-const markSaved = k => { offSavedAt[k] = Date.now(); try{ localStorage.setItem("offSavedAt", JSON.stringify(offSavedAt)); }catch(e){} };
 // a fresh download of a map already on the phone: the time it started is kept until it finishes, so Retry carries on
 // from the pieces already fetched again rather than starting over
 const freshSince = k => {
@@ -330,7 +349,7 @@ const freshSince = k => {
 };
 const freshDone = k => { try{ const m = JSON.parse(localStorage.getItem("offFresh") || "{}") || {}; delete m[k]; localStorage.setItem("offFresh", JSON.stringify(m)); }catch(e){} };
 // fresh: download it again even if a copy is saved (the saved copy keeps working until the new one is complete)
-async function saveArchive(k, onBytes, fresh){
+async function saveArchive(k, onBytes, fresh, signal){
   const A = ARCHIVES[k];
   if(!fresh && await offlineBlob(k)) return;
   const name = "crown-" + k + "-" + A.ver;
@@ -338,26 +357,30 @@ async function saveArchive(k, onBytes, fresh){
   if(parted && !fresh && await cache.match(k + ".parts")) return;
   const since = fresh ? freshSince(k) : 0;
   // several pieces at a time; a big map keeps each piece as it comes, so a broken save picks up where it stopped
-  const pieces = parted ? null : new Array(A.parts); let next = 0;
+  const pieces = parted ? null : new Array(A.parts); let next = 0, failed = null;
+  const stopped = () => failed || (signal && signal.aborted);
   const worker = async () => {
-    while(next < A.parts){
+    while(next < A.parts && !stopped()){
       const i = next++;
       if(parted){ const had = await cache.match(k + ".pmtiles." + i); if(had && +(had.headers.get("X-Saved-At") || 0) >= since){ onBytes(+(had.headers.get("Content-Length") || A.partSize)); continue; } }
       let tries = 0;
       for(;;){
         try{
-          const r = await fetch(A.path + i, {cache:"no-store"});
+          const r = await fetch(A.path + i, {cache:"no-store", signal});
           if(!r.ok) throw new Error("HTTP " + r.status);
           const b = await r.blob();
           if(b.size !== Math.min(A.partSize, A.size - i * A.partSize)) throw new Error("short piece");
           if(parted) await cache.put(k + ".pmtiles." + i, new Response(b, {headers:{"Content-Type":"application/octet-stream", "Content-Length":String(b.size), "X-Saved-At":String(Date.now())}}));
           else pieces[i] = b;
           onBytes(b.size); break;
-        }catch(err){ if(++tries >= 3) throw new Error("map piece " + i + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
+        }catch(err){ if(stopped()) return; if(++tries >= 3) throw new Error("map piece " + i + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
       }
     }
   };
-  await Promise.all(Array.from({length:6}, worker));
+  // every worker has finished before this returns or fails, so nothing is still writing afterwards
+  await Promise.all(Array.from({length:6}, () => worker().catch(e => { failed = failed || e; })));
+  if(failed) throw failed;
+  if(signal && signal.aborted) throw new Error("stopped");
   if(parted){
     await cache.put(k + ".parts", new Response(JSON.stringify({ver:A.ver, size:A.size, partSize:A.partSize, parts:A.parts}), {headers:{"Content-Type":"application/json"}}));
   }else{
@@ -367,7 +390,7 @@ async function saveArchive(k, onBytes, fresh){
     catch(err){ throw new Error("storing the map: " + (err && (err.name || err.message) || err)); }
   }
   // older copies of this province's map aren't needed once the new one is saved
-  for(const c of await caches.keys()) if(c !== name && (c.startsWith("crown-" + k + "-") || (k === "ns" && c === "crown-basemap-20261206"))) await caches.delete(c);
+  for(const c of await caches.keys()) if(c !== name && isMapCache(k, c)) await caches.delete(c);
   freshDone(k);
   delete savedBlobs[k]; delete bmTiles[k]; bmSaved.add(k);
 }
@@ -375,22 +398,22 @@ async function saveArchive(k, onBytes, fresh){
 // (the app's service worker keeps what it fetches)
 const NS_DATA = ["crown.geojson", "protected.geojson", "deer.geojson", "gold.geojson", "canoe.geojson", "canoe-guide.geojson", "prov/index.json", "prov/canada.geojson"];
 let nsDataSize = 23e6;
-async function refreshNsData(onBytes){
+async function refreshNsData(onBytes, signal){
   for(const f of NS_DATA){
     let tries = 0;
     for(;;){
       try{
-        const r = await fetch(f, {cache:"no-cache"});
+        const r = await fetch(f, {cache:"no-cache", signal});
         if(!r.ok) throw new Error("HTTP " + r.status);
         onBytes((await r.blob()).size); break;
-      }catch(err){ if(++tries >= 3) throw new Error(f + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
+      }catch(err){ if((signal && signal.aborted) || ++tries >= 3) throw new Error(f + ": " + (err && err.message || err)); await new Promise(res => setTimeout(res, 1500 * tries)); }
     }
   }
 }
 // a province's pack file, downloaded again and kept in place of the older copy
-async function provRefresh(c, name, built){
+async function provRefresh(c, name, built, signal){
   const url = "prov/" + c + "/" + name + ".geojson", key = new URL(url + "?v=" + built, location.href).href;
-  const net = await fetch(url, {cache:"no-cache"});
+  const net = await fetch(url, {cache:"no-cache", signal});
   if(!net.ok) throw new Error("HTTP " + net.status);
   const b = await net.blob(), cache = await caches.open("crown-prov");
   await cache.put(key, new Response(b, {headers:{"Content-Type":"application/geo+json"}}));
@@ -398,22 +421,181 @@ async function provRefresh(c, name, built){
   return b.size;
 }
 async function removeRegion(k){
-  if(k === "ns") return;
-  for(const c of await caches.keys()) if(c.startsWith("crown-" + k + "-")) await caches.delete(c);
+  for(const c of await caches.keys()) if(isMapCache(k, c)) await caches.delete(c);
   delete savedBlobs[k]; bmSaved.delete(k); delete bmTiles[k];
-  await provPackDelete(k);
+  freshDone(k);
+  if(k !== "ns"){   // Nova Scotia's layers are part of the app and stay
+    if(provBusy[k]) await provBusy[k];
+    await provPackDelete(k);
+    if(provData[k]) unloadProvince(k);
+  }
   delete offSavedAt[k]; try{ localStorage.setItem("offSavedAt", JSON.stringify(offSavedAt)); }catch(e){}
-  if(provData[k]) unloadProvince(k);
 }
 const savedWhen = t => { const d = new Date(t), today = new Date().toDateString() === d.toDateString();
   return (today ? "today" : d.toLocaleDateString([], {month:"short", day:"numeric"})) + " at " + d.toLocaleTimeString([], {hour:"numeric", minute:"2-digit"}); };
-let offRun = null;   // the save in progress (or just finished): each province's state, kept while the sheet is closed and opened again
+
+const offMapSize = k => ARCHIVES[k] ? ARCHIVES[k].size : 0;
+const offDataSize = k => k === "ns" ? nsDataSize : packSize(k);
+const offSize = k => offMapSize(k) + offDataSize(k) || 1;
+const offActive = k => (offNow && offNow.k === k) || offQueue.includes(k);
+const offOpen = () => sheet.dataset.mode === "offline" && !sheet.hidden;
+const offKeys = () => {
+  const here = last ? provinceAt(last[0], last[1]) : null;
+  return [...new Set(Object.keys(ARCHIVES).concat(provIndex ? Object.keys(provIndex.provinces) : []))]
+    .sort((a, b) => (a === "ns" ? -1 : b === "ns" ? 1 : 0) || (a === here ? -1 : b === here ? 1 : 0) || offName(a).localeCompare(offName(b)));
+};
+async function offCheck(k){ offInfo[k] = {saved: await regionSaved(k), stored: await regionStored(k)}; }
+async function offSpace(){
+  try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); if(e.quota) offFree = mbText(Math.max(0, e.quota - (e.usage || 0))); } }catch(e){}
+}
+
+function offStart(k){
+  if(offActive(k) || offRemoving.has(k)) return;
+  if(!offNow && !offQueue.length){ offBatch = {total:0, got:0, ok:[]}; offDone = ""; }
+  delete offWhy[k];
+  offSt[k] = "wait"; offBatch.total += offSize(k); offQueue.push(k);
+  offPump();
+  offDraw();
+}
+// stop a download, or take an area out of the line
+function offStop(k){
+  const i = offQueue.indexOf(k);
+  if(i >= 0){ offQueue.splice(i, 1); delete offSt[k]; offBatch.total -= offSize(k); offProgress(); offDraw(); }
+  else if(offNow && offNow.k === k) offNow.ctl.abort();
+}
+async function offPump(){
+  if(offNow || !offQueue.length) return;
+  const k = offQueue.shift(), ctl = new AbortController(), size = offSize(k);
+  offNow = {k, ctl};
+  let got = 0;
+  const add = b => { got += b; offBatch.got += b; offSt[k] = Math.min(99, Math.round(got / size * 100)); offProgress(); };
+  offSt[k] = 0; offDraw(); offProgress();
+  if(navigator.storage && navigator.storage.persist) try{ await navigator.storage.persist(); }catch(e){}
+  try{
+    // downloaded again even if a copy is saved, to get the newest one
+    if(k === "ns") await refreshNsData(add, ctl.signal);
+    else if(provIndex && provIndex.provinces[k]){
+      const P = provIndex.provinces[k];
+      for(const n of Object.keys(P.files)) add(await provRefresh(k, n, P.built + "-" + P.files[n], ctl.signal));
+    }
+    if(ARCHIVES[k]) await saveArchive(k, add, true, ctl.signal);
+    delete offSt[k]; markSaved(k); offBatch.ok.push(k);
+    if(!offlineSet.includes(k)){ offlineSet.push(k); saveOfflineSet(); }
+    offBatch.got += Math.max(0, size - got);
+  }catch(e){
+    if(ctl.signal.aborted){ delete offSt[k]; offBatch.total -= size; offBatch.got -= got; }
+    else{
+      console.warn("offline save", k, e);
+      offSt[k] = "fail"; offWhy[k] = String(e && e.message || e).slice(0, 60);
+      offBatch.got += Math.max(0, size - got);   // the rest of the line still gets its turn
+    }
+  }
+  await offCheck(k); await offSpace();
+  offNow = null;
+  if(offQueue.length){ offPump(); return; }
+  const names = l => l.map(offName).join(", "), ok = offBatch.ok, bad = Object.keys(offSt).filter(x => offSt[x] === "fail");
+  offDone = (ok.length ? "Done. " + names(ok) + (ok.length === 1 ? " is" : " are") + " saved on this phone and work" + (ok.length === 1 ? "s" : "") + " with no signal." : "") +
+    (bad.length ? (ok.length ? " " : "") + "Couldn't finish " + names(bad) + ". Check your signal and try again. What's done so far is kept." : "");
+  offDraw();
+  showSaved();
+}
+async function offRemove(k){
+  if(offActive(k) || offRemoving.has(k)) return;
+  offRemoving.add(k); offDone = "";
+  try{
+    await removeRegion(k);
+    delete offSt[k]; delete offWhy[k];
+    offlineSet = offlineSet.filter(x => x !== k); saveOfflineSet();
+    await offCheck(k); await offSpace();
+  }finally{ offRemoving.delete(k); }
+  offDraw();
+  showSaved();
+}
+// Remove and Update take a second tap, so a stray one can't delete a map or start a big download
+function offDisarm(){ clearTimeout(offArmTimer); offArm = null; }
+function offAsk(k, what){
+  offDisarm(); offArm = {k, what};
+  offArmTimer = setTimeout(() => { offArm = null; offDraw(); }, 6000);
+  offDraw();
+}
+
+// one area's line under its name
+function offText(k){
+  const I = offInfo[k] || {}, st = offSt[k];
+  if(offArm && offArm.k === k) return offArm.what === "rm" ? "Tap Remove? to take it off this phone. Getting it back needs signal."
+    : "Tap Update? to download the newest copy (" + mbText(offSize(k)) + "). The saved one works until it's in.";
+  if(st === "wait") return "Waiting to download… Tap the clock to cancel.";
+  if(typeof st === "number") return "Downloading " + st + "%… Tap the square to stop.";
+  if(st === "fail") return "Couldn't finish" + (offWhy[k] ? " (" + offWhy[k] + ")" : "") + ". Tap the red arrow to try again." + (I.saved ? " The saved copy still works." : "");
+  const parts = [offMapSize(k) ? "street map " + mbText(offMapSize(k)) : "no street map yet"];
+  if(k === "ns" && !I.saved) parts.push("crown land comes with the app");
+  else if(offDataSize(k)) parts.push("crown land and protected areas " + mbText(offDataSize(k)));
+  return (I.saved ? "Saved ✓" + (offSavedAt[k] ? " " + savedWhen(offSavedAt[k]) : "") : I.stored ? "Partly on this phone" : "Not downloaded") + " · " + parts.join(" · ");
+}
+const offIcon = d => '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="' + d + '"/></svg>';
+function offButtons(k){
+  const I = offInfo[k] || {}, st = offSt[k], n = offName(k), armed = offArm && offArm.k === k ? offArm.what : "";
+  const btn = (cls, label, inner, extra) => '<button class="ofb ' + cls + '" data-dl="' + esc(k) + '" aria-label="' + esc(label) + '"' + (extra || "") + '>' + inner + '</button>';
+  const dl = st === "wait" ? btn("wait", n + " is waiting to download. Cancel", offIcon("M12 7v5l3 2M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0"))
+    : typeof st === "number" ? btn("busy", "Stop downloading " + n, "<span></span>", ' style="--p:' + st + '"')
+    : st === "fail" ? btn("fail", "Try " + n + " again", offIcon("M20 12a8 8 0 1 1-2.4-5.7M20 4v5h-5"))
+    : armed === "up" ? btn("saved sure", "Download the newest copy of " + n, "Update?")
+    : I.saved ? btn("saved", n + " is downloaded. Get the newest copy", offIcon("M5 13l4 4L19 7"))
+    : btn("", "Download " + n, offIcon("M12 4v11M7 11l5 5 5-5M5 20h14"));
+  const rm = !I.stored || offActive(k) ? "" : '<button class="ofx' + (armed === "rm" ? " sure" : "") + '" data-rm="' + esc(k) + '" aria-label="' + esc("Remove " + n + " from this phone") + '">' +
+    (armed === "rm" ? "Remove?" : offIcon("M4 7h16M10 11v6M14 11v6M9 7V4h6v3M6 7l1 13h10l1-13")) + '</button>';
+  return rm + dl;
+}
+const offMessage = () => {
+  if(!offNow) return offDone;
+  const n = offQueue.length + 1, p = Math.min(99, Math.round(offBatch.got / (offBatch.total || 1) * 100));
+  return "Downloading " + (n === 1 ? offName(offNow.k) : n + " areas") + ": " + p + "% of " + mbText(offBatch.total) + ". You can keep using the map.";
+};
+// a download moved along: update its ring and words without redrawing the sheet
+function offProgress(){
+  if(!offNow) return;
+  dlText.textContent = "Saving " + Math.min(99, Math.round(offBatch.got / (offBatch.total || 1) * 100)) + "%";
+  if(!offOpen()) return;
+  const k = offNow.k, t = sheet.querySelector('small[data-st="' + k + '"]'), b = sheet.querySelector('button[data-dl="' + k + '"]'), m = sheet.querySelector("#offMsg");
+  if(t && !(offArm && offArm.k === k)) t.textContent = offText(k);
+  if(b && typeof offSt[k] === "number") b.style.setProperty("--p", offSt[k]);
+  if(m){ m.hidden = false; m.textContent = offMessage(); }
+}
+function offDraw(){
+  if(!offOpen()) return;
+  const here = last ? provinceAt(last[0], last[1]) : null;
+  const rows = offKeys().filter(k => offInfo[k]).map(k => {
+    const cls = offArm && offArm.k === k ? "" : offSt[k] === "fail" ? "bad" : offInfo[k].saved && offSt[k] === undefined ? "ok" : "";
+    return '<li><span class="nm">' + esc(offName(k)) + (k === here ? " (you're here)" : "") +
+      '<small data-st="' + esc(k) + '" class="' + cls + '">' + esc(offText(k)) + '</small></span>' + offButtons(k) + '</li>';
+  }).join("");
+  const iosTab = /iphone|ipad|ipod/i.test(navigator.userAgent) && !(matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
+  const msg = offMessage();
+  sheet.innerHTML = '<h2>Offline maps <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
+    '<p class="note">Download the areas you need, so their street map, crown land and protected areas work with no signal. A green tick means it\u2019s on this phone: tap it to get the newest copy.</p>' +
+    '<p class="note offmsg" id="offMsg"' + (msg ? "" : " hidden") + '>' + esc(msg) + '</p>' +
+    '<ul class="plist">' + rows + '</ul>' +
+    '<p class="note">Best on Wi-Fi.' + (offFree ? " Free space on this phone for the app: about " + offFree + "." : "") + '</p>' +
+    (iosTab ? '<p class="note">On iPhone, add the app to your Home Screen first, so iOS doesn\u2019t clear saved maps.</p>' : '');
+  sheet.querySelector("#shClose").onclick = closeSheet;
+  sheet.querySelectorAll("button[data-dl]").forEach(b => b.onclick = () => {
+    const k = b.dataset.dl, st = offSt[k];
+    if(st === "wait" || typeof st === "number"){ offStop(k); return; }
+    if(st !== "fail" && offInfo[k].saved && !(offArm && offArm.k === k && offArm.what === "up")){ offAsk(k, "up"); return; }
+    offDisarm(); offStart(k);
+  });
+  sheet.querySelectorAll("button[data-rm]").forEach(b => b.onclick = () => {
+    const k = b.dataset.rm;
+    if(!(offArm && offArm.k === k && offArm.what === "rm")){ offAsk(k, "rm"); return; }
+    offDisarm(); b.disabled = true; offRemove(k);
+  });
+}
 async function openOffline(){
   if(typeof setPanel === "function") setPanel("");
   draft = null; sheet.dataset.mode = "offline"; sheet.hidden = false;
-  const here = last ? provinceAt(last[0], last[1]) : null;
-  const keys = [...new Set(Object.keys(ARCHIVES).concat(provIndex ? Object.keys(provIndex.provinces) : []))]
-    .sort((a, b) => (a === "ns" ? -1 : b === "ns" ? 1 : 0) || (a === here ? -1 : b === here ? 1 : 0) || offName(a).localeCompare(offName(b)));
+  offDisarm(); if(!offNow) offDone = "";
+  sheet.innerHTML = '<h2>Offline maps <button id="shClose" class="xbtn" aria-label="Close">×</button></h2><p class="note">Checking what\u2019s on this phone…</p>';
+  sheet.querySelector("#shClose").onclick = closeSheet;
   if(navigator.onLine){   // Nova Scotia's layers come with the app: ask the server their size
     try{
       const sizes = await Promise.race([Promise.all(NS_DATA.map(f => fetch(f, {method:"HEAD", cache:"no-cache"}).then(r => +(r.headers.get("Content-Length") || 0)).catch(() => 0))),
@@ -421,110 +603,9 @@ async function openOffline(){
       if(sizes.every(n => n > 0)) nsDataSize = sizes.reduce((t, n) => t + n, 0);
     }catch(e){}
   }
-  const info = {};
-  for(const k of keys){
-    info[k] = {map: ARCHIVES[k] ? ARCHIVES[k].size : 0, data: k === "ns" ? nsDataSize : packSize(k), saved: await regionSaved(k)};
-  }
-  const pick = new Set(offlineSet.filter(k => keys.includes(k)));
-  if(here && keys.includes(here)) pick.add(here);
-  let free = "";
-  try{ if(navigator.storage && navigator.storage.estimate){ const e = await navigator.storage.estimate(); if(e.quota) free = mbText(Math.max(0, e.quota - (e.usage || 0))); } }catch(e){}
-  const iosTab = /iphone|ipad|ipod/i.test(navigator.userAgent) && !(matchMedia("(display-mode: standalone)").matches || navigator.standalone === true);
-  // one province's line under its name: its progress while saving, otherwise when it was saved and its sizes
-  const stateText = k => {
-    const I = info[k], R = offRun && offRun.st[k];
-    if(R === "wait") return "Waiting to download…";
-    if(typeof R === "number") return "Downloading " + R + "%…";
-    if(R === "fail") return "Couldn't finish" + (offRun.why && offRun.why[k] ? " (" + offRun.why[k] + ")" : "") + ". Tap Retry.";
-    if(R === "done") return "Saved ✓ " + savedWhen(offSavedAt[k] || Date.now()) + ". Works with no signal.";
-    const parts = [];
-    if(I.map) parts.push("street map " + mbText(I.map)); else parts.push("no street map yet");
-    if(I.data) parts.push("crown land and protected areas " + mbText(I.data));
-    return (I.saved ? "Saved ✓" + (offSavedAt[k] ? " " + savedWhen(offSavedAt[k]) : "") + " · " : "Not saved · ") + parts.join(" · ");
-  };
-  const setState = (k, v) => {
-    offRun.st[k] = v;
-    const el = sheet.dataset.mode === "offline" && sheet.querySelector('small[data-st="' + k + '"]');
-    if(el){ el.textContent = stateText(k); el.className = v === "done" ? "ok" : v === "fail" ? "bad" : ""; }
-  };
-  const draw = () => {
-    const busy = offlineBusy && offRun;
-    let total = 0, again = 0;
-    for(const k of pick){ const n = info[k].map + info[k].data; total += n; if(info[k].saved) again += n; }
-    const rows = keys.map(k => {
-      const I = info[k], R = offRun && offRun.st[k];
-      return '<li><input type="checkbox" data-k="' + esc(k) + '"' + (pick.has(k) ? " checked" : "") + (busy ? " disabled" : "") + ' aria-label="' + esc(offName(k)) + '">' +
-        '<span class="nm">' + esc(offName(k)) + (k === here ? " (you're here)" : "") +
-        '<small data-st="' + esc(k) + '" class="' + (R === "done" ? "ok" : R === "fail" ? "bad" : "") + '">' + esc(stateText(k)) + '</small></span>' +
-        (I.saved && k !== "ns" && !busy ? '<button class="danger" data-rm="' + esc(k) + '">Remove</button>' : '') + '</li>';
-    }).join("");
-    const doneMsg = offRun && !offlineBusy ? offRun.msg : "";
-    sheet.innerHTML = '<h2>Offline maps <button id="shClose" class="xbtn" aria-label="Close">×</button></h2>' +
-      '<p class="note">Pick the provinces to keep on this phone, so the street map, crown land and protected areas work with no signal.</p>' +
-      '<ul class="plist">' + rows + '</ul>' +
-      '<p class="note">' + (!pick.size ? "Pick at least one province." :
-        "To download: " + mbText(total) + ". Best on Wi-Fi." + (again ? " Maps already saved are downloaded again to get the newest copy, and the saved copy keeps working until the new one is in." : "")) +
-        (free ? " Free space on this phone for the app: about " + free + "." : "") + '</p>' +
-      (iosTab ? '<p class="note">On iPhone, add the app to your Home Screen first, so iOS doesn\u2019t clear saved maps.</p>' : '') +
-      '<div class="row"><button class="primary" id="offSave"' + (pick.size && !busy ? "" : " disabled") + '>' +
-        (busy ? "Saving…" : offRun && offRun.failed ? "Retry" : again === total && total ? "Download again" : "Save selected") + '</button></div>' +
-      '<p class="note offmsg" id="offMsg"' + (busy || doneMsg ? "" : " hidden") + '>' + esc(busy ? offRun.line || "" : doneMsg) + '</p>';
-    sheet.querySelector("#shClose").onclick = closeSheet;
-    sheet.querySelectorAll("input[data-k]").forEach(cb => cb.onchange = () => { cb.checked ? pick.add(cb.dataset.k) : pick.delete(cb.dataset.k); offlineSet = [...pick]; saveOfflineSet(); if(offRun && !offlineBusy) offRun = null; draw(); showSaved(); });
-    sheet.querySelectorAll("button[data-rm]").forEach(b => b.onclick = async () => {
-      if(b.dataset.sure !== "1"){ b.dataset.sure = "1"; b.textContent = "Tap to remove"; return; }
-      const k = b.dataset.rm; await removeRegion(k); info[k].saved = false; pick.delete(k); offlineSet = [...pick]; saveOfflineSet(); if(offRun) delete offRun.st[k]; draw(); showSaved();
-    });
-    const go = sheet.querySelector("#offSave");
-    go.onclick = async () => {
-      if(offlineBusy || !pick.size) return;
-      const retry = offRun && offRun.failed;
-      // every picked province is downloaded: a new one is saved, one already saved gets a fresh copy (a Retry skips what just finished)
-      const todo = keys.filter(k => pick.has(k) && !(retry && offRun.st[k] === "done"));
-      offRun = {st: retry ? offRun.st : {}, failed: false, msg: "", line: ""};
-      for(const k of todo) offRun.st[k] = "wait";
-      offlineBusy = true; draw();
-      const msg = () => sheet.dataset.mode === "offline" && sheet.querySelector("#offMsg");
-      const size = todo.reduce((t, k) => t + info[k].map + info[k].data, 0) || 1;
-      let got = 0;
-      const show = () => {
-        const p = Math.min(99, Math.round(got / size * 100));
-        offRun.line = "Saving " + p + "% of " + mbText(size) + "… you can keep using the map.";
-        const m = msg(); if(m){ m.hidden = false; m.textContent = offRun.line; }
-        dlText.textContent = "Saving " + p + "%";
-      };
-      show();
-      const ok = [], bad = [];
-      if(navigator.storage && navigator.storage.persist) try{ await navigator.storage.persist(); }catch(e){}
-      for(const k of todo){
-        const kSize = info[k].map + info[k].data || 1; let kGot = 0;
-        const add = b => { got += b; kGot += b; setState(k, Math.min(99, Math.round(kGot / kSize * 100))); show(); };
-        setState(k, 0);
-        try{
-          if(k === "ns") await refreshNsData(add);
-          else if(provIndex && provIndex.provinces[k]){
-            const P = provIndex.provinces[k];
-            for(const n of Object.keys(P.files)) add(await provRefresh(k, n, P.built + "-" + P.files[n]));
-          }
-          if(ARCHIVES[k]) await saveArchive(k, add, true);
-          info[k].saved = true; markSaved(k); setState(k, "done"); ok.push(k);
-        }catch(e){
-          console.warn("offline save", k, e);
-          offRun.why = offRun.why || {}; offRun.why[k] = String(e && e.message || e).slice(0, 60);
-          setState(k, "fail"); bad.push(k);
-          got += kSize - kGot; show();   // the rest of the list still gets its turn
-        }
-      }
-      offlineBusy = false;
-      const names = l => l.map(offName).join(", ");
-      offRun.failed = bad.length > 0;
-      offRun.msg = !bad.length ? "Done. " + (ok.length === 1 ? names(ok) + " is" : ok.length === 2 ? "Both are" : "All " + ok.length + " are") + " saved on this phone and work with no signal."
-        : (ok.length ? "Saved: " + names(ok) + ". " : "") + "Couldn't finish " + names(bad) + ". Check your signal and tap Retry. What's done so far is kept.";
-      if(sheet.dataset.mode === "offline") draw();
-      showSaved();
-    };
-  };
-  draw();
+  for(const k of offKeys()) await offCheck(k);
+  await offSpace();
+  offDraw();
 }
 dlBtn.onclick = () => openOffline();
 
@@ -2813,7 +2894,7 @@ const TOUR = [
   {el:"party", t:() => Modes.hunt() ? "Hunting party" : "Party", d:"Share where you are with your party using a party code. Everything is encrypted on your phone before it's sent."},
   {el:"aimBtn", t:"Shooting direction", d:"Set the direction you're shooting so your party sees your lane on the map. You get a warning if someone is in it, or if you walk into theirs."},
   {el:"toolsBtn", t:"Tools", d:() => Modes.hunt() ? "Under Hunting: today's legal shooting hours and open seasons, and the Oh Deer! game. Below that, the other tools and the gear shop." : "Weather, tracks, measuring, the gear shop and more."},
-  {el:"dl", t:"Offline", d:"Pick the provinces to save before you head out, so the map still works with no cell signal."}
+  {el:"dl", t:"Offline", d:"Download your area before you head out, so the map still works with no cell signal."}
 ];
 const setDone = () => { try{ localStorage.setItem("welcomeDone", "1"); localStorage.removeItem("restoredNew"); }catch(e){} };
 let restored = false;
