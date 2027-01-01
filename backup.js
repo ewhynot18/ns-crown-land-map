@@ -107,8 +107,11 @@ function game(){
   return g;
 }
 const cleanMaps = list => [...new Set((Array.isArray(list) ? list : []).filter(k => typeof k === "string" && /^[a-z]{2}$/.test(k)))].sort();
+// areas still to download after a restore: {code: times tried}
+const waiting = () => parse(get(MAPS_KEY), {}) || {};
+const savedAt = () => parse(get("offSavedAt"), {}) || {};   // set by the app when an area's download finishes
 // downloaded on this phone, plus any still waiting to download after a restore
-const maps = () => cleanMaps(Object.keys(parse(get("offSavedAt"), {}) || {}).concat(parse(get(MAPS_KEY), []) || []));
+const maps = () => cleanMaps(Object.keys(savedAt()).concat(Object.keys(waiting())));
 
 function cleanParties(list){
   const out = [], seen = new Set();
@@ -259,7 +262,7 @@ async function apply(code, d){
   // so a half-restored phone can't write over the full backup
   if(!restoreMarkers(d.markers) || !restoreTracks(d.tracks)) return false;
   restoreGame(d.game);
-  if(d.maps.length) set(MAPS_KEY, JSON.stringify(cleanMaps(d.maps.concat(parse(get(MAPS_KEY), []) || []))));
+  if(d.maps.length){ const w = waiting(); for(const k of d.maps) if(!savedAt()[k]) w[k] = 0; set(MAPS_KEY, JSON.stringify(w)); }
   set("party", JSON.stringify(p));
   const have = cleanParties(parse(get("partyRecent"), []));
   const list = d.parties.concat(have.filter(x => !d.parties.some(y => y.code === x.code)));
@@ -325,6 +328,31 @@ async function turnOff(){
   drop(SAVED_KEY); lastErr = ""; show(); render();
   return "";
 }
+
+// ---------- offline maps after a restore ----------
+// The app's own download queue fetches them, one at a time. An area stays on the list until its download finishes,
+// so a lost signal or a closed app picks it up next time the app opens. After three opens it's left alone (someone
+// who keeps stopping it doesn't want it).
+function tidyMaps(){
+  const w = waiting(), done = savedAt();
+  for(const k in w) if(done[k]) delete w[k];
+  Object.keys(w).length ? set(MAPS_KEY, JSON.stringify(w)) : drop(MAPS_KEY);
+}
+const started = new Set();   // once per open: a download that failed or was stopped isn't started again by itself
+async function fetchMaps(){
+  tidyMaps();
+  if(!navigator.onLine) return;
+  for(const k of cleanMaps(Object.keys(waiting()))){
+    if(started.has(k)) continue;
+    started.add(k);
+    const w = waiting(), tries = (w[k] || 0) + 1;
+    if(tries > 3){ delete w[k]; set(MAPS_KEY, JSON.stringify(w)); continue; }
+    if(await NSH.offRestore(k)){ w[k] = tries; set(MAPS_KEY, JSON.stringify(w)); }
+    else started.delete(k);   // couldn't find out what there is to download: ask again when back online
+  }
+}
+setTimeout(fetchMaps, 1500); setInterval(tidyMaps, 10000);
+addEventListener("online", () => setTimeout(fetchMaps, 1000));
 
 // ---------- the panel ----------
 const sheet = NSH.sheet, esc = NSH.esc;

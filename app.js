@@ -1197,7 +1197,7 @@ function provCredits(){
 
 // start-up: the list of packs and Canada's outline (both kept on the phone by the app's offline cache),
 // then the provinces you've loaded before, then the street maps list
-Promise.all([
+const packsListed = Promise.all([
   fetch("prov/index.json", {cache:"no-cache"}).then(r => r.json()).then(j => { if(j && j.provinces) provIndex = j; }).catch(() => {}),
   fetch("prov/canada.geojson").then(r => r.json()).then(d => {
     canadaAreas = (d.features || []).filter(f => f.geometry && PROV_NAMES[f.properties.c]).map(f => ({c:f.properties.c, f, bb:bboxOf(f.geometry)}));
@@ -1208,10 +1208,23 @@ Promise.all([
   refreshLoadBtn();
   if(statusPoint) check(statusPoint[0], statusPoint[1], statusWho);
 });
-MAPS_HOSTS.forEach((h, i) => fetch(h + "maps.json", {cache:"no-cache", credentials:"omit"}).then(r => r.json()).then(j => {
+const listMaps = () => Promise.all(MAPS_HOSTS.map((h, i) => fetch(h + "maps.json", {cache:"no-cache", credentials:"omit"}).then(r => r.json()).then(j => {
   try{ localStorage.setItem(i ? "mapsIndex" + (i + 1) : "mapsIndex", JSON.stringify(j)); }catch(e){}
   if(addMaps(j, h)){ for(const k in ARCHIVES) mapSaved(k).then(b => { if(b) bmSaved.add(k); }); rebuildStreet(); showSaved(); }
-}).catch(() => {}));
+  return true;
+}).catch(() => false)));
+let mapsListed = listMaps();
+// backup.js: download an area again after a restore, once what there is to download is known (a new phone has to
+// fetch both lists first, or a province would be saved without its street map). False: try again another time.
+async function offRestore(k){
+  await packsListed;
+  let listed = (await mapsListed).every(Boolean);
+  if(!ARCHIVES[k] && !listed){ mapsListed = listMaps(); listed = (await mapsListed).every(Boolean); }
+  if(!ARCHIVES[k] && !listed) return false;
+  if(k !== "ns" && !(provIndex && provIndex.provinces[k])) return false;
+  offStart(k);
+  return true;
+}
 
 // Live GPS (works without cell signal)
 let me, acc, following = true, last = null;
@@ -2973,7 +2986,7 @@ if(Modes.ask) askModes(() => startTour(showDisclaimer));
 else if(firstRun){ if(restored) showDisclaimer(); else startTour(showDisclaimer); }
 }
 // read by hunt.js (the extra hunting tools: legal hours, seasons, tracks, measure, forecast...), which loads after this file
-var NSH = {map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer, wxProxy,
+var NSH = {offRestore, map, sheet, esc, fmtD, compassName, sunChip, alertBox, allMarkers, ecGrid, windLayer, wxProxy,
   get last(){ return last; }, get lastFix(){ return lastFix; }, get layerOn(){ return layerOn; },
   get markers(){ return markers; }, set markers(v){ markers = v; }};
 }
