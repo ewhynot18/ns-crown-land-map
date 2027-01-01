@@ -11,7 +11,8 @@ Offline street map and land use (residential, commercial, industrial): © OpenSt
 Protected areas, in `protected.geojson`, rebuilt by `tools/build-ns-protected.mjs` ("Build Nova Scotia protected areas" workflow):
 - Wilderness areas, nature reserves, national parks, national wildlife areas and land trust properties and easements: The Nova Scotia Protected Areas System (Nova Scotia Environment and Climate Change), Open Government Licence – Nova Scotia.
 - First Nations reserves: Canada Lands Survey System administrative boundaries, Natural Resources Canada, Open Government Licence – Canada.
-- Provincial parks, wildlife management areas and game sanctuaries: Nova Scotia Department of Natural Resources and Renewables (from its NovaRoc map service, which states no licence; NR&R's own data licence allows reuse and resale with credit). Migratory bird sanctuaries: Environment and Climate Change Canada.
+- Provincial parks, wildlife management areas, game sanctuaries and migratory bird sanctuaries: Nova Scotia Topographic Database, Delimiters line layer (Province of Nova Scotia), Open Government Licence – Nova Scotia. The build joins the boundary lines into areas.
+- The Valleyview Provincial Park addition, which that layer doesn't have: Canadian Protected and Conserved Areas Database (Environment and Climate Change Canada), Open Government Licence – Canada.
 
 Property lot lines: drawn live from Service Nova Scotia's NSPRD map service (no copy is stored in this repo). Used under the Province of Nova Scotia Restricted Geographic Services License (NSPRD), as GeoNOVA confirmed on 2026-12-11: the app shows the Province's disclaimer and people must accept it before the property lines turn on, credits the Province, and links to the licence (`nsprd-licence.pdf`, the copy GeoNOVA sent).
 Canoe routes, portages and put-ins: © OpenStreetMap contributors (ODbL), in `canoe.geojson`.

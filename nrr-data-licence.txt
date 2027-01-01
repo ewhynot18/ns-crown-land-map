@@ -1,10 +1,9 @@
 Copy of the Nova Scotia Department of Natural Resources Digital Data Licence.
 Source: https://novascotia.ca/natr/meb/download/licence.asp (text copied January 1, 2027)
 
-It goes with the Nova Scotia Natural Resources map data in Sunstone: provincial parks,
-wildlife management areas, game sanctuaries, migratory bird sanctuaries (protected.geojson)
-and historic gold districts (gold.geojson). Source of that data: Nova Scotia Department of
-Natural Resources and Renewables.
+It goes with the Nova Scotia Natural Resources map data in Sunstone: historic gold
+districts (gold.geojson). Source of that data: Nova Scotia Department of Natural
+Resources and Renewables.
 
 --------------------------------------------------------------------------------
 

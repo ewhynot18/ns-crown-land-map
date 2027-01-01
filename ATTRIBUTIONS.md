@@ -8,8 +8,7 @@ The credit wording below is what the app shows, shortened where noted. This is a
 
 ## Open items
 
-- **NR&R map layers, openly licensed copy found, not switched yet** (provincial parks, wildlife management areas, game sanctuaries, migratory bird sanctuaries): the app's shapes came from the [NovaRoc map service](https://novarocmaps.novascotia.ca/arcgis/rest/services/NovaRoc/MapServer), which states no licence. The Province publishes these boundaries in the [Nova Scotia Topographic Database, Delimiters layer](https://open.canada.ca/data/en/dataset/256eb4dd-3319-876a-1f3e-3e23e889f546) under OGL – Nova Scotia. Checked 2027-01-01 against the app's shapes: it covers all 16 wildlife management areas, all 11 game sanctuary shapes, all 16 bird sanctuary shapes, and 111 of 114 park shapes by at least 90% (weakest: Valleyview Provincial Park, 35%). It holds boundary lines, so the build has to join them into areas.
-- **Historic gold districts:** same service, but mining data from the branch whose licence page this is, so our reading is that the licence covers them and allows commercial use.
+- **Historic gold districts:** from the [NovaRoc map service](https://novarocmaps.novascotia.ca/arcgis/rest/services/NovaRoc/MapServer), which states no licence. They are mining data from the branch whose licence page this is, so our reading is that the licence covers them and allows commercial use.
 - **Canoe Routes of Nova Scotia:** permission hasn't been asked.
 - **Hunting season dates and rules:** typed in from a Province of Nova Scotia booklet. No reuse licence for the booklet was found, and permission hasn't been asked. The Province's [website copyright terms](https://www.novascotia.ca/copyright) require a licence for commercial reproduction.
 - The Open Government Licence – Nova Scotia page couldn't be re-read at this review (it blocks automated readers). Dataset records still name that licence.
@@ -21,7 +20,8 @@ The credit wording below is what the app shows, shortened where noted. This is a
 | Crown land | `crown.geojson` | [Crown Land](https://open.canada.ca/data/en/dataset/faef7b10-6357-8918-ad93-26d64ad82c83), Province of Nova Scotia | [OGL – Nova Scotia](https://novascotia.ca/opendata/licence.asp) |
 | Deer management zones | `deer.geojson` | Provincial Landscape Viewer map service (Deer Zones layer). The Province also publishes [Deer Management Zones](https://open.canada.ca/data/en/dataset/6b92fd2f-908d-9c13-b876-9d73813b0c8a) as open data. | OGL – Nova Scotia (named on the open dataset; the map service's own terms weren't checked) |
 | Wilderness areas, nature reserves, provincial and national parks, national wildlife areas, land trust properties and easements | `protected.geojson` | [Nova Scotia Protected Areas System](https://open.canada.ca/data/en/dataset/21a1cbdc-7a9d-cdf0-d272-6dbb965e97dc), NS Environment and Climate Change | OGL – Nova Scotia |
-| Provincial parks, wildlife management areas, game sanctuaries, migratory bird sanctuaries (a federal designation) | `protected.geojson` | NS Natural Resources and Renewables map service (NovaRoc) | [NR&R digital data licence](nrr-data-licence.txt); see open items |
+| Provincial parks, wildlife management areas, game sanctuaries, migratory bird sanctuaries (a federal designation) | `protected.geojson` | [Nova Scotia Topographic Database, Delimiters layer](https://open.canada.ca/data/en/dataset/256eb4dd-3319-876a-1f3e-3e23e889f546), boundary lines joined into areas | OGL – Nova Scotia |
+| Valleyview Provincial Park addition | `protected.geojson` | [Canadian Protected and Conserved Areas Database](https://open.canada.ca/data/en/dataset/6c343726-1e92-451a-876a-76e17d398a1c), ECCC | OGL – Canada |
 | Historic gold districts | `gold.geojson` | NovaRoc "Historic Gold Mining Areas" | [NR&R digital data licence](nrr-data-licence.txt); see open items |
 | Gold occurrences | `gold.geojson` | [NS Mineral Occurrence Database](https://novascotia.ca/natr/meb/download/dp002md.asp) | OGL – Nova Scotia |
 | Gold tailings | `gold.geojson` | [NS Mine Tailings Database](https://novascotia.ca/natr/meb/download/dp533md.asp) | OGL – Nova Scotia |
@@ -34,7 +34,7 @@ The credit wording below is what the app shows, shortened where noted. This is a
 ### Required credits
 
 - **OGL – Nova Scotia:** "Contains information licensed under the Open Government Licence – Nova Scotia."
-- **NR&R layers:** name Nova Scotia Natural Resources and Renewables as the source, say the data is provided as is, and include a copy of the licence (`nrr-data-licence.txt`).
+- **Historic gold districts (NR&R):** name Nova Scotia Natural Resources and Renewables as the source, say the data is provided as is, and include a copy of the licence (`nrr-data-licence.txt`).
 - **NSPRD:** "Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions." People must accept the Province's disclaimer before the lines turn on.
 - **Canoe Routes of Nova Scotia:** the app names the book and its publishers, says its maps and text aren't reproduced and that conditions aren't verified, and credits OpenStreetMap for the water data.
 
