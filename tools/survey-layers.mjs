@@ -5,12 +5,25 @@ const get = async u => JSON.parse(await (await fetch(u, {headers:UA, signal:Abor
 const d = await get("https://data.novascotia.ca/api/geospatial/k3u4-5mnw?method=export&format=GeoJSON");
 const gt = {}; for(const f of d.features) gt[f.geometry?.type] = (gt[f.geometry?.type] || 0) + 1;
 console.log("OPEN features", d.features.length, JSON.stringify(gt), "props", JSON.stringify(Object.keys(d.features[0].properties)));
-const polys = g => !g ? [] : g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : [];
+// the layer holds boundary lines: join the pieces of each one end to end into closed rings
+let openEnds = 0;
+const rings = lines => { const segs = lines.map(l => l.slice()), out = [], near = (a, b) => Math.abs(a[0] - b[0]) < 2e-5 && Math.abs(a[1] - b[1]) < 2e-5;
+  while(segs.length){ let r = segs.pop(), grew = true;
+    while(grew && !near(r[0], r[r.length - 1])){ grew = false;
+      for(let i = 0; i < segs.length; i++){ const s = segs[i], end = r[r.length - 1];
+        if(near(end, s[0])) r = r.concat(s.slice(1)); else if(near(end, s[s.length - 1])) r = r.concat(s.slice().reverse().slice(1));
+        else if(near(r[0], s[s.length - 1])) r = s.slice(0, -1).concat(r); else if(near(r[0], s[0])) r = s.slice().reverse().slice(0, -1).concat(r); else continue;
+        segs.splice(i, 1); grew = true; break; } }
+    if(!near(r[0], r[r.length - 1])) openEnds++;
+    if(r.length > 3) out.push(r); }
+  return out; };
+const polys = g => !g ? [] : g.type === "Polygon" ? [g.coordinates] : g.type === "MultiPolygon" ? g.coordinates : g.type === "MultiLineString" ? rings(g.coordinates).map(r => [r]) : g.type === "LineString" ? rings([g.coordinates]).map(r => [r]) : [];
 const bbox = ps => { const b = [999, 999, -999, -999]; for(const p of ps) for(const [x, y] of p[0]){ b[0] = Math.min(b[0], x); b[1] = Math.min(b[1], y); b[2] = Math.max(b[2], x); b[3] = Math.max(b[3], y); } return b; };
 const inRing = (x, y, r) => { let c = false; for(let i = 0, j = r.length - 1; i < r.length; j = i++){ const [xi, yi] = r[i], [xj, yj] = r[j]; if((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
-const inside = (x, y, a) => x >= a.bb[0] && x <= a.bb[2] && y >= a.bb[1] && y <= a.bb[3] && a.ps.some(p => inRing(x, y, p[0]) && !p.slice(1).some(h => inRing(x, y, h)));
+const inside = (x, y, a) => x >= a.bb[0] && x <= a.bb[2] && y >= a.bb[1] && y <= a.bb[3] && a.ps.flat().filter(r => inRing(x, y, r)).length % 2 === 1;
 const open = d.features.map(f => ({code:f.properties.feat_code, name:String(f.properties.name || ""), ps:polys(f.geometry)})).filter(a => a.ps.length && ["DLPA50", "DLGM50", "DLPKPR50", "DLPKNA50"].includes(a.code));
 for(const a of open) a.bb = bbox(a.ps);
+console.log("RINGS open-ended", openEnds, "features kept", open.length);
 const app = JSON.parse(fs.readFileSync("protected.geojson", "utf8")).features;
 const norm = s => String(s || "").toLowerCase().replace(/\b(provincial|park|reserve|wildlife|management|area|game|sanctuary|migratory|bird|national)\b/g, "").replace(/antigonsih/g, "antigonish").replace(/brother[s]?|the /g, "brother").replace(/[^a-z0-9]+/g, "");
 const names = new Set(open.map(a => norm(a.name)));
