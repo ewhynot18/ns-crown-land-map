@@ -13,7 +13,9 @@ const get = k => { try{ return localStorage.getItem(k); }catch(e){ return null; 
 const set = (k, v) => { try{ localStorage.setItem(k, v); return true; }catch(e){ return false; } };
 const drop = k => { try{ localStorage.removeItem(k); }catch(e){} };
 const parse = (s, d) => { try{ const v = JSON.parse(s); return v == null ? d : v; }catch(e){ return d; } };
-const b64 = buf => btoa(String.fromCharCode(...new Uint8Array(buf)));
+const b64 = buf => { const b = new Uint8Array(buf); let s = "";   // in pieces: a big backup is too much for one call
+  for(let i = 0; i < b.length; i += 8192) s += String.fromCharCode(...b.subarray(i, i + 8192));
+  return btoa(s); };
 const unb64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 const hex = buf => Array.from(new Uint8Array(buf), x => x.toString(16).padStart(2, "0")).join("");
 
