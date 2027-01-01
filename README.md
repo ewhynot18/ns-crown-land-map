@@ -21,7 +21,7 @@ Wind layer: wind speed, direction and gusts from Environment and Climate Change 
 
 ## Backup codes
 
-Layers > Backup code saves the party list, your name and map icon, and the settings, so they come back on a new phone or a re-added home screen icon. No accounts: `backup.js` makes a random code (125 bits), works out an id, a write key and an AES-GCM key from it, and sends the worker only the id, the write key and ciphertext (`/b/<id>`, a Durable Object with a 32 KB, 10,000-backup and 200-new-a-day cap). A lost code can't be recovered. Changes save by themselves. Markers, tracks, offline maps and game progress aren't included.
+Layers > Backup code saves the party list, your name and map icon, the settings, markers (spot and type only), tracks (thinned lines), game scores and which offline maps are downloaded, so they come back on a new phone or a re-added home screen icon. No accounts: `backup.js` makes a random code (125 bits), works out an id, a write key and an AES-GCM key from it, and sends the worker only the id, the write key and ciphertext (`/b/<id>`, a Durable Object with a 192 KB, 10,000-backup and 200-new-a-day cap). Big backups are gzipped first, and offline maps download again on restore. A lost code can't be recovered. Changes save by themselves.
 
 ## Other provinces and territories
 

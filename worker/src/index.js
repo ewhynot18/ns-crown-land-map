@@ -257,10 +257,10 @@ async function radar(req, env, ctx, url){
 }
 
 // ---------- Backup codes ----------
-// A phone's party list and settings, sealed with its backup code. All this worker gets is an id and a write key that
+// A phone's party list, settings, markers and tracks, sealed with its backup code. All this worker gets is an id and a write key that
 // were worked out from the code (only the key's SHA-256 is kept) and ciphertext it has no way to open.
 const BACKUP_ID = /^[0-9a-f]{32}$/;
-const BACKUP_MAX = 32 * 1024;      // characters in one backup (a full list of 50 parties is well under this)
+const BACKUP_MAX = 192 * 1024;     // characters in one backup (the app thins and trims tracks to stay under this)
 const BACKUPS_TOTAL = 10000;       // most backups kept at once, so storage stays inside the free plan
 const BACKUPS_PER_DAY = 200;       // most new ones in a day, so nobody can fill that in one go
 

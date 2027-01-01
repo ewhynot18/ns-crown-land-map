@@ -1,5 +1,5 @@
-// Test helper: opens the app in a real headless Chrome and checks backup codes: making one, changes saving by
-// themselves, restoring on a wiped phone (from the first screen and from Layers), a wrong code, and deleting.
+// Test helper: opens the app in a real headless Chrome and checks backup codes: making one (with markers, tracks,
+// scores and offline maps), changes saving by themselves, restoring on a wiped phone (from the first screen and from Layers), a wrong code, and deleting.
 // Usage: node tools/backup-server.mjs & then node tools/backup-chrome.mjs
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -34,7 +34,11 @@ const openBackup = async () => { await click("#layBtn"); await ev(`document.getE
 
 const A = "11111111-2222-4333-8444-555555555555", B = "ABCD-EFGH-JKLM-NPQR";
 console.log("--- a phone with parties makes a code");
-await phone({welcomeDone: "1", modes: '["hunt","paddle"]', base: "2", markers: '[{"id":"m1","name":"Secret stand","lat":44,"lng":-64}]',
+// a 40 km zigzag track (2000 points) and a short one
+const long = Array.from({length: 2000}, (x, i) => [+(44.3 + i * 0.0002).toFixed(6), +(-64.6 + Math.sin(i / 40) * 0.01).toFixed(6), 1700000000000 + i * 1000, 50]);
+const TRACKS = JSON.stringify([{id: "t2", name: "Ridge walk", made: 1798000000000, pts: long}, {id: "t1", name: "To the stand", made: 1797000000000, pts: [[44, -64, null, null], [44.001, -64.001, null, null]]}]);
+await phone({welcomeDone: "1", modes: '["hunt","paddle"]', base: "2", markers: '[{"id":"m1","name":"Secret stand","icon":"🪜","lat":44.1234567,"lng":-64.7654321},{"id":"m2","name":"Truck","icon":"🚗","lat":-1.5,"lng":2.5}]',
+  huntTracks: TRACKS, huntTracksShown: '{"t1":true}', deerHi: '[{"n":"Testy","s":4200,"l":7,"d":1798000000000}]', deerName: '"Testy"', deerRun: '{"level":8,"total":5000,"strikes":1,"t":1798000000000}',
   party: JSON.stringify({code: "", name: "Testy", av: 2, spread: 20, share: false, id: "oldphone"}),
   partyRecent: JSON.stringify([{code: A, name: "Camp crew", last: 2000}, {code: B, name: "Old gang", last: 1000}])});
 await openBackup();
@@ -47,7 +51,7 @@ await check("code shown", `document.getElementById("bkCode").textContent`, code)
 await check("says saved", `/^Saved /.test(document.getElementById("bkState").textContent)`, true);
 await shot("2-code-made");
 let rows = await dump(); const sealed = JSON.stringify(rows);
-await check("server holds one backup, sealed", JSON.stringify([rows.length, [code, code && code.slice(4), A, B, "Testy", "Camp crew", "Secret"].some(x => sealed.includes(x))]), [1, false]);
+await check("server holds one backup, sealed", JSON.stringify([rows.length, [code, code && code.slice(4), A, B, "Testy", "Camp crew", "Secret", "Ridge walk", "44.12"].some(x => sealed.includes(x))]), [1, false]);
 
 console.log("--- a change saves by itself");
 const before = rows[0].b;
@@ -69,7 +73,11 @@ await check("activities back", `localStorage.getItem("modes")`, '["hunt","paddle
 await check("map style back", `localStorage.getItem("base")`, "2");
 await check("name and icon back, not in a party", `(() => { const p = JSON.parse(localStorage.getItem("party")); return [p.name, p.av, p.spread, p.share, p.code, p.id === "oldphone"]; })()`, ["Testy", 2, 20, false, "", false]);
 await check("parties back", `JSON.parse(localStorage.getItem("partyRecent")).map(x => x.name).sort()`, ["Camp crew", "Renamed gang"]);
-await check("markers are not part of it", `localStorage.getItem("markers") || "[]"`, "[]");
+await check("markers back as spot and type", `JSON.parse(localStorage.getItem("markers")).map(m => [m.lat, m.lng, m.icon, m.name])`, [[44.12346, -64.76543, "🪜", "Tree stand"], [-1.5, 2.5, "🚗", "Truck"]]);
+await check("tracks back, newest first", `JSON.parse(localStorage.getItem("huntTracks")).map(t => [t.name, t.made])`, [["Ridge walk", 1798000000000], ["To the stand", 1797000000000]]);
+await check("long track thinned but on the same line", `(() => { const p = JSON.parse(localStorage.getItem("huntTracks"))[0].pts; return [p.length > 20 && p.length < 900, p[0].slice(0, 2), p[p.length - 1][0]]; })()`, [true, [44.3, -64.6], long[1999][0]]);
+await check("the shown track still shows", `(() => { const s = JSON.parse(localStorage.getItem("huntTracksShown")), t = JSON.parse(localStorage.getItem("huntTracks")); return [!!s[t[0].id], !!s[t[1].id]]; })()`, [false, true]);
+await check("game scores back", `[JSON.parse(localStorage.getItem("deerHi")).map(x => x.s), JSON.parse(localStorage.getItem("deerName")), JSON.parse(localStorage.getItem("deerRun")).level]`, [[4200], "Testy", 8]);
 await check("backup stays on", `localStorage.getItem("backupCode")`, code);
 await check("safety notice still shows", shown(".nsprd .nsprdbtns .go"), true);
 await check("no tour or activity question", `!document.querySelector(".tour") && !document.querySelector(".modesask")`, true);
@@ -85,6 +93,15 @@ await ev(`document.getElementById("bkIn").value = "SUN-AAAAA-BBBBB-CCCCC-DDDDD-E
 await check("wrong code says so", `/No backup found/.test(document.getElementById("bkMsg").textContent)`, true);
 await ev(`document.getElementById("bkIn").value = ${JSON.stringify(code)}`); await click("#bkRestore"); await sleep(8000);
 await check("both lists kept", `JSON.parse(localStorage.getItem("partyRecent")).length`, 3);
+
+console.log("--- too much to fit: thinned and trimmed, never refused");
+// 50 tracks of random points can't be thinned, so the oldest have to go
+await ev(`(() => { let r = 7; const rnd = () => (r = (r * 16807) % 2147483647) / 2147483647;
+  localStorage.setItem("huntTracks", JSON.stringify(Array.from({length: 50}, (x, i) => ({id: "x" + i, name: "Big " + i, made: 1798000000000 - i * 1000, pts: Array.from({length: 1500}, () => [44 + rnd(), -64 - rnd(), null, null])})))); })()`);
+await sleep(24000);
+await openBackup();
+await check("saved, and says what didn't fit", `/Saved .*oldest tracks didn't fit/.test(document.getElementById("bkState").textContent)`, true);
+await check("stays under the server's limit", JSON.stringify((await dump())[0].b.length < 192 * 1024), true);
 
 console.log("--- turn off and delete");
 await openBackup();
