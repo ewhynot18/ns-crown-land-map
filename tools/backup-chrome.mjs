@@ -26,6 +26,7 @@ const shown = sel => `(() => { const e = document.querySelector(${JSON.stringify
 await send("Runtime.enable"); await send("Page.enable");
 async function phone(store){
   await send("Page.navigate", {url: APP + "manifest.json"}); await sleep(800);
+  await ev(`caches.keys().then(k => Promise.all(k.map(c => caches.delete(c))))`);
   await ev(`localStorage.clear(); ` + Object.entries(store).map(([k, v]) => `localStorage.setItem(${JSON.stringify(k)}, ${JSON.stringify(v)});`).join(""));
   await send("Page.navigate", {url: APP}); await sleep(6000);
 }
@@ -38,7 +39,7 @@ console.log("--- a phone with parties makes a code");
 const long = Array.from({length: 2000}, (x, i) => [+(44.3 + i * 0.0002).toFixed(6), +(-64.6 + Math.sin(i / 40) * 0.01).toFixed(6), 1700000000000 + i * 1000, 50]);
 const TRACKS = JSON.stringify([{id: "t2", name: "Ridge walk", made: 1798000000000, pts: long}, {id: "t1", name: "To the stand", made: 1797000000000, pts: [[44, -64, null, null], [44.001, -64.001, null, null]]}]);
 await phone({welcomeDone: "1", modes: '["hunt","paddle"]', base: "2", markers: '[{"id":"m1","name":"Secret stand","icon":"🪜","lat":44.1234567,"lng":-64.7654321},{"id":"m2","name":"Truck","icon":"🚗","lat":-1.5,"lng":2.5}]',
-  huntTracks: TRACKS, huntTracksShown: '{"t1":true}', deerHi: '[{"n":"Testy","s":4200,"l":7,"d":1798000000000}]', deerName: '"Testy"', deerRun: '{"level":8,"total":5000,"strikes":1,"t":1798000000000}',
+  offSavedAt: '{"ns":1798000000000}', huntTracks: TRACKS, huntTracksShown: '{"t1":true}', deerHi: '[{"n":"Testy","s":4200,"l":7,"d":1798000000000}]', deerName: '"Testy"', deerRun: '{"level":8,"total":5000,"strikes":1,"t":1798000000000}',
   party: JSON.stringify({code: "", name: "Testy", av: 2, spread: 20, share: false, id: "oldphone"}),
   partyRecent: JSON.stringify([{code: A, name: "Camp crew", last: 2000}, {code: B, name: "Old gang", last: 1000}])});
 await openBackup();
@@ -77,6 +78,9 @@ await check("markers back as spot and type", `JSON.parse(localStorage.getItem("m
 await check("tracks back, newest first", `JSON.parse(localStorage.getItem("huntTracks")).map(t => [t.name, t.made])`, [["Ridge walk", 1798000000000], ["To the stand", 1797000000000]]);
 await check("long track thinned but on the same line", `(() => { const p = JSON.parse(localStorage.getItem("huntTracks"))[0].pts; return [p.length > 20 && p.length < 900, p[0].slice(0, 2), p[p.length - 1][0]]; })()`, [true, [44.3, -64.6], long[1999][0]]);
 await check("the shown track still shows", `(() => { const s = JSON.parse(localStorage.getItem("huntTracksShown")), t = JSON.parse(localStorage.getItem("huntTracks")); return [!!s[t[0].id], !!s[t[1].id]]; })()`, [false, true]);
+await sleep(20000);
+await check("the saved offline map downloads again by itself", `[Object.keys(JSON.parse(localStorage.getItem("offSavedAt") || "{}")), localStorage.getItem("restoreMaps")]`, [["ns"], null]);
+await check("and is really on the phone", `caches.keys().then(k => k.some(c => c.startsWith("crown-ns-")))`, true);
 await check("game scores back", `[JSON.parse(localStorage.getItem("deerHi")).map(x => x.s), JSON.parse(localStorage.getItem("deerName")), JSON.parse(localStorage.getItem("deerRun")).level]`, [[4200], "Testy", 8]);
 await check("backup stays on", `localStorage.getItem("backupCode")`, code);
 await check("safety notice still shows", shown(".nsprd .nsprdbtns .go"), true);
