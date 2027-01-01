@@ -1,34 +1,42 @@
-// One-off survey: exact text of the NR&R data licences, and what open datasets hold for parks and sanctuaries. Reads only.
+// One-off survey: do openly licensed datasets hold the NS parks, wildlife areas and sanctuaries? Reads only.
 const UA = {"User-Agent":"ns-hunting-app data survey (GitHub Actions)"};
-const get = async u => JSON.parse(await (await fetch(u, {headers:UA, signal:AbortSignal.timeout(120000)})).text());
-const N = "https://novarocmaps.novascotia.ca/arcgis/rest/services/NovaRoc/MapServer/";
-for(const id of [23, 43, 44, 46, 56]){
-  try{ const i = await get(N + id + "?f=json"); console.log("NOVAROC", id, i.name, "| copyright:", JSON.stringify(i.copyrightText || ""), "| description:", JSON.stringify(i.description || "").slice(0, 600)); }catch(e){ console.log("ERR novaroc", id, e.message); }
+const get = async u => JSON.parse(await (await fetch(u, {headers:UA, signal:AbortSignal.timeout(180000)})).text());
+const D = "https://data.novascotia.ca/";
+// every feature description in the Province's open topographic delimiter layers
+for(const id of ["k3u4-5mnw", "2m7k-63fu", "ticv-5du5", "mfrg-75pd"]){
+  try{
+    const m = await get(D + "api/views/" + id + ".json");
+    const cols = (m.columns || []).map(c => c.fieldName);
+    console.log("DATASET", id, m.name, "| licence:", m.license && m.license.name, "| attribution:", m.attribution, "| columns:", cols.join(","));
+    for(const c of cols.filter(c => /^(feat_desc|feat_code|protect1|protection|type)$/i.test(c))){
+      const g = await get(D + "resource/" + id + ".json?$select=" + c + ",count(*)&$group=" + c + "&$limit=300");
+      console.log("GROUP", id, c, JSON.stringify(g.map(r => [r[c], +r.count])));
+    }
+    const names = cols.filter(c => /name/i.test(c));
+    for(const n of names){
+      const g = await get(D + "resource/" + id + ".json?$select=" + n + "&$where=" + encodeURIComponent("upper(" + n + ") like '%SANCT%' OR upper(" + n + ") like '%WILDLIFE%' OR upper(" + n + ") like '%PARK%'") + "&$group=" + n + "&$limit=300");
+      console.log("NAMES", id, n, g.length, JSON.stringify(g.map(r => r[n])).slice(0, 2500));
+    }
+  }catch(e){ console.log("ERR", id, e.message); }
 }
-for(const q of ["sanctuary", "wildlife management area", "provincial park", "gold district", "restricted land use"]){
-  try{ const c = await get("https://data.novascotia.ca/api/catalog/v1?domains=data.novascotia.ca&search_context=data.novascotia.ca&limit=8&q=" + encodeURIComponent(q));
+// the open catalogue, by word
+for(const q of ["game sanctuary", "designated area", "delimiter", "wildlife area boundary", "park boundary", "natural resources administrative boundaries", "Provincial Landscape Viewer"]){
+  try{ const c = await get(D + "api/catalog/v1?domains=data.novascotia.ca&search_context=data.novascotia.ca&limit=10&q=" + encodeURIComponent(q));
     console.log("CATALOG", q, JSON.stringify((c.results || []).map(r => [r.resource.id, r.resource.name]))); }catch(e){ console.log("ERR catalog", q, e.message); }
 }
-try{
-  const L = "https://maps-cartes.ec.gc.ca/arcgis/rest/services/CWS_SCF/CPCAD/MapServer/0/query?";
-  const feats = [];
-  for(let off = 0; off < 20000; off += 1000){
-    const p = new URLSearchParams({where:"1=1", geometry:"-66.5,43.3,-59.6,47.1", geometryType:"esriGeometryEnvelope", inSR:"4326", spatialRel:"esriSpatialRelIntersects",
-      returnGeometry:"false", outFields:"NAME_E,TYPE_E,OBJECTID", orderByFields:"OBJECTID", resultOffset:String(off), resultRecordCount:"1000", f:"json"});
-    const j = await get(L + p);
-    feats.push(...(j.features || []).map(f => f.attributes));
-    if(!j.exceededTransferLimit && (j.features || []).length < 1000) break;
-  }
-  console.log("CPCAD total", feats.length);
-  const fs = await import("node:fs");
-  const app = JSON.parse(fs.readFileSync("protected.geojson", "utf8")).features.map(f => f.properties);
-  const norm = s => String(s || "").toLowerCase().replace(/\b(provincial|park|reserve|wildlife|management|area|game|sanctuary|migratory|bird|national)\b/g, "").replace(/[^a-z0-9]+/g, "");
-  const names = new Set(feats.map(f => norm(f.NAME_E)));
-  for(const t of ["Provincial park", "Wildlife management area", "Game sanctuary", "Migratory bird sanctuary"]){
-    const mine = [...new Set(app.filter(p => p.t === t).map(p => p.n))];
-    const miss = mine.filter(n => !names.has(norm(n)));
-    console.log("MATCH", t, "app names:", mine.length, "found in CPCAD:", mine.length - miss.length, "missing:", JSON.stringify(miss));
-  }
-  const types = {}; for(const f of feats) if(/park|wildlife|sanctuary|bird/i.test(f.TYPE_E)) types[f.TYPE_E] = (types[f.TYPE_E] || 0) + 1;
-  console.log("TYPES", JSON.stringify(types));
-}catch(e){ console.log("ERR cpcad", e.message); }
+// GeoNOVA and NR&R map services: any layer for parks, sanctuaries or wildlife areas, with the licence it states
+for(const root of ["https://nsgiwa.novascotia.ca/arcgis/rest/services", "https://nsgiwa2.novascotia.ca/arcgis/rest/services", "https://fletcher.novascotia.ca/arcgis/rest/services"]){
+  try{
+    const top = await get(root + "?f=json");
+    const services = [...(top.services || [])];
+    for(const f of top.folders || []){ try{ services.push(...((await get(root + "/" + f + "?f=json")).services || [])); }catch(e){ console.log("ERR folder", f, e.message); } }
+    console.log("ROOT", root, services.length, "services");
+    for(const s of services.filter(s => s.type === "MapServer")){
+      try{
+        const i = await get(root + "/" + s.name + "/MapServer?f=json");
+        const hit = (i.layers || []).filter(l => /sanctuar|wildlife (management|park|area)|provincial park/i.test(l.name));
+        if(hit.length) console.log("SERVICE", root.split("//")[1].split(".")[0], s.name, "| copyright:", JSON.stringify((i.copyrightText || "").slice(0, 300)), "| layers:", JSON.stringify(hit.map(l => [l.id, l.name])));
+      }catch(e){}
+    }
+  }catch(e){ console.log("ERR root", root, e.message); }
+}
