@@ -49,7 +49,10 @@ var Modes = (() => {
       return true;
     }};
 })();
-const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView([44.38,-64.52], 11);
+// Open where you were last, so the map doesn't visibly move from the starting view to you each time. Kept on this phone only.
+let lastSpot = null;
+try{ const s = JSON.parse(localStorage.getItem("lastSpot")); if(Array.isArray(s) && s.length === 2 && Number.isFinite(s[0]) && Number.isFinite(s[1]) && Math.abs(s[0]) <= 90 && Math.abs(s[1]) <= 180) lastSpot = s; }catch(e){}
+const map = L.map("map", {zoomControl:false, preferCanvas:true}).setView(lastSpot || [44.38,-64.52], lastSpot ? 15 : 11);
 L.control.zoom({position:"topright"}).addTo(map);
 L.control.scale({imperial:false, position:"bottomleft"}).addTo(map);
 
@@ -1164,6 +1167,7 @@ map.on("dragstart", () => setFollow(false));
 function onPos(p){
   const ll = [p.coords.latitude, p.coords.longitude];
   const first = !last; last = ll; gpsDenied = false;
+  try{ localStorage.setItem("lastSpot", JSON.stringify(ll)); }catch(e){}
   lastFix = {acc:p.coords.accuracy, alt:p.coords.altitude, altAcc:p.coords.altitudeAccuracy, spd:p.coords.speed, t:Date.now()};
   // each step on its own, so one that fails (say, somewhere the app has no maps for) can't stop the next,
   // above all sending your spot to the party
@@ -1178,7 +1182,9 @@ function onPos(p){
   try{ updateNav(); }catch(e){}
   try{ if(typeof shareTick === "function") shareTick(); }catch(e){}
   try{ if(typeof areaAlerts === "function") areaAlerts(ll); }catch(e){}
-  if(following){ map.setView(ll, first ? 15 : map.getZoom()); check(ll[0], ll[1], "You're"); }
+  // The first fix jumps straight there. An animated zoom at launch stretches everything drawn on the map while it
+  // runs, so the blue dot swelled to most of the screen's width every time the app opened.
+  if(following){ map.setView(ll, first ? 15 : map.getZoom(), first ? {animate:false} : {}); check(ll[0], ll[1], "You're"); }
 }
 let watchId = null, lastFix = null;
 function startWatch(){

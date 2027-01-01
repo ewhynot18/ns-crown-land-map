@@ -30,7 +30,7 @@ await send("Page.addScriptToEvaluateOnNewDocument", {source: `
   const t0 = performance.now(), tick = () => {
     const c = document.querySelector(".leaflet-overlay-pane canvas");
     const scale = c && c.offsetWidth ? c.getBoundingClientRect().width / c.offsetWidth : 1;
-    window.__log.push({at: performance.timeOrigin + performance.now(), t: Math.round(performance.now() - t0), scale});
+    window.__log.push({at: performance.timeOrigin + performance.now(), t: Math.round(performance.now() - t0), scale, zoom: window.NSH && NSH.map ? NSH.map.getZoom() : null});
     if(performance.now() - t0 < 7000) requestAnimationFrame(tick);
   };
   requestAnimationFrame(tick);`});
@@ -46,6 +46,9 @@ for(const launch of [1, 2]){   // the second launch is "every time after": the p
   const worst = log.reduce((a, b) => b.scale > a.scale ? b : a);
   const big = log.filter(r => r.scale > 1.1);
   console.log(`launch ${launch}: largest blow-up ${worst.scale.toFixed(1)}x at ${worst.t} ms (the 23 px GPS dot shows as ${Math.round(23 * worst.scale)} px); blown up in ${big.length} of ${log.length} frames`);
+  const zooms = [...new Set(log.map(r => r.zoom).filter(z => z != null))];
+  console.log(`launch ${launch}: map zoom levels seen while opening: ${zooms.join(", ")}`);
+  if(ASSERT && launch === 2 && zooms.join() !== "15"){ console.log("FAIL a phone that has opened the app before should open at its last spot"); process.exitCode = 1; }
   const near = at => frames.reduce((a, b) => Math.abs(b.at - at) < Math.abs(a.at - at) ? b : a, frames[0]);
   if(big.length) fs.writeFileSync(`launch${launch}-blownup.png`, Buffer.from(near(big[Math.floor(big.length / 3)].at).data, "base64"));
   const s = await send("Page.captureScreenshot", {format: "png"});
