@@ -152,7 +152,7 @@ for(const f of delim.features || []){
     else if(/bird sanctuary/i.test(name)){ t = "Migratory bird sanctuary"; n = name.replace(/^.*\//, "").replace(/\s*(migratory )?bird sanctuary.*$/i, "") + ": Migratory Bird Sanctuary"; }
   }
   if(!t){ if(code === "DLGM50" || code === "DLPKPR50") tally(skipped, code + " " + (name || "(no name)")); continue; }
-  const key = t + "|" + n;
+  const key = t + "|" + name;   // by the layer's own name: overlapping areas joined together would cancel out
   if(!groups.has(key)) groups.set(key, {g, t, n, lines:[]});
   groups.get(key).lines.push(...(f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates));
 }
@@ -169,7 +169,6 @@ for(const [t, least] of [["Provincial park", 100], ["Wildlife management area", 
 console.log("  game sanctuaries:", open.filter(f => f.properties.t === "Game sanctuary").map(f => f.properties.n).join("; "));
 console.log("  bird sanctuaries:", open.filter(f => f.properties.t === "Migratory bird sanctuary").map(f => f.properties.n).join("; "));
 
-// The NS Protected Areas System lists some provincial parks too: drop those the delimiters already show.
 const parts = geom => geom.type === "Polygon" ? [geom.coordinates] : geom.coordinates;
 const insideGeom = (x, y, geom) => parts(geom).some(p => p.filter(r => inRing(x, y, r)).length % 2 === 1);
 function coveredShare(geom, by){
@@ -183,6 +182,13 @@ function coveredShare(geom, by){
   }
   return n ? c / n : 0;
 }
+// an area mapped twice under two names (Amherst Point is also listed with the National Wildlife Area) is drawn once
+for(let i = open.length - 1; i >= 0; i--){
+  const f = open[i], twins = open.filter(o => o !== f && o.properties.t === f.properties.t && o.properties.n === f.properties.n);
+  if(twins.length && coveredShare(f.geometry, twins) >= 0.9){ console.log("  drawn once:", f.properties.n); open.splice(i, 1); }
+}
+
+// The NS Protected Areas System lists some provincial parks too: drop those the delimiters already show.
 const openParks = open.filter(f => f.properties.t === "Provincial park");
 const bare = s => String(s).toLowerCase().replace(/ (memorial )?provincial park.*$/, "").trim();
 const openNames = new Set(openParks.map(f => bare(f.properties.n)));
