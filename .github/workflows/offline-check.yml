@@ -19,7 +19,7 @@ jobs:
       - name: Nova Scotia's layer files download whole
         run: |
           u="https://ns-crown-land.nscl-f057734a.workers.dev"
-          for f in crown.geojson protected.geojson deer.geojson gold.geojson canoe.geojson prov/index.json prov/canada.geojson; do
+          for f in crown.geojson protected.geojson deer.geojson gold.geojson canoe.geojson trails.geojson paddle.geojson prov/index.json prov/canada.geojson; do
             curl -sS -o got -w "$f: HTTP %{http_code}, %{size_download} bytes (repo $(stat -c %s $f))\n" "$u/$f" || echo "$f: curl failed"
             curl -sSI "$u/$f" | grep -iE "^(content-length|content-encoding|content-type):" | tr -d '\r' | sed 's/^/   /'
           done
