@@ -9,7 +9,7 @@ The credit wording below is what the app shows, shortened where noted. This is a
 ## Open items
 
 - **Historic gold districts:** from the [NovaRoc map service](https://novarocmaps.novascotia.ca/arcgis/rest/services/NovaRoc/MapServer), which states no licence. They are mining data from the branch whose licence page this is, so our reading is that the licence covers them and allows commercial use.
-- **Canoe Routes of Nova Scotia:** permission hasn't been asked.
+- **Canoe Routes of Nova Scotia:** taken out of the app on 2027-01-02 for now, and permission hasn't been asked. To bring it back, revert the change titled "Take the Canoe Routes of Nova Scotia layer out of the app"; the build tool is still in `tools/canoe-guide/`.
 - **Hunting season dates and rules:** typed in from a Province of Nova Scotia booklet. No reuse licence for the booklet was found, and permission hasn't been asked. The Province's [website copyright terms](https://www.novascotia.ca/copyright) require a licence for commercial reproduction.
 - The Open Government Licence – Nova Scotia page couldn't be re-read at this review (it blocks automated readers). Dataset records still name that licence.
 
@@ -29,14 +29,12 @@ The credit wording below is what the app shows, shortened where noted. This is a
 | First Nations reserves | `protected.geojson` | Canada Lands Survey System administrative boundaries, Natural Resources Canada | [OGL – Canada](https://open.canada.ca/en/open-government-licence-canada) |
 | Property lot lines | Drawn live; no copy stored | Service Nova Scotia NSPRD map service | [Restricted Geographic Services License (NSPRD)](nsprd-licence.pdf) |
 | Hunting season dates and legal hunting rules | `hunt.js` | [2026 Hunting and Fur Harvesting Summary of Regulations](https://novascotia.ca/natr/hunt/pdf/Hunting-and-Furharvesting-Summary-of-Regulations.pdf) (dates and rules only, checked 2026-12-18; update each year) | See open items |
-| Canoe Routes of Nova Scotia | `canoe-guide.geojson` (off by default), built by `tools/canoe-guide/` | *Canoe Routes of Nova Scotia* (Canoe Nova Scotia Association and Camping Association of Nova Scotia, 1983): names, ratings, distances, put-ins, take-outs and carries, in our own words. Its maps, drawings and text aren't copied and the scan isn't in this repo. Lines are traced on OpenStreetMap water data. | Book: **permission hasn't been asked.** Lines: ODbL |
 
 ### Required credits
 
 - **OGL – Nova Scotia:** "Contains information licensed under the Open Government Licence – Nova Scotia."
 - **Historic gold districts (NR&R):** name Nova Scotia Natural Resources and Renewables as the source, say the data is provided as is, and include a copy of the licence (`nrr-data-licence.txt`).
 - **NSPRD:** "Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions." People must accept the Province's disclaimer before the lines turn on.
-- **Canoe Routes of Nova Scotia:** the app names the book and its publishers, says its maps and text aren't reproduced and that conditions aren't verified, and credits OpenStreetMap for the water data.
 
 ## Canada-wide
 

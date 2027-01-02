@@ -15,7 +15,7 @@ try{
 var Modes = (() => {
   const ALL = [
     {k:"hunt",   url:"hunting",  n:"Hunting",  d:"Zones, seasons and legal hours, shooting direction, scent cones, Oh Deer! and hunting gear."},
-    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, including Canoe Routes of Nova Scotia, and paddling and fishing gear."},
+    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, and paddling and fishing gear."},
     {k:"hike",   url:"hiking",   n:"Hiking",   d:"Trails and woods roads, GPX tracks, weather and hiking gear."},
     {k:"sail",   url:"sailing",  n:"Sailing",  d:"Wind, weather, radar and sailing gear. No marine charts yet, so not for navigation."}
   ];
@@ -227,51 +227,6 @@ const applyCanoe = () => { if(Modes.water()) canoeLayer.addTo(map); else map.rem
 applyCanoe();
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
-// Routes listed in the book Canoe Routes of Nova Scotia: facts in our own words, lines and lake outlines traced on OpenStreetMap water.
-// Off until switched on in Layers; tap a route, a lake outline or a put-in for its details.
-const guideLayer = L.layerGroup();
-function guideHtml(n, r, k){
-  const t = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
-  const row = (label, v) => v ? "<br><i>" + label + ":</i> " + t(v) : "";
-  const spot = {putin:"Put-in", takeout:"Take-out", both:"Put-in and take-out"}[k];
-  return "<b>" + t(r.name) + "</b>" + (spot ? "<br>" + spot : "") +
-    "<br>Canoe Routes of Nova Scotia, route " + t(n) + " \u00b7 " + t(r.rating) +
-    row("Guide distance", [r.km ? r.km + " km" : "", r.time || ""].filter(Boolean).join(" \u00b7 ")) +
-    row("Start", r.start) + row("Finish", r.finish) + row("Carries", r.carries) + row("Other access", r.access) +
-    (r.note ? "<br>" + t(r.note) : "") +
-    (r.approx ? "<br><b>Map placement:</b> " + t(r.approx) : "") +
-    '<div style="margin-top:6px;color:#92400e"><b>Old information.</b> Dams, bridges, access, permits and private land may have changed since the book came out. The line is traced on today\u2019s map, not surveyed. Check before you paddle.</div>';
-}
-fetch("canoe-guide.geojson").then(r => r.json()).then(d => {
-  const open = (e, f) => {
-    if(window.NSHunt && NSHunt.onMapClick && NSHunt.onMapClick(e)) return;   // measuring
-    const n = f.properties.id;
-    L.popup({maxWidth:290, maxHeight:Math.max(180, Math.round(map.getSize().y * 0.5))})
-      .setLatLng(e.latlng).setContent(guideHtml(n, d.routes[n], f.properties.k)).openOn(map);
-  };
-  const spots = [];
-  for(const f of d.features){
-    const g = f.geometry, hit = {bubblingMouseEvents:false};
-    if(g.type === "Point"){
-      spots.push(L.circleMarker([g.coordinates[1], g.coordinates[0]], Object.assign({radius:6, color:"#fff", weight:2,
-        fillColor:f.properties.k === "takeout" ? "#111827" : "#6d28d9", fillOpacity:1}, hit)).on("click", e => open(e, f)));
-      continue;
-    }
-    const ll = g.coordinates.map(c => [c[1], c[0]]);
-    L.polyline(ll, {color:"#6d28d9", weight:4, opacity:0.9, dashArray:f.properties.k === "lake" ? "2 7" : null, interactive:false}).addTo(guideLayer);
-    L.polyline(ll, Object.assign({weight:18, opacity:0}, hit)).on("click", e => open(e, f)).addTo(guideLayer);   // easier to tap
-  }
-  spots.forEach(s => s.addTo(guideLayer));   // put-ins above the lines
-  guideFront();
-}).catch(() => {});
-// drawn on one canvas, so whatever was added last gets the tap: keep the guide routes on top of the areas that load later
-let guideTimer = 0;
-function guideFront(){
-  clearTimeout(guideTimer);
-  guideTimer = setTimeout(() => { if(map.hasLayer(guideLayer)) guideLayer.eachLayer(l => l.bringToFront()); }, 200);
-}
-map.on("layeradd", e => { if(e.layer instanceof L.Path || e.layer instanceof L.LayerGroup){ if(!guideLayer.hasLayer(e.layer)) guideFront(); } });
-
 // a map image that failed to load (weak signal) gets one more try a few seconds later, instead of staying blank
 L.TileLayer.addInitHook(function(){
   this.on("tileerror", e => {
@@ -396,7 +351,7 @@ async function saveArchive(k, onBytes, fresh, signal){
 }
 // Nova Scotia's crown land, protected areas and other layers come with the app; saving NS fetches the newest copies
 // (the app's service worker keeps what it fetches)
-const NS_DATA = ["crown.geojson", "protected.geojson", "deer.geojson", "gold.geojson", "canoe.geojson", "canoe-guide.geojson", "prov/index.json", "prov/canada.geojson"];
+const NS_DATA = ["crown.geojson", "protected.geojson", "deer.geojson", "gold.geojson", "canoe.geojson", "prov/index.json", "prov/canada.geojson"];
 let nsDataSize = 23e6;
 async function refreshNsData(onBytes, signal){
   for(const f of NS_DATA){
@@ -637,16 +592,16 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false, guide:false};
+let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 // A few layers start on or off depending on the ticked activities, until the person sets them by hand
-const MODE_DEF = {guide: () => Modes.has("paddle"), gdist: Modes.hunt, gocc: Modes.hunt, gtail: Modes.hunt};
+const MODE_DEF = {gdist: Modes.hunt, gocc: Modes.hunt, gtail: Modes.hunt};
 let handSet = {};
 try{
   const h = JSON.parse(localStorage.getItem("layersSet"));
   if(h) handSet = h;
   else {   // first run of this version: whatever differs from the old defaults was chosen by hand
-    const saved = JSON.parse(localStorage.getItem("layers") || "{}"), was = {guide:false, gdist:true, gocc:true, gtail:true};
+    const saved = JSON.parse(localStorage.getItem("layers") || "{}"), was = {gdist:true, gocc:true, gtail:true};
     for(const k in was) if(k in saved && saved[k] !== was[k]) handSet[k] = true;
     localStorage.setItem("layersSet", JSON.stringify(handSet));
   }
@@ -654,7 +609,7 @@ try{
 function modeDefaults(){ for(const k in MODE_DEF) if(!handSet[k]) layerOn[k] = MODE_DEF[k](); }
 modeDefaults();
 // hunting layers stay off the map without Hunting, whatever their saved setting
-const layerAllowed = k => (k === "deer" || k === "scent") ? Modes.hunt() : k === "guide" ? Modes.water() : true;
+const layerAllowed = k => (k === "deer" || k === "scent") ? Modes.hunt() : true;
 // The Province's NSPRD licence: people must accept its disclaimer before the property lines service is turned on,
 // and the app links to the licence (the copy GeoNOVA sent, kept offline, plus the Province's own copy)
 const NSPRD_LICENCE = "nsprd-licence.pdf";
@@ -699,7 +654,7 @@ function applyLayer(k){
   provApply(k);
   if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); if(!firstRun) askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
-  const lyr = k === "guide" ? guideLayer : k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
+  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k] && layerAllowed(k)) lyr.addTo(map); else map.removeLayer(lyr);
 }
@@ -713,7 +668,7 @@ document.querySelectorAll("#layers input").forEach(cb => {
     applyLayer(k);
   };
 });
-["lots","residential","commercial","industrial","guide"].forEach(applyLayer);
+["lots","residential","commercial","industrial"].forEach(applyLayer);
 setTimeout(() => applyLayer("wind"), 0);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
 const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
@@ -2847,7 +2802,7 @@ const modeBoxes = sel => Modes.ALL.map(m => '<label class="modepick"><input type
 const ticked = el => [...el.querySelectorAll(".modepick input:checked")].map(i => i.value);
 function applyModes(){
   modeDefaults();
-  for(const k of ["deer", "scent", "guide", "gdist", "gocc", "gtail"]){
+  for(const k of ["deer", "scent", "gdist", "gocc", "gtail"]){
     const cb = document.querySelector('#layers input[data-k="' + k + '"]'); if(cb) cb.checked = !!layerOn[k];
     applyLayer(k);
   }

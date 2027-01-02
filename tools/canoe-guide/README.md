@@ -3,6 +3,8 @@
 Makes `canoe-guide.geojson` from `routes.py` (facts, in our own words) and `spec.py` (put-in and take-out points),
 tracing each route over the water in the app's own offline basemap. Not run by any workflow.
 
+The layer is out of the app for now (see `ATTRIBUTIONS.md`), so nothing here is deployed.
+
     pip install pmtiles mapbox-vector-tile shapely scipy numpy pillow
     cd tools/canoe-guide
     python3 extract.py          # reads ../../basemap into ns.pmtiles and ns.pkl
