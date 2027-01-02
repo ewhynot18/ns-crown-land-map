@@ -23,6 +23,9 @@ The credit wording below is what the app shows, shortened where noted. This is a
 | Provincial parks, wildlife management areas, game sanctuaries, migratory bird sanctuaries (a federal designation) | `protected.geojson` | [Nova Scotia Topographic Database, Delimiters layer](https://open.canada.ca/data/en/dataset/256eb4dd-3319-876a-1f3e-3e23e889f546), boundary lines joined into areas | OGL – Nova Scotia |
 | Valleyview Provincial Park addition | `protected.geojson` | [Canadian Protected and Conserved Areas Database](https://open.canada.ca/data/en/dataset/6c343726-1e92-451a-876a-76e17d398a1c), ECCC | OGL – Canada |
 | Historic gold districts | `gold.geojson` | NovaRoc "Historic Gold Mining Areas" | [NR&R digital data licence](nrr-data-licence.txt); see open items |
+| Trails OpenStreetMap doesn't have | `trails.geojson`, built by `tools/build-trails.mjs` | [Nova Scotia Topographic Database, Roads, Trails and Rails](https://open.canada.ca/data/en/dataset/cb246f8b-2806-82d1-c8e8-a364b6b61dbe) | OGL – Nova Scotia |
+| Rapids, falls and dams | `paddle.geojson`, same build | [Nova Scotia Topographic Database, Water Features](https://data.novascotia.ca/Lands-Forests-and-Wildlife/Nova-Scotia-Topographic-DataBase-Water-Features-Po/h8jb-hzrm) | OGL – Nova Scotia |
+| Boat launches in Halifax | `paddle.geojson`, same build | Halifax Regional Municipality, Boat Facilities | [Open Government Licence – Halifax](https://data-hrm.hub.arcgis.com/pages/open-data-licence) |
 | Gold occurrences | `gold.geojson` | [NS Mineral Occurrence Database](https://novascotia.ca/natr/meb/download/dp002md.asp) | OGL – Nova Scotia |
 | Gold tailings | `gold.geojson` | [NS Mine Tailings Database](https://novascotia.ca/natr/meb/download/dp533md.asp) | OGL – Nova Scotia |
 | Abandoned mine openings | `gold.geojson` | [Abandoned Mine Openings Database](https://novascotia.ca/natr/meb/download/dp010md.asp) | OGL – Nova Scotia |
@@ -33,6 +36,7 @@ The credit wording below is what the app shows, shortened where noted. This is a
 ### Required credits
 
 - **OGL – Nova Scotia:** "Contains information licensed under the Open Government Licence – Nova Scotia."
+- **Open Government Licence – Halifax:** "Contains information licenced under the Open Government Licence—Halifax."
 - **Historic gold districts (NR&R):** name Nova Scotia Natural Resources and Renewables as the source, say the data is provided as is, and include a copy of the licence (`nrr-data-licence.txt`).
 - **NSPRD:** "Contains information obtained under license from the Province of Nova Scotia which is provided without warranty or liability for errors or omissions." People must accept the Province's disclaimer before the lines turn on.
 
@@ -42,6 +46,7 @@ The credit wording below is what the app shows, shortened where noted. This is a
 |---|---|---|---|---|
 | Street map, land use, trails, offline map files | `basemap/` and the `ns-hunting-maps` workers | © OpenStreetMap contributors, via [Protomaps](https://protomaps.com) builds | [ODbL 1.0](https://opendatacommons.org/licenses/odbl/1-0/) | "© [OpenStreetMap](https://www.openstreetmap.org/copyright) contributors, via Protomaps." The served map files are offered under the ODbL. |
 | Canoe routes, portages, put-ins | `canoe.geojson` | © OpenStreetMap contributors | ODbL 1.0 | Same as above |
+| Footpaths, hiking routes, boat launches (Nova Scotia) | `trails.geojson`, `paddle.geojson` | © OpenStreetMap contributors | ODbL 1.0. Both files mix in government data and are offered under the ODbL. | Same as above |
 | Topo map, ground elevation, hillshade, slope | Live (Toporama, CDEM, HRDEM) | Natural Resources Canada | [OGL – Canada](https://open.canada.ca/en/open-government-licence-canada) | "Contains information licensed under the Open Government Licence – Canada." |
 | Weather, wind, forecasts, rain and snow radar | Live (MSC GeoMet), also through `worker/` | Environment and Climate Change Canada | [ECCC Data Servers End-use Licence](https://eccc-msc.github.io/open-data/licence/readme_en/) | "Data Source: Environment and Climate Change Canada" |
 | Province and territory outlines | `prov/canada.geojson`, `prov/*/outline.geojson` | Statistics Canada, 2021 Census Cartographic Boundary Files | [Statistics Canada Open Licence](https://www.statcan.gc.ca/en/reference/licence) | "Adapted from Statistics Canada, 2021 Census Cartographic Boundary Files. This does not constitute an endorsement by Statistics Canada of this product." |

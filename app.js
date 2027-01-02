@@ -15,7 +15,7 @@ try{
 var Modes = (() => {
   const ALL = [
     {k:"hunt",   url:"hunting",  n:"Hunting",  d:"Zones, seasons and legal hours, shooting direction, scent cones, Oh Deer! and hunting gear."},
-    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, and paddling and fishing gear."},
+    {k:"paddle", url:"paddling", n:"Paddling", d:"Canoe routes, portages and put-ins, rapids, dams and boat launches, and paddling and fishing gear."},
     {k:"hike",   url:"hiking",   n:"Hiking",   d:"Trails and woods roads, GPX tracks, weather and hiking gear."},
     {k:"sail",   url:"sailing",  n:"Sailing",  d:"Wind, weather, radar and sailing gear. No marine charts yet, so not for navigation."}
   ];
@@ -227,6 +227,71 @@ const applyCanoe = () => { if(Modes.water()) canoeLayer.addTo(map); else map.rem
 applyCanoe();
 fetch("canoe.geojson").then(r => r.json()).then(d => canoeLayer.addData(d)).catch(() => {});
 
+// Footpaths and hiking routes in Nova Scotia (trails.geojson). The offline street map only carries footpaths in its closest
+// zoom levels, so these are drawn from the app's own file: signed hiking routes from zoom 9, every footpath from zoom 11.
+const TrailTiles = L.GridLayer.extend({
+  setData(data){
+    this.cells = new Map();   // lines by tenth-of-a-degree square, so a tile only looks at what's near it
+    for(const f of data.features){
+      const route = f.properties.k === "route";
+      for(const line of f.geometry.coordinates){
+        let w = 180, s = 90, e = -180, n = -90;
+        for(const [x, y] of line){ if(x < w) w = x; if(x > e) e = x; if(y < s) s = y; if(y > n) n = y; }
+        const item = {line, route, w, s, e, n};
+        for(let i = Math.floor(w * 10); i <= Math.floor(e * 10); i++) for(let j = Math.floor(s * 10); j <= Math.floor(n * 10); j++){
+          const k = i + "," + j; if(!this.cells.has(k)) this.cells.set(k, []); this.cells.get(k).push(item);
+        }
+      }
+    }
+    this.redraw();
+  },
+  createTile(c){
+    const size = this.getTileSize(), r = window.devicePixelRatio || 1, tile = document.createElement("canvas"), z = c.z;
+    tile.width = size.x * r; tile.height = size.y * r;
+    if(!this.cells || z < 9) return tile;
+    const origin = c.scaleBy(size), nw = map.unproject(origin.subtract([8, 8]), z), se = map.unproject(origin.add(size).add([8, 8]), z);
+    const found = new Set();
+    for(let i = Math.floor(nw.lng * 10); i <= Math.floor(se.lng * 10); i++) for(let j = Math.floor(se.lat * 10); j <= Math.floor(nw.lat * 10); j++)
+      for(const it of this.cells.get(i + "," + j) || []) if((z >= 11 || it.route) && it.e >= nw.lng && it.w <= se.lng && it.n >= se.lat && it.s <= nw.lat) found.add(it);
+    if(!found.size) return tile;
+    const g = tile.getContext("2d"), path = new Path2D();
+    for(const it of found) it.line.forEach(([x, y], i) => { const p = map.project([y, x], z); path[i ? "lineTo" : "moveTo"](p.x - origin.x, p.y - origin.y); });
+    g.scale(r, r); g.lineJoin = g.lineCap = "round";
+    // the same look as the street map's own footpaths
+    g.strokeStyle = "rgba(255,255,255,0.9)"; g.lineWidth = z < 11 ? 3 : z < 14 ? 4 : 6; g.stroke(path);
+    g.strokeStyle = "#d9480f"; g.lineWidth = z < 11 ? 1.5 : z < 14 ? 2 : 3; g.setLineDash([2, 3]); g.stroke(path);
+    return tile;
+  }
+});
+const nsTrails = new TrailTiles({zIndex:7, maxZoom:20, keepBuffer:1, updateWhenZooming:false}).addTo(map);
+fetch("trails.geojson").then(r => r.json()).then(d => nsTrails.setData(d)).catch(() => {});
+
+// Rapids, falls, dams and boat launches (paddle.geojson): dots you can tap, from zoom 11. Only those in view are drawn.
+const WATER = {rapids:{n:"Rapids", c:"#0891b2", g:"\u2248"}, falls:{n:"Falls", c:"#1d4ed8", g:"\u2193"}, dam:{n:"Dam", c:"#374151", g:"\u25ae"}, launch:{n:"Boat launch", c:"#7c3aed", g:"\u25b2"}};
+const waterLayer = L.layerGroup();
+let waterPts = [];
+function openWater(e, p, ll){
+  if(window.NSHunt && NSHunt.onMapClick && NSHunt.onMapClick(e)) return;   // measuring
+  const t = s => String(s).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const from = p.s === "osm" ? "OpenStreetMap" : p.s === "hrm" ? "Halifax Regional Municipality" : "the Province of Nova Scotia\u2019s topographic map";
+  L.popup({maxWidth:260}).setLatLng(ll).setContent("<b>" + WATER[p.k].n + "</b>" + (p.n ? "<br>" + t(p.n) : "") + "<br><small>From " + from + ".</small>" +
+    '<div style="margin-top:6px;color:#92400e">' + (p.k === "launch" ? "Some launches may be private. Check on site." : "Not checked on the water. Scout before you get close.") + "</div>").openOn(map);
+}
+function drawWater(){
+  waterLayer.clearLayers();
+  if(!map.hasLayer(waterLayer) || map.getZoom() < 11) return;
+  const view = map.getBounds().pad(0.2);
+  for(const f of waterPts){
+    const ll = L.latLng(f.geometry.coordinates[1], f.geometry.coordinates[0]), w = WATER[f.properties.k];
+    if(!w || !view.contains(ll)) continue;
+    L.marker(ll, {keyboard:false, zIndexOffset:-500, icon:L.divIcon({className:"", iconSize:[18, 18], iconAnchor:[9, 9], html:'<span class="wdot" style="background:' + w.c + '">' + w.g + "</span>"})})
+      .on("click", e => openWater(e, f.properties, ll)).addTo(waterLayer);
+  }
+}
+waterLayer.on("add", () => setTimeout(drawWater, 0));
+map.on("moveend", drawWater);
+fetch("paddle.geojson").then(r => r.json()).then(d => { waterPts = d.features; drawWater(); }).catch(() => {});
+
 // a map image that failed to load (weak signal) gets one more try a few seconds later, instead of staying blank
 L.TileLayer.addInitHook(function(){
   this.on("tileerror", e => {
@@ -351,8 +416,8 @@ async function saveArchive(k, onBytes, fresh, signal){
 }
 // Nova Scotia's crown land, protected areas and other layers come with the app; saving NS fetches the newest copies
 // (the app's service worker keeps what it fetches)
-const NS_DATA = ["crown.geojson", "protected.geojson", "deer.geojson", "gold.geojson", "canoe.geojson", "prov/index.json", "prov/canada.geojson"];
-let nsDataSize = 23e6;
+const NS_DATA = ["crown.geojson", "protected.geojson", "deer.geojson", "gold.geojson", "canoe.geojson", "trails.geojson", "paddle.geojson", "prov/index.json", "prov/canada.geojson"];
+let nsDataSize = 27e6;
 async function refreshNsData(onBytes, signal){
   for(const f of NS_DATA){
     let tries = 0;
@@ -592,10 +657,10 @@ function showNet(){ netEl.textContent = navigator.onLine ? "" : "No signal: GPS,
 addEventListener("online", showNet); addEventListener("offline", showNet); showNet();
 
 // Layer toggles
-let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false};
+let layerOn = {crown:true, lots:true, deer:true, wind:false, gdist:true, gocc:true, gtail:true, amo:true, wild:true, park:true, wma:true, fn:true, trust:true, residential:false, commercial:false, industrial:false, water:false};
 try{ Object.assign(layerOn, JSON.parse(localStorage.getItem("layers") || "{}")); }catch(e){}
 // A few layers start on or off depending on the ticked activities, until the person sets them by hand
-const MODE_DEF = {gdist: Modes.hunt, gocc: Modes.hunt, gtail: Modes.hunt};
+const MODE_DEF = {water: () => Modes.has("paddle"), gdist: Modes.hunt, gocc: Modes.hunt, gtail: Modes.hunt};
 let handSet = {};
 try{
   const h = JSON.parse(localStorage.getItem("layersSet"));
@@ -609,7 +674,7 @@ try{
 function modeDefaults(){ for(const k in MODE_DEF) if(!handSet[k]) layerOn[k] = MODE_DEF[k](); }
 modeDefaults();
 // hunting layers stay off the map without Hunting, whatever their saved setting
-const layerAllowed = k => (k === "deer" || k === "scent") ? Modes.hunt() : true;
+const layerAllowed = k => (k === "deer" || k === "scent") ? Modes.hunt() : k === "water" ? Modes.water() : true;
 // The Province's NSPRD licence: people must accept its disclaimer before the property lines service is turned on,
 // and the app links to the licence (the copy GeoNOVA sent, kept offline, plus the Province's own copy)
 const NSPRD_LICENCE = "nsprd-licence.pdf";
@@ -654,7 +719,7 @@ function applyLayer(k){
   provApply(k);
   if(k === "lots" && layerOn.lots && !nsprdOk){ map.removeLayer(lots); if(!firstRun) askNsprd(); return; }
   if(k === "wind"){ if(typeof windLayer !== "undefined" && windLayer) windLayer.set(layerOn.wind); return; }
-  const lyr = k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
+  const lyr = k === "water" ? waterLayer : k === "crown" ? crownLayer : k === "lots" ? lots : k === "deer" ? deerLayer : (goldLayers && goldLayers[k]) ? goldLayers[k] : (overlays[k] || protLayers[k]);
   if(!lyr) return;
   if(layerOn[k] && layerAllowed(k)) lyr.addTo(map); else map.removeLayer(lyr);
 }
@@ -668,7 +733,7 @@ document.querySelectorAll("#layers input").forEach(cb => {
     applyLayer(k);
   };
 });
-["lots","residential","commercial","industrial"].forEach(applyLayer);
+["lots","residential","commercial","industrial","water"].forEach(applyLayer);
 setTimeout(() => applyLayer("wind"), 0);
 const layBody = document.getElementById("layBody"), layToggle = document.getElementById("layToggle");
 const legBody = document.getElementById("legBody"), legToggle = document.getElementById("legToggle");
@@ -2802,7 +2867,7 @@ const modeBoxes = sel => Modes.ALL.map(m => '<label class="modepick"><input type
 const ticked = el => [...el.querySelectorAll(".modepick input:checked")].map(i => i.value);
 function applyModes(){
   modeDefaults();
-  for(const k of ["deer", "scent", "gdist", "gocc", "gtail"]){
+  for(const k of ["deer", "scent", "water", "gdist", "gocc", "gtail"]){
     const cb = document.querySelector('#layers input[data-k="' + k + '"]'); if(cb) cb.checked = !!layerOn[k];
     applyLayer(k);
   }

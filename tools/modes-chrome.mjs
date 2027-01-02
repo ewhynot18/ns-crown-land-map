@@ -49,6 +49,7 @@ await check("saved", `localStorage.getItem("modes")`, '["paddle"]');
 await check("no shooting direction button", shown("#aimBtn"), false);
 await check("no game button on the bar", `!!document.getElementById("gameBtn")`, false);
 await check("canoe routes drawn", canoeOn, true);
+await check("rapids and launches on for paddling", layerBox("water"), true);
 await check("gold finds off", layerBox("gocc"), false);
 await check("old mine openings on", layerBox("amo"), true);
 await check("no deer zone in status", `/Deer zone/.test(document.getElementById("status").textContent)`, false);
@@ -58,12 +59,26 @@ await check("tools", toolNames, ["Where am I (emergency)", "Measure", "Tracks an
 await check("paddling gear", gearHeads, ["Paddling gear", [], 9]);
 await shot("2-paddling-gear");
 
+console.log("--- trails and water features around Bridgewater");
+await ev(`document.getElementById("sheet").hidden = true; NSH.map.setView([44.38, -64.52], 12, {animate:false})`); await sleep(5000);
+const trailPixels = `(() => { let n = 0; for(const l of document.querySelectorAll(".leaflet-tile-pane .leaflet-layer")) if(l.style.zIndex === "7") for(const c of l.querySelectorAll("canvas")){ const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data; for(let i = 3; i < d.length; i += 4) if(d[i]) n++; } return n > 500; })()`;
+await check("footpaths drawn at zoom 12", trailPixels, true);
+await check("rapids and launch dots", `document.querySelectorAll(".leaflet-marker-pane .wdot").length > 0`, true);
+await shot("2b-trails-zoom12");
+await ev(`document.querySelector(".leaflet-marker-pane .wdot").closest(".leaflet-marker-icon").click()`); await sleep(1000);
+await check("a dot says what it is", `/Rapids|Falls|Dam|Boat launch/.test((document.querySelector(".leaflet-popup-content") || {}).textContent || "")`, true);
+await shot("2c-dot-popup");
+await ev(`NSH.map.closePopup(); NSH.map.setView([44.38, -64.52], 9, {animate:false})`); await sleep(3000);
+await check("no dots when zoomed out", `document.querySelectorAll(".leaflet-marker-pane .wdot").length`, 0);
+await shot("2d-zoom9");
+
 console.log("--- a phone that already used the app");
 await phone({welcomeDone: "1", layers: JSON.stringify({gocc: false})});
 await check("not asked", shown(".modesask"), false);
 await check("set to Hunting", `localStorage.getItem("modes")`, '["hunt"]');
 await check("shooting direction button", shown("#aimBtn"), true);
 await check("canoe routes still drawn", canoeOn, true);
+await check("rapids and launches off for hunting", layerBox("water"), false);
 await check("their own gold setting kept", layerBox("gocc"), false);
 await check("deer zone labels", `document.querySelectorAll(".deerlab").length > 0`, true);
 await check("tools", toolNames, ["# Hunting", "Today: legal hours and seasons", "Oh Deer! (game)", "# Everyone", "Where am I (emergency)", "Measure", "Tracks and GPX", "Wind forecast and scent", "Weather: radar, forecast, moon", "Gear shop"]);
